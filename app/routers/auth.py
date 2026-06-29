@@ -1,16 +1,45 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime, UTC
+
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from jose import JWTError
+from redis import Redis
 from sqlalchemy.orm import Session
 
-from app.extensions import get_db
+from app.extensions import get_db, get_redis
 from app.models.user import User
-from app.schemas.auth import AuthResponse, Login, Register
-from app.utils.security import dummy_verify, hash_password, verify_password
+from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
+from app.utils.redis_service import (
+    blacklist_access_token,
+    revoke_refresh_token,
+    store_refresh_token, get_refresh_token,
+)
+from app.utils.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_access_token,
+    dummy_verify,
+    hash_password,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+REFRESH_COOKIE_NAME = "refresh_token"
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: Register, db: Session = Depends(get_db)):
+def _set_refresh_cookie(response: Response,
+                        token: str) -> str:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        max_age=60 * 60 * 24 * 7,
+    )
+
+@router.post("/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: Register,
+             db: Session = Depends(get_db)):
     if db.query(User).filter_by(email=payload.email).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -20,13 +49,16 @@ def register(payload: Register, db: Session = Depends(get_db)):
     user = User(email=payload.email, password_hash=hash_password(payload.password))
     db.add(user)
     db.commit()
-    db.refresh(user)
 
-    return AuthResponse(message="User created", user_id=user.id)
+    return MessageResponse(message="User created")
 
 
-@router.post("/login", response_model=AuthResponse, status_code=status.HTTP_200_OK)
-def login(payload: Login, db: Session = Depends(get_db)):
+@router.post("/login", response_model=TokenResponse)
+def login(payload: Login,
+          response: Response,
+          db: Session = Depends(get_db),
+          r: Redis = Depends(get_redis)):
+
     user = db.query(User).filter_by(email=payload.email).first()
 
     if not user:
@@ -42,4 +74,60 @@ def login(payload: Login, db: Session = Depends(get_db)):
             detail="Invalid credentials",
         )
 
-    return AuthResponse(message="Login successful", user_id=user.id)
+    access_token, _ = create_access_token(user.id)
+    refresh_token = create_refresh_token()
+    store_refresh_token(r, refresh_token, user.id)
+    _set_refresh_cookie(response, refresh_token)
+
+    return TokenResponse(access_token=access_token)
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh(
+        response: Response,
+        r: Redis = Depends(get_redis),
+        refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME)
+):
+    if not refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token not provided",
+        )
+
+    user_id = get_refresh_token(r, refresh_token)
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+
+    revoke_refresh_token(r, refresh_token)
+    new_refresh_token = create_refresh_token()
+    store_refresh_token(r, new_refresh_token, user_id)
+    _set_refresh_cookie(response, new_refresh_token)
+
+    access_token, _ = create_access_token(user_id)
+    return TokenResponse(access_token=access_token)
+
+@router.post("/logout", response_model=MessageResponse)
+def logout(
+        response: Response,
+        r: Redis = Depends(get_redis),
+        refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
+        authorization: str | None = None
+):
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+        try:
+            payload = decode_access_token(token)
+            expire: int = payload.get("exp", 0)
+            ttl = max(0, expire - int(datetime.now(UTC).timestamp()))
+            if ttl > 0:
+                blacklist_access_token(r, token, ttl)
+        except JWTError:
+            pass
+
+    if refresh_token:
+        revoke_refresh_token(r, refresh_token)
+
+    response.delete_cookie(REFRESH_COOKIE_NAME)
+    return MessageResponse(message="Logged out")

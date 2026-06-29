@@ -15,6 +15,9 @@ class Login(BaseModel):
     model_config = {"extra": "forbid"}
 
 
-class AuthResponse(BaseModel):
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+class MessageResponse(BaseModel):
     message: str
-    user_id: int

@@ -1,3 +1,4 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,8 +11,19 @@ class Settings(BaseSettings):
     )
 
     database_url: str
+    redis_url: str
     secret_key: str
     debug: bool = False
 
+    jwt_algorithm: str = "RS256"
+    access_token_expires_minutes: int = 15
+    refresh_token_expires_days: int = 7
+
+    @property
+    def private_key(self) -> str:
+        return Path("certs/private.pem").read_text()
+
+    def public_key(self) -> str:
+        return Path("certs/public.pem").read_text()
 
 settings = Settings()

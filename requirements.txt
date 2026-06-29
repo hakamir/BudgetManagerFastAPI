@@ -6,3 +6,6 @@ psycopg2-binary
 pydantic[email]
 pydantic-settings==2.14.2
 argon2-cffi
+python-jose[cryptography]
+redis
+python-multipart

@@ -1,5 +1,11 @@
+import uuid
+from datetime import datetime, UTC, timedelta
+
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from jose import jwt
+
+from app.config import settings
 
 ph = PasswordHasher()
 
@@ -7,10 +13,12 @@ _DUMMY_HASH = ph.hash("dummy_password_for_timing_protection")
 
 
 def hash_password(password: str) -> str:
+    """Hash a password with argon2."""
     return ph.hash(password)
 
 
 def verify_password(hashed: str, plain: str) -> bool:
+    """Verify a plain text password against a hashed one."""
     try:
         return ph.verify(hashed, plain)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
@@ -20,3 +28,24 @@ def verify_password(hashed: str, plain: str) -> bool:
 def dummy_verify() -> None:
     """Run a dummy verification to mitigate timing attacks."""
     verify_password(_DUMMY_HASH, "dummy")
+
+
+def create_access_token(user_id: int) -> tuple[str, datetime]:
+    """Create an access token with the user id and expiration time."""
+    expire = datetime.now(UTC) + timedelta(minutes=settings.access_token_expires_minutes)
+    payload = {
+        "sub": str(user_id),
+        "exp": expire,
+        "iat": datetime.now(UTC),
+        "type": "access"
+    }
+    token = jwt.encode(payload, settings.private_key, algorithm=settings.jwt_algorithm)
+    return token, expire
+
+def decode_access_token(token: str) -> dict:
+    """Decode an access token."""
+    return jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
+
+def create_refresh_token() -> str:
+    """Create a refresh token with a UUID4."""
+    return str(uuid.uuid4())
