@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,11 +20,17 @@ class Settings(BaseSettings):
     access_token_expires_minutes: int = 15
     refresh_token_expires_days: int = 7
 
+    cors_origins: str = "http://localhost"
+
     @property
     def private_key(self) -> str:
         return Path("certs/private.pem").read_text()
 
     def public_key(self) -> str:
         return Path("certs/public.pem").read_text()
+
+    @property
+    def cors_origins_list(self):
+        return [origin.strip() for origin in self.cors_origins.split(",")]
 
 settings = Settings()

@@ -42,9 +42,11 @@ def create_access_token(user_id: int) -> tuple[str, datetime]:
     token = jwt.encode(payload, settings.private_key, algorithm=settings.jwt_algorithm)
     return token, expire
 
+
 def decode_access_token(token: str) -> dict:
     """Decode an access token."""
     return jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
+
 
 def create_refresh_token() -> str:
     """Create a refresh token with a UUID4."""

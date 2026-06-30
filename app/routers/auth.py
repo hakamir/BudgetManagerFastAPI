@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 REFRESH_COOKIE_NAME = "refresh_token"
 
+
 def _set_refresh_cookie(response: Response,
                         token: str) -> str:
     response.set_cookie(
@@ -36,6 +37,7 @@ def _set_refresh_cookie(response: Response,
         samesite="strict",
         max_age=60 * 60 * 24 * 7,
     )
+
 
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: Register,
@@ -58,7 +60,6 @@ def login(payload: Login,
           response: Response,
           db: Session = Depends(get_db),
           r: Redis = Depends(get_redis)):
-
     user = db.query(User).filter_by(email=payload.email).first()
 
     if not user:
@@ -80,6 +81,7 @@ def login(payload: Login,
     _set_refresh_cookie(response, refresh_token)
 
     return TokenResponse(access_token=access_token)
+
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(
@@ -107,6 +109,7 @@ def refresh(
 
     access_token, _ = create_access_token(user_id)
     return TokenResponse(access_token=access_token)
+
 
 @router.post("/logout", response_model=MessageResponse)
 def logout(
