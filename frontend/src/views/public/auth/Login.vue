@@ -28,9 +28,19 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="relative min-h-screen flex items-center justify-center px-4 py-16 bg-white dark:bg-zinc-950 transition-colors duration-300 overflow-hidden">
+  <div
+      class="relative min-h-screen flex items-center justify-center px-4 py-16 bg-white dark:bg-zinc-950 transition-colors duration-300 overflow-hidden">
+    <!-- Logo retour accueil -->
+    <RouterLink
+        to="/"
+        class="fixed top-6 left-6 lg:top-8 lg:left-8 z-10 p-4 rounded-full hover:bg-zinc-100 dark:hover:bg-white/5 transition-all duration-200 hover:-translate-y-0.5"
+    >
+      <img src="@/assets/logo.svg" alt="logo" class="w-9 h-9 lg:w-10 lg:h-10"/>
+    </RouterLink>
+
     <!-- Glow décoratif, cohérent avec le Hero -->
-    <div class="absolute -top-24 left-1/3 w-96 h-96 rounded-full bg-royalblue-500/15 dark:bg-royalblue-500/20 blur-3xl pointer-events-none" />
+    <div
+        class="absolute -top-24 left-1/3 w-96 h-96 rounded-full bg-royalblue-500/15 dark:bg-royalblue-500/20 blur-3xl pointer-events-none"/>
 
     <div class="relative w-full max-w-md flex flex-col gap-8">
       <div class="flex flex-col gap-2 text-center">
@@ -40,7 +50,8 @@ async function handleSubmit() {
         </p>
       </div>
 
-      <div class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-8">
+      <div
+          class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-8">
         <form class="flex flex-col gap-5" @submit.prevent="handleSubmit">
           <div class="flex flex-col gap-1.5">
             <label for="email" class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Email</label>
