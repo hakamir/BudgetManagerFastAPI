@@ -106,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
         accessToken,
         isLoading,
         error,
+        isInitializing,
         isAuthenticated,
         register,
         login,
