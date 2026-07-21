@@ -2,6 +2,8 @@
 
 @theme {
     --font-noto: 'Noto Sans', sans-serif;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
 }
 
 @font-face {
@@ -13,41 +15,41 @@
 }
 
 @theme {
-  --color-mediumpurple-50: oklch(0.98 0.01 310);
-  --color-mediumpurple-100: oklch(0.94 0.03 310);
-  --color-mediumpurple-200: oklch(0.87 0.07 310);
-  --color-mediumpurple-300: oklch(0.8 0.12 310);
-  --color-mediumpurple-400: oklch(0.72 0.17 310);
-  --color-mediumpurple-500: oklch(0.64 0.21 310);
-  --color-mediumpurple-600: oklch(0.56 0.18 310);
-  --color-mediumpurple-700: oklch(0.48 0.16 310);
-  --color-mediumpurple-800: oklch(0.42 0.14 310);
-  --color-mediumpurple-900: oklch(0.31 0.1 310);
-  --color-mediumpurple-950: oklch(0.23 0.07 310);
+    --color-mediumpurple-50: oklch(0.98 0.01 310);
+    --color-mediumpurple-100: oklch(0.94 0.03 310);
+    --color-mediumpurple-200: oklch(0.87 0.07 310);
+    --color-mediumpurple-300: oklch(0.8 0.12 310);
+    --color-mediumpurple-400: oklch(0.72 0.17 310);
+    --color-mediumpurple-500: oklch(0.64 0.21 310);
+    --color-mediumpurple-600: oklch(0.56 0.18 310);
+    --color-mediumpurple-700: oklch(0.48 0.16 310);
+    --color-mediumpurple-800: oklch(0.42 0.14 310);
+    --color-mediumpurple-900: oklch(0.31 0.1 310);
+    --color-mediumpurple-950: oklch(0.23 0.07 310);
 }
 @theme {
-  --color-dodgerblue-50: oklch(0.98 0.01 274);
-  --color-dodgerblue-100: oklch(0.96 0.03 274);
-  --color-dodgerblue-200: oklch(0.91 0.07 274);
-  --color-dodgerblue-300: oklch(0.85 0.12 274);
-  --color-dodgerblue-400: oklch(0.79 0.17 274);
-  --color-dodgerblue-500: oklch(0.74 0.21 274);
-  --color-dodgerblue-600: oklch(0.64 0.18 274);
-  --color-dodgerblue-700: oklch(0.55 0.16 274);
-  --color-dodgerblue-800: oklch(0.49 0.14 274);
-  --color-dodgerblue-900: oklch(0.36 0.1 274);
-  --color-dodgerblue-950: oklch(0.26 0.07 274);
+    --color-dodgerblue-50: oklch(0.98 0.01 274);
+    --color-dodgerblue-100: oklch(0.96 0.03 274);
+    --color-dodgerblue-200: oklch(0.91 0.07 274);
+    --color-dodgerblue-300: oklch(0.85 0.12 274);
+    --color-dodgerblue-400: oklch(0.79 0.17 274);
+    --color-dodgerblue-500: oklch(0.74 0.21 274);
+    --color-dodgerblue-600: oklch(0.64 0.18 274);
+    --color-dodgerblue-700: oklch(0.55 0.16 274);
+    --color-dodgerblue-800: oklch(0.49 0.14 274);
+    --color-dodgerblue-900: oklch(0.36 0.1 274);
+    --color-dodgerblue-950: oklch(0.26 0.07 274);
 }
 @theme {
-  --color-royalblue-50: oklch(0.97 0.01 258);
-  --color-royalblue-100: oklch(0.93 0.03 258);
-  --color-royalblue-200: oklch(0.85 0.07 258);
-  --color-royalblue-300: oklch(0.76 0.12 258);
-  --color-royalblue-400: oklch(0.66 0.17 258);
-  --color-royalblue-500: oklch(0.57 0.21 258);
-  --color-royalblue-600: oklch(0.5 0.18 258);
-  --color-royalblue-700: oklch(0.43 0.16 258);
-  --color-royalblue-800: oklch(0.37 0.14 258);
-  --color-royalblue-900: oklch(0.28 0.1 258);
-  --color-royalblue-950: oklch(0.2 0.07 258);
+    --color-royalblue-50: oklch(0.97 0.01 258);
+    --color-royalblue-100: oklch(0.93 0.03 258);
+    --color-royalblue-200: oklch(0.85 0.07 258);
+    --color-royalblue-300: oklch(0.76 0.12 258);
+    --color-royalblue-400: oklch(0.66 0.17 258);
+    --color-royalblue-500: oklch(0.57 0.21 258);
+    --color-royalblue-600: oklch(0.5 0.18 258);
+    --color-royalblue-700: oklch(0.43 0.16 258);
+    --color-royalblue-800: oklch(0.37 0.14 258);
+    --color-royalblue-900: oklch(0.28 0.1 258);
+    --color-royalblue-950: oklch(0.2 0.07 258);
 }
