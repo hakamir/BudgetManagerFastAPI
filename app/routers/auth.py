@@ -5,7 +5,7 @@ from jose import JWTError
 from redis import Redis
 from sqlalchemy.orm import Session
 
-from app.extensions import get_db, get_redis
+from app.api.deps import get_db, get_redis
 from app.models.user import User
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (

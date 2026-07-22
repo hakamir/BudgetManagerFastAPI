@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     def private_key(self) -> str:
         return Path("certs/private.pem").read_text()
 
+    @property
     def public_key(self) -> str:
         return Path("certs/public.pem").read_text()
 

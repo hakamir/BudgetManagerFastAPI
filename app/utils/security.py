@@ -6,6 +6,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from jose import jwt
 
 from app.config import settings
+from app.schemas.token import AccessTokenPayload
 
 ph = PasswordHasher()
 
@@ -43,9 +44,10 @@ def create_access_token(user_id: int) -> tuple[str, datetime]:
     return token, expire
 
 
-def decode_access_token(token: str) -> dict:
+def decode_access_token(token: str) -> AccessTokenPayload:
     """Decode an access token."""
-    return jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
+    payload = jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
+    return AccessTokenPayload.model_validate(payload)
 
 
 def create_refresh_token() -> str:
