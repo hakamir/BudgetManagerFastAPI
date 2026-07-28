@@ -6,3 +6,4 @@ from .category import (
     CategoryGroupTranslation,
 )
 from .icon import Icon
+from .transaction import Transaction

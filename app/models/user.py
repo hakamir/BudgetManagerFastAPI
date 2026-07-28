@@ -28,3 +28,4 @@ class User(Base):
 
     categories: Mapped[list["Category"]] = relationship(back_populates="owner")
     category_groups: Mapped[list["CategoryGroup"]] = relationship(back_populates="owner")
+    transactions: Mapped[list["Transaction"]] = relationship(back_populates="owner")
