@@ -11,8 +11,18 @@ def _translation(translations, locale: str):
     return next((t for t in translations if t.locale == locale), None)
 
 
-def _serialize_category(category: Category, locale: str):
+def serialize_category(category: Category, locale: str, fallback_locale: str | None = None):
+    """
+    Shared with the transaction repository, hence public.
+
+    `fallback_locale` is opt-in: the category endpoints drop an untranslated
+    category from the listing, but a transaction cannot be dropped just because
+    its category lacks a translation.
+    """
     translation = _translation(category.translations, locale)
+
+    if translation is None and fallback_locale:
+        translation = _translation(category.translations, fallback_locale)
 
     if translation is None:
         return None
@@ -40,7 +50,7 @@ def _serialize_group(group: CategoryGroup, locale: str, with_categories: bool = 
     categories = []
 
     for category in group.categories:
-        data = _serialize_category(category, locale)
+        data = serialize_category(category, locale)
         if data:
             categories.append(data)
 
@@ -156,7 +166,7 @@ def get_group_categories(
     categories = []
 
     for category in group.categories:
-        data = _serialize_category(category, locale)
+        data = serialize_category(category, locale)
         if data:
             categories.append(data)
 
