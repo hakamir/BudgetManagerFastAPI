@@ -32,8 +32,13 @@ router.beforeEach(async (to) => {
         await userStore.fetchUserProfile()
 
         const completed = userStore.user?.profile.is_completed
+
         if (!completed && !to.path.startsWith("/onboarding")) {
             return { name: 'onboarding-profile' }
+        }
+
+        if (completed && to.path.startsWith("/onboarding")) {
+            return { name: 'dashboard-overview' }
         }
     }
 })
