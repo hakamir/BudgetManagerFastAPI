@@ -9,6 +9,38 @@ BLACKLIST_PREFIX = "blacklist:"
 SESSION_PREFIX = "session:"
 ACTIVE = "active"
 REVOKED = "revoked"
+ROTATE_REFRESH_TOKEN_SCRIPT = """
+local old_token_key = KEYS[1]
+local new_token_key = KEYS[2]
+
+local status = redis.call("HGET", old_token_key, "status")
+
+if not status then
+    return "NOT_FOUND"
+end
+
+if status ~= "active" then
+    return "REUSED"
+end
+
+local session_id = redis.call("HGET", old_token_key, "session_id")
+
+redis.call("HSET", old_token_key, "status", "revoked")
+
+redis.call("HSET", new_token_key, "session_id", session_id, "status", "active")
+
+local ttl = redis.call("TTL", old_token_key)
+
+if ttl > 0 then
+    redis.call("EXPIRE", new_token_key, ttl)
+else
+    -- pas de TTL trouvé (ne devrait pas arriver) : on retombe sur une expiration par défaut
+    redis.call("EXPIRE", new_token_key, ARGV[1])
+end
+
+return session_id
+"""
+
 
 class SessionData(TypedDict):
     user_id: int
@@ -75,6 +107,29 @@ def mark_refresh_token_revoked(
     key = f"{REFRESH_TOKEN_PREFIX}{token}"
     if r.exists(key):
         r.hset(key, "status", REVOKED)
+
+
+def rotate_refresh_token(
+        r: Redis,
+        old_token: str,
+        new_token: str
+) -> str:
+    fallback_ttl = settings.refresh_token_expires_days * 24 * 60 * 60
+    result = r.eval(
+        ROTATE_REFRESH_TOKEN_SCRIPT,
+        2,
+        f"{REFRESH_TOKEN_PREFIX}{old_token}",
+        f"{REFRESH_TOKEN_PREFIX}{new_token}",
+        fallback_ttl,
+    )
+
+    if result == "NOT_FOUND":
+        raise ValueError("Refresh token not found")
+
+    if result == "REUSED":
+        raise ValueError("Refresh token reused")
+
+    return str(result)
 
 
 def blacklist_access_token(r: Redis, jti_or_token: str, ttl_seconds: int) -> None:

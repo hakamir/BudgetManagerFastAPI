@@ -1,4 +1,4 @@
-import uuid
+from uuid import uuid4
 from datetime import datetime, UTC, timedelta
 
 from argon2 import PasswordHasher
@@ -31,17 +31,18 @@ def dummy_verify() -> None:
     verify_password(_DUMMY_HASH, "dummy")
 
 
-def create_access_token(user_id: int) -> tuple[str, datetime]:
+def create_access_token(user_id: int) -> str:
     """Create an access token with the user id and expiration time."""
-    expire = datetime.now(UTC) + timedelta(minutes=settings.access_token_expires_minutes)
+    jti = str(uuid4())
     payload = {
         "sub": str(user_id),
-        "exp": expire,
+        "exp": datetime.now(UTC) + timedelta(minutes=settings.access_token_expires_minutes),
         "iat": datetime.now(UTC),
+        "jti": jti,
         "type": "access"
     }
     token = jwt.encode(payload, settings.private_key, algorithm=settings.jwt_algorithm)
-    return token, expire
+    return token
 
 
 def decode_access_token(token: str) -> AccessTokenPayload:
@@ -52,4 +53,4 @@ def decode_access_token(token: str) -> AccessTokenPayload:
 
 def create_refresh_token() -> str:
     """Create a refresh token with a UUID4."""
-    return str(uuid.uuid4())
+    return str(uuid4())

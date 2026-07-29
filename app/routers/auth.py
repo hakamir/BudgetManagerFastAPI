@@ -1,6 +1,6 @@
 from datetime import datetime, UTC
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status, Header
 from jose import JWTError
 from redis import Redis
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
     mark_refresh_token_revoked,
-    store_refresh_token, get_refresh_token, store_session, get_session, revoke_session, ACTIVE,
+    store_refresh_token, get_refresh_token, store_session, get_session, revoke_session, ACTIVE, rotate_refresh_token,
 )
 from app.utils.security import (
     create_access_token,
@@ -78,7 +78,7 @@ def login(payload: Login,
 
     session_id = str(uuid4())
     store_session(r, session_id, user.id)
-    access_token, _ = create_access_token(user.id)
+    access_token = create_access_token(user.id)
     refresh_token = create_refresh_token()
     store_refresh_token(r, refresh_token, session_id)
     _set_refresh_cookie(response, refresh_token)
@@ -98,19 +98,19 @@ def refresh(
             detail="Refresh token not provided",
         )
 
-    refresh = get_refresh_token(r, refresh_token)
-    if not refresh:
+    refresh_data = get_refresh_token(r, refresh_token)
+    if not refresh_data:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
-    if refresh["status"] != ACTIVE:
-        revoke_session(r, refresh["session_id"])
+    if refresh_data["status"] != ACTIVE:
+        revoke_session(r, refresh_data["session_id"])
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token reuse detected",
         )
-    session = get_session(r, refresh["session_id"])
+    session = get_session(r, refresh_data["session_id"])
     if not session:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -122,12 +122,16 @@ def refresh(
             detail="Session revoked",
         )
     user_id = session["user_id"]
-    mark_refresh_token_revoked(r, refresh_token)
     new_refresh_token = create_refresh_token()
-    store_refresh_token(r, new_refresh_token, session["session_id"])
+    try:
+        rotate_refresh_token(r, refresh_token, new_refresh_token)
+    except ValueError as e:
+        if str(e) == "Refresh token reused":
+            revoke_session(r, refresh_data['session_id'])
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
     _set_refresh_cookie(response, new_refresh_token)
 
-    access_token, _ = create_access_token(user_id)
+    access_token = create_access_token(user_id)
     return TokenResponse(access_token=access_token)
 
 
@@ -136,23 +140,24 @@ def logout(
         response: Response,
         r: Redis = Depends(get_redis),
         refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
-        authorization: str | None = None
+        authorization: str | None = Header(default=None)
 ):
     if authorization and authorization.startswith("Bearer "):
         token = authorization.removeprefix("Bearer ")
         try:
             payload = decode_access_token(token)
+            jti = payload.get("jti")
             expire: int = payload.get("exp", 0)
             ttl = max(0, expire - int(datetime.now(UTC).timestamp()))
-            if ttl > 0:
-                blacklist_access_token(r, token, ttl)
+            if jti and ttl > 0:
+                blacklist_access_token(r, jti, ttl)
         except JWTError:
             pass
 
     if refresh_token:
-        refresh = get_refresh_token(r, refresh_token)
-        if refresh:
-            revoke_session(r, refresh["session_id"])
+        refresh_data = get_refresh_token(r, refresh_token)
+        if refresh_data:
+            revoke_session(r, refresh_data["session_id"])
         mark_refresh_token_revoked(r, refresh_token)
 
     response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth/refresh")
