@@ -4,14 +4,14 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from jose import JWTError
 from redis import Redis
 from sqlalchemy.orm import Session
-
+from uuid import uuid4
 from app.api.deps import get_db, get_redis
 from app.models.user import User
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
     revoke_refresh_token,
-    store_refresh_token, get_refresh_token,
+    store_refresh_token, get_refresh_token, store_session,
 )
 from app.utils.security import (
     create_access_token,
@@ -36,6 +36,7 @@ def _set_refresh_cookie(response: Response,
         secure=True,
         samesite="strict",
         max_age=60 * 60 * 24 * 7,
+        path="/api/auth/refresh",
     )
 
 
@@ -75,6 +76,8 @@ def login(payload: Login,
             detail="Invalid credentials",
         )
 
+    session_id = str(uuid4())
+    store_session(r, session_id, user.id)
     access_token, _ = create_access_token(user.id)
     refresh_token = create_refresh_token()
     store_refresh_token(r, refresh_token, user.id)

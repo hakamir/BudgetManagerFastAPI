@@ -1,10 +1,44 @@
 from datetime import timedelta
 from redis import Redis
-
+from uuid import uuid4
 from app.config import settings
 
 REFRESH_TOKEN_PREFIX = "refresh:"
 BLACKLIST_PREFIX = "blacklist:"
+SESSION_PREFIX = "session:"
+
+
+def store_session(
+        r: Redis,
+        session_id: str,
+        user_id: int
+) -> None:
+    key = f"{SESSION_PREFIX}{session_id}"
+
+    r.hset(key, mapping={"user_id": user_id, "revoked": 0})
+    r.expire(key, timedelta(days=settings.refresh_token_expires_days))
+
+
+def get_session(
+        r: Redis,
+        session_id: str,
+) -> dict | None:
+    key = f"{SESSION_PREFIX}{session_id}"
+    session = r.hgetall(key)
+    if not session:
+        return None
+    return {
+        "user_id": int(session[b"user_id"]),
+        "revoked": int(session[b"revoked"] == b"1"),
+    }
+
+
+def revoke_session(
+        r: Redis,
+        session_id: str
+) -> None:
+    key = f"{SESSION_PREFIX}{session_id}"
+    r.hset(key, "revoked", 1)
 
 
 def store_refresh_token(r: Redis, token: str, user_id: int) -> None:
