@@ -18,3 +18,13 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     email: EmailStr | None = None
+
+
+class UpdateProfile(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    firstname: str
+    lastname: str
+    currency: str
+    locale: str
+    timezone: str

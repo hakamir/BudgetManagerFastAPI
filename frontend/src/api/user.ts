@@ -22,5 +22,12 @@ export const userProfileRequest = async () => {
 }
 
 export const updateUserProfileRequest = async (profile: Profile) => {
-    return api.put<User>("/api/users/me", profile)
+    const payload = {
+        firstname: profile.firstname,
+        lastname: profile.lastname,
+        currency: profile.currency,
+        locale: profile.locale,
+        timezone: profile.timezone,
+    }
+    return api.put<User>("/api/users/me", payload)
 }

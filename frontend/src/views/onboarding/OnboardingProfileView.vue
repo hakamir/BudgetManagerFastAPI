@@ -41,7 +41,7 @@ const handleSubmit = async () => {
 
   const success = await userStore.updateUserProfile(profile.value)
   if (success) {
-    router.push({name: "Dashboard"})
+    router.push("/dashboard")
   }
 }
 </script>

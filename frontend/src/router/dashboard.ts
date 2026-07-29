@@ -14,6 +14,7 @@ export default {
             path: 'overview',
             name: 'dashboard-overview',
             component: () => import('@/views/dashboard/Overview.vue'),
+            meta: {transition: "fade"}
         },
         {
             path: 'transactions',
@@ -21,7 +22,7 @@ export default {
             component: () => import('@/views/dashboard/Transactions.vue'),
             meta: {transition: "fade"}
         },
-        {
+        {   
             path: 'categories',
             name: 'dashboard-categories',
             component: () => import('@/views/dashboard/Categories.vue'),

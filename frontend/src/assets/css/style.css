@@ -53,3 +53,7 @@
     --color-royalblue-900: oklch(0.28 0.1 258);
     --color-royalblue-950: oklch(0.2 0.07 258);
 }
+
+button {
+    @apply cursor-pointer;
+}

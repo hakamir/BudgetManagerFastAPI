@@ -6,8 +6,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.models.user import User, UserRole
 from app.repositories.profile import get_user_profile
+from app.repositories.user import update_user_profile
 from app.schemas.responses.profiles import ProfileResponse
 from app.schemas.responses.users import UserMeResponse
+from app.schemas.user import UpdateProfile
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -26,3 +28,13 @@ def read_current_user(
         "role": current_user.role,
         "profile": profile
     }
+
+
+@router.put("/me", response_model=UserMeResponse)
+def update_current_user(
+        payload: UpdateProfile,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+
+    return update_user_profile(db, current_user, payload)

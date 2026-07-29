@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import {ref, onMounted, onUnmounted, computed} from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const userStore = useUserStore()
+
+const profile = computed(() => userStore.user?.profile)
 
 const open = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
@@ -39,7 +43,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
       @click="toggle"
       class="w-9 h-9 shrink-0 rounded-full bg-royalblue-500/20 border border-royalblue-500/40 flex items-center justify-center text-sm font-medium text-royalblue-600 dark:text-royalblue-400 hover:bg-royalblue-500/30 transition-colors duration-150"
     >
-      A
+      <span>{{ profile?.firstname[0] }}</span>
     </button>
 
     <Transition name="menu">
@@ -48,8 +52,8 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
         class="absolute right-0 mt-2 w-56 rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl shadow-xl p-1.5 flex flex-col gap-0.5"
       >
         <div class="px-3 py-2 flex flex-col">
-          <span class="text-sm font-medium text-zinc-900 dark:text-white">Alex</span>
-          <span class="text-xs text-zinc-500 dark:text-zinc-400">alex@example.com</span>
+          <span class="text-sm font-medium text-zinc-900 dark:text-white">{{ profile?.firstname }} {{ profile?.lastname }}</span>
+          <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ userStore.user?.email }}</span>
         </div>
 
         <div class="h-px bg-zinc-100 dark:bg-white/5 my-1" />

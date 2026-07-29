@@ -1,6 +1,8 @@
 from sqlalchemy.orm import Session
 
 from app.models import User, UserProfile
+from app.schemas.responses.users import UserMeResponse
+from app.schemas.user import UpdateProfile
 from app.utils.security import hash_password
 
 
@@ -22,3 +24,28 @@ def create_user(
 
 def get_user_by_email(db: Session, email: str) -> type[User] | None:
     return db.query(User).filter(User.email == email).first()
+
+
+def update_user_profile(
+    db: Session,
+    user: User,
+    payload: UpdateProfile,
+) -> UserMeResponse:
+
+    profile = user.profile
+
+    profile.firstname = payload.firstname
+    profile.lastname = payload.lastname
+    profile.currency = payload.currency
+    profile.locale = payload.locale
+    profile.timezone = payload.timezone
+
+    profile.is_completed = (
+            bool(profile.firstname.strip())
+            and bool(profile.lastname.strip())
+    )
+
+    db.commit()
+    db.refresh(user)
+
+    return UserMeResponse.model_validate(user)
