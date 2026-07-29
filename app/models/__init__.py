@@ -7,3 +7,4 @@ from .category import (
 )
 from .icon import Icon
 from .transaction import Transaction
+from .profile import UserProfile

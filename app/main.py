@@ -4,6 +4,7 @@ from app.config import settings
 from app.routers import auth
 from app.routers import categories
 from app.routers import transactions
+from app.routers import users
 
 app = FastAPI(debug=settings.debug)
 
@@ -18,3 +19,4 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(categories.router)
 app.include_router(transactions.router)
+app.include_router(users.router)

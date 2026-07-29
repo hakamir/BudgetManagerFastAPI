@@ -1,0 +1,28 @@
+from fastapi import APIRouter, HTTPException
+from fastapi.params import Depends
+from sqlalchemy import UUID
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_db
+from app.models.user import User, UserRole
+from app.repositories.profile import get_user_profile
+from app.schemas.responses.profiles import ProfileResponse
+from app.schemas.responses.users import UserMeResponse
+
+router = APIRouter(prefix="/api/users", tags=["users"])
+
+
+@router.get("/me", response_model=UserMeResponse)
+def read_current_user(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    profile = get_user_profile(db, current_user)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return {
+        "public_id": current_user.public_id,
+        "email": current_user.email,
+        "role": current_user.role,
+        "profile": profile
+    }

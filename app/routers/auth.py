@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from uuid import uuid4
 from app.api.deps import get_db, get_redis
 from app.models.user import User
+from app.repositories.user import get_user_by_email, create_user
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
@@ -43,15 +44,13 @@ def _set_refresh_cookie(response: Response,
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: Register,
              db: Session = Depends(get_db)):
-    if db.query(User).filter_by(email=payload.email).first():
+    if get_user_by_email(db, payload.email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already registered",
         )
 
-    user = User(email=payload.email, password_hash=hash_password(payload.password))
-    db.add(user)
-    db.commit()
+    create_user(db, email=payload.email, password=payload.password)
 
     return MessageResponse(message="User created")
 
@@ -61,7 +60,7 @@ def login(payload: Login,
           response: Response,
           db: Session = Depends(get_db),
           r: Redis = Depends(get_redis)):
-    user = db.query(User).filter_by(email=payload.email).first()
+    user = get_user_by_email(db, payload.email)
 
     if not user:
         dummy_verify()
