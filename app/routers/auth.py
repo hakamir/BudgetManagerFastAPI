@@ -11,7 +11,7 @@ from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
     revoke_refresh_token,
-    store_refresh_token, get_refresh_token, store_session,
+    store_refresh_token, get_refresh_token, store_session, get_session, revoke_session,
 )
 from app.utils.security import (
     create_access_token,
@@ -80,7 +80,7 @@ def login(payload: Login,
     store_session(r, session_id, user.id)
     access_token, _ = create_access_token(user.id)
     refresh_token = create_refresh_token()
-    store_refresh_token(r, refresh_token, user.id)
+    store_refresh_token(r, refresh_token, session_id)
     _set_refresh_cookie(response, refresh_token)
 
     return TokenResponse(access_token=access_token)
@@ -98,16 +98,27 @@ def refresh(
             detail="Refresh token not provided",
         )
 
-    user_id = get_refresh_token(r, refresh_token)
-    if not user_id:
+    refresh = get_refresh_token(r, refresh_token)
+    if not refresh:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
-
+    session = get_session(r, refresh["session_id"])
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session not found",
+        )
+    if session["revoked"]:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session revoked",
+        )
+    user_id = session["user_id"]
     revoke_refresh_token(r, refresh_token)
     new_refresh_token = create_refresh_token()
-    store_refresh_token(r, new_refresh_token, user_id)
+    store_refresh_token(r, new_refresh_token, session["session_id"])
     _set_refresh_cookie(response, new_refresh_token)
 
     access_token, _ = create_access_token(user_id)
@@ -133,6 +144,9 @@ def logout(
             pass
 
     if refresh_token:
+        refresh = get_refresh_token(r, refresh_token)
+        if refresh:
+            revoke_session(r, refresh["session_id"])
         revoke_refresh_token(r, refresh_token)
 
     response.delete_cookie(REFRESH_COOKIE_NAME)

@@ -1,12 +1,22 @@
 from datetime import timedelta
+from typing import TypedDict, Literal
+
 from redis import Redis
-from uuid import uuid4
 from app.config import settings
 
 REFRESH_TOKEN_PREFIX = "refresh:"
 BLACKLIST_PREFIX = "blacklist:"
 SESSION_PREFIX = "session:"
+ACTIVE = "active"
+REVOKED = "revoked"
 
+class SessionData(TypedDict):
+    user_id: int
+    revoked: bool
+
+class RefreshTokenData(TypedDict):
+    session_id: str
+    status: Literal["active", "revoked"]
 
 def store_session(
         r: Redis,
@@ -22,15 +32,15 @@ def store_session(
 def get_session(
         r: Redis,
         session_id: str,
-) -> dict | None:
+) -> SessionData | None:
     key = f"{SESSION_PREFIX}{session_id}"
     session = r.hgetall(key)
     if not session:
         return None
-    return {
-        "user_id": int(session[b"user_id"]),
-        "revoked": int(session[b"revoked"] == b"1"),
-    }
+    return SessionData(
+        user_id=int(session["user_id"]),
+        revoked=session["revoked"] == "1",
+    )
 
 
 def revoke_session(
@@ -41,15 +51,21 @@ def revoke_session(
     r.hset(key, "revoked", 1)
 
 
-def store_refresh_token(r: Redis, token: str, user_id: int) -> None:
+def store_refresh_token(r: Redis, token: str, session_id: str) -> None:
     key = f"{REFRESH_TOKEN_PREFIX}{token}"
-    r.setex(key, timedelta(days=settings.refresh_token_expires_days), str(user_id))
+    r.hset(key, mapping={"session_id": session_id, "status": ACTIVE})
+    r.expire(key, timedelta(days=settings.refresh_token_expires_days))
 
 
-def get_refresh_token(r: Redis, token: str) -> int | None:
+def get_refresh_token(r: Redis, token: str) -> RefreshTokenData | None:
     key = f"{REFRESH_TOKEN_PREFIX}{token}"
-    value = r.get(key)
-    return int(value) if value else None
+    refresh = r.hgetall(key)
+    if not refresh:
+        return None
+    return RefreshTokenData(
+        session_id=str(refresh["session_id"]),
+        status=str(refresh["status"]),
+    )
 
 
 def revoke_refresh_token(r: Redis, token: str) -> None:
