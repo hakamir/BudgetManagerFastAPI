@@ -68,8 +68,13 @@ def get_refresh_token(r: Redis, token: str) -> RefreshTokenData | None:
     )
 
 
-def revoke_refresh_token(r: Redis, token: str) -> None:
-    r.delete(f"{REFRESH_TOKEN_PREFIX}{token}")
+def mark_refresh_token_revoked(
+        r: Redis,
+        token: str,
+) -> None:
+    key = f"{REFRESH_TOKEN_PREFIX}{token}"
+    if r.exists(key):
+        r.hset(key, "status", REVOKED)
 
 
 def blacklist_access_token(r: Redis, jti_or_token: str, ttl_seconds: int) -> None:

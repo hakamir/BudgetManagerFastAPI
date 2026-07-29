@@ -10,8 +10,8 @@ from app.models.user import User
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
-    revoke_refresh_token,
-    store_refresh_token, get_refresh_token, store_session, get_session, revoke_session,
+    mark_refresh_token_revoked,
+    store_refresh_token, get_refresh_token, store_session, get_session, revoke_session, ACTIVE,
 )
 from app.utils.security import (
     create_access_token,
@@ -104,6 +104,12 @@ def refresh(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
+    if refresh["status"] != ACTIVE:
+        revoke_session(r, refresh["session_id"])
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token reuse detected",
+        )
     session = get_session(r, refresh["session_id"])
     if not session:
         raise HTTPException(
@@ -116,7 +122,7 @@ def refresh(
             detail="Session revoked",
         )
     user_id = session["user_id"]
-    revoke_refresh_token(r, refresh_token)
+    mark_refresh_token_revoked(r, refresh_token)
     new_refresh_token = create_refresh_token()
     store_refresh_token(r, new_refresh_token, session["session_id"])
     _set_refresh_cookie(response, new_refresh_token)
@@ -147,7 +153,7 @@ def logout(
         refresh = get_refresh_token(r, refresh_token)
         if refresh:
             revoke_session(r, refresh["session_id"])
-        revoke_refresh_token(r, refresh_token)
+        mark_refresh_token_revoked(r, refresh_token)
 
-    response.delete_cookie(REFRESH_COOKIE_NAME)
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth/refresh")
     return MessageResponse(message="Logged out")
