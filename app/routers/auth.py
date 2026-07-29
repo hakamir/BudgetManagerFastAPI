@@ -36,7 +36,7 @@ def _set_refresh_cookie(response: Response,
         secure=True,
         samesite="strict",
         max_age=60 * 60 * 24 * 7,
-        path="/api/auth/refresh",
+        path="/api/auth",
     )
 
 
@@ -142,23 +142,26 @@ def logout(
         refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
         authorization: str | None = Header(default=None)
 ):
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
+
     if authorization and authorization.startswith("Bearer "):
         token = authorization.removeprefix("Bearer ")
         try:
             payload = decode_access_token(token)
-            jti = payload.get("jti")
-            expire: int = payload.get("exp", 0)
+            jti = payload.jti
+            expire: int = int(payload.exp.timestamp())
             ttl = max(0, expire - int(datetime.now(UTC).timestamp()))
             if jti and ttl > 0:
                 blacklist_access_token(r, jti, ttl)
         except JWTError:
             pass
 
-    if refresh_token:
-        refresh_data = get_refresh_token(r, refresh_token)
-        if refresh_data:
-            revoke_session(r, refresh_data["session_id"])
-        mark_refresh_token_revoked(r, refresh_token)
+    if not refresh_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token not provided")
 
-    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth/refresh")
+    refresh_data = get_refresh_token(r, refresh_token)
+    if refresh_data:
+        revoke_session(r, refresh_data["session_id"])
+    mark_refresh_token_revoked(r, refresh_token)
+
     return MessageResponse(message="Logged out")
