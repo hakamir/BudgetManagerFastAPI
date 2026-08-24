@@ -91,11 +91,12 @@ const visibleIncome = computed(() =>
 
     <!-- Header -->
     <div class="flex items-start flex-wrap gap-4 pb-4">
-      <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
-        Transactions
-      </h1>
+
 
       <div class="flex items-center gap-2">
+        <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
+          Transactions
+        </h1>
         <Transition
             enter-active-class="transition duration-150 ease-out"
             enter-from-class="opacity-0 scale-95"

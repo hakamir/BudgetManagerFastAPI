@@ -1,9 +1,14 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
-import {type Transaction, userTransactionRequest} from "@api/transaction.ts";
+import {
+    type Transaction,
+    type TransactionCreate, type TransactionUpdate,
+    userTransactionCreateRequest,
+    userTransactionRequest, userTransactionUpdateRequest
+} from "@api/transaction.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
-    const transactions = ref< Transaction[] | null >(null)
+    const transactions = ref<Transaction[] | null>(null)
 
     const fetchUserTransactions = async () => {
         try {
@@ -13,5 +18,21 @@ export const useTransactionStore = defineStore("transaction", () => {
         }
     }
 
-    return {transactions, fetchUserTransactions}
+    const createUserTransaction = async (transaction: TransactionCreate[]) => {
+        try {
+            await userTransactionCreateRequest(transaction)
+            await fetchUserTransactions()
+        } catch (e) {
+        }
+    }
+
+    const updateUserTransaction = async (transaction: TransactionUpdate) => {
+        try {
+            await userTransactionUpdateRequest(transaction)
+            await fetchUserTransactions()
+        } catch (e) {
+        }
+    }
+
+    return {transactions, fetchUserTransactions, createUserTransaction, updateUserTransaction}
 })

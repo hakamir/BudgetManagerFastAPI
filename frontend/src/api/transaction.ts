@@ -24,6 +24,28 @@ export interface Transaction {
     updated_at: Date;
 }
 
+export interface TransactionCreate {
+    category_public_id: string;
+    amount: number;
+    label: string;
+    booked_on: string;
+}
+
+export interface TransactionUpdate extends TransactionCreate {
+}
+
 export const userTransactionRequest = async (): Promise<AxiosResponse<TransactionForm>> => {
     return api.get('/api/transactions')
+}
+
+export const userTransactionCreateRequest = async (transaction: TransactionCreate[]): Promise<AxiosResponse<Transaction>> => {
+    return api.post('/api/transactions', transaction)
+}
+
+export const userTransactionUpdateRequest = async (transaction: TransactionUpdate): Promise<AxiosResponse<Transaction>> => {
+    return api.put(`/api/transactions/${transaction.category_public_id}`, transaction)
+}
+
+export const userTransactionDeleteRequest = async (id: string) => {
+    return api.delete(`/api/transactions/${id}`)
 }

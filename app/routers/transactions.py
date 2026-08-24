@@ -42,9 +42,9 @@ def list_user_transactions(
     )
 
 
-@router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
 def add_transaction(
-        payload: TransactionCreate,
+        payload: list[TransactionCreate],
         locale: str = Query(default="en", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),

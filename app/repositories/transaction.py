@@ -138,23 +138,30 @@ def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> 
     return _serialize(_get_owned(db, user_id, public_id), locale)
 
 
-def create_transaction(db: Session, user_id: int, payload: TransactionCreate, locale: str) -> dict:
-    category = _resolve_category(db, user_id, payload.category_public_id)
+def create_transaction(db: Session, user_id: int, payload: list[TransactionCreate], locale: str) -> list[dict]:
+    transactions = []
 
-    transaction = Transaction(
-        owner_id=user_id,
-        category_id=category.id,
-        amount=payload.amount,
-        label=payload.label,
-        description=payload.description,
-        booked_on=payload.booked_on,
-    )
+    for item in payload:
+        category = _resolve_category(db, user_id, item.category_public_id)
 
-    db.add(transaction)
+        transactions.append(
+            Transaction(
+                owner_id=user_id,
+                category_id=category.id,
+                amount=item.amount,
+                label=item.label,
+                description=item.description,
+                booked_on=item.booked_on,
+            )
+        )
+
+    db.add_all(transactions)
     db.commit()
-    db.refresh(transaction)
 
-    return _serialize(transaction, locale)
+    for transaction in transactions:
+        db.refresh(transaction)
+
+    return [_serialize(transaction, locale) for transaction in transactions]
 
 
 def update_transaction(
