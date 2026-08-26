@@ -35,18 +35,37 @@ export interface TransactionCreate {
 export interface TransactionUpdate extends TransactionCreate {
 }
 
-export const userTransactionRequest = async (): Promise<AxiosResponse<TransactionForm>> => {
-    return api.get('/api/transactions')
+export const userTransactionRequest = async (
+    limit: number = 50,
+    offset: number = 0,
+    categoryGroupPublicIds: string[] = [])
+    : Promise<AxiosResponse<TransactionForm>> => {
+    return api.get('/api/transactions', {
+        params: {
+            limit,
+            offset,
+            category_group_public_ids: categoryGroupPublicIds
+        },
+        paramsSerializer: {
+            indexes: null,
+        }
+    })
 }
 
-export const userTransactionCreateRequest = async (transaction: TransactionCreate[]): Promise<AxiosResponse<Transaction>> => {
+export const userTransactionCreateRequest = async (
+    transaction: TransactionCreate[])
+    : Promise<AxiosResponse<Transaction>> => {
     return api.post('/api/transactions', transaction)
 }
 
-export const userTransactionUpdateRequest = async (transaction_public_id: string, transaction: TransactionUpdate): Promise<AxiosResponse<Transaction>> => {
+export const userTransactionUpdateRequest = async (
+    transaction_public_id: string,
+    transaction: TransactionUpdate)
+    : Promise<AxiosResponse<Transaction>> => {
     return api.put(`/api/transactions/${transaction_public_id}`, transaction)
 }
 
-export const userTransactionDeleteRequest = async (id: string) => {
+export const userTransactionDeleteRequest = async (
+    id: string) => {
     return api.delete(`/api/transactions/${id}`)
 }

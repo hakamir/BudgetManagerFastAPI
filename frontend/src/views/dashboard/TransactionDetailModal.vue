@@ -31,7 +31,7 @@ watch(
 
 // --- edit form state -----------------------------------------------------
 
-function toDateInputValue(value: Date | string): string {
+const toDateInputValue = (value: Date | string): string => {
   const date = value instanceof Date ? value : new Date(value)
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, '0')
@@ -64,11 +64,11 @@ watch(
     {immediate: true},
 )
 
-function groupsFor(type: TransactionType) {
+const groupsFor = (type: TransactionType) => {
   return type === 'expense' ? props.categories.expense : props.categories.income
 }
 
-function setFormType(type: TransactionType) {
+const setFormType = (type: TransactionType) => {
   if (form.value.type === type) return
   form.value.type = type
   form.value.category_public_id = null // expense/income categories are disjoint sets
@@ -81,15 +81,15 @@ const isValid = computed(
         && form.value.amount > 0,
 )
 
-function startEdit() {
+const startEdit = () => {
   mode.value = 'edit'
 }
 
-function cancelEdit() {
+const cancelEdit = () => {
   mode.value = 'view'
 }
 
-function saveEdit() {
+const saveEdit = () => {
   if (!isValid.value || !props.transaction) return
   emit('update', props.transaction.public_id, {
     category_public_id: form.value.category_public_id as string,
@@ -101,13 +101,13 @@ function saveEdit() {
   close()
 }
 
-function confirmDelete() {
+const confirmDelete = () => {
   if (!props.transaction) return
   emit('delete', props.transaction.public_id)
   close()
 }
 
-function close() {
+const close = () => {
   emit('update:modelValue', false)
 }
 

@@ -1,61 +1,54 @@
 <script setup lang="ts">
-import {computed, onMounted, ref} from 'vue'
+import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {useTransactionStore} from "@stores/transaction.ts"
 import {useCategoryStore} from "@stores/category.ts"
-import type {CategoryGroupWithCategories} from "@api/category.ts";
+import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/TransactionDetailModal.vue";
 
-type TransactionType = 'all' | 'expense' | 'income'
-
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
+
+const loadMoreTrigger = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | null = null
 
 onMounted(() => {
   transactionStore.fetchUserTransactions()
   categoryStore.fetchCategoryTree()
+
+  observer = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting) {
+          transactionStore.fetchUserTransactions()
+        }
+      },
+      {
+        root: null,
+        rootMargin: '200px',
+        threshold: 0,
+      }
+  )
+
+  if (loadMoreTrigger.value) {
+    observer.observe(loadMoreTrigger.value)
+  }
 })
 
-const typeFilter = ref<TransactionType>('all')
+onUnmounted(() => {
+  observer?.disconnect()
+})
+
 const categoryFilter = ref<Set<string>>(new Set()) // public_id(s) of selected parent group(s)
 
 const transactions = computed(() => transactionStore.transactions ?? [])
-const categories = computed(() => categoryStore.getAllCategories() as {
-  expense: CategoryGroupWithCategories[]
-  income: CategoryGroupWithCategories[]
-})
+const categories = computed(() => categoryStore.getAllCategories() as CategoryGroupsWithCategoriesByTransactionType)
 
-const activeFilterCount = computed(
-    () => categoryFilter.value.size + (typeFilter.value !== 'all' && categoryFilter.value.size === 0 ? 1 : 0)
-)
+const activeFilterCount = computed(() => categoryFilter.value.size)
 
-// public_id (subcategory) -> public_id (parent group)
-const categoryToGroup = computed(() => {
-  const map = new Map<string, string>()
-  const index = (groups: CategoryGroupWithCategories[]) => {
-    groups.forEach(group => {
-      group.categories.forEach(cat => map.set(cat.public_id, group.public_id))
-    })
-  }
-  index(categories.value.expense)
-  index(categories.value.income)
-  return map
-})
-
-const filtered = computed(() => {
-  return transactions.value.filter((tx) => {
-    if (categoryFilter.value.size > 0) {
-      const parentGroupId = tx.category
-          ? categoryToGroup.value.get(tx.category.public_id)
-          : undefined
-      return !(!parentGroupId || !categoryFilter.value.has(parentGroupId));
-    }
-    return !(typeFilter.value !== 'all' && tx.direction !== typeFilter.value);
-  })
-})
-
-const toggleCategoryFilter = (groupId: string, isExpense: boolean, event: MouseEvent) => {
+// Logic behind the category filter toggle. Holding shift on click toggles multiple categories.
+// Single click replaces the current selection.
+// If only one category is selected, clicking it again clears the filter.
+const toggleCategoryFilter = async (groupId: string, event: MouseEvent) => {
   const next = new Set(categoryFilter.value)
 
   if (event.shiftKey) {
@@ -70,22 +63,21 @@ const toggleCategoryFilter = (groupId: string, isExpense: boolean, event: MouseE
       next.add(groupId)
     }
   }
-
   categoryFilter.value = next
-  typeFilter.value = next.size === 0 ? 'all' : (isExpense ? 'expense' : 'income')
+  await transactionStore.setCategoryGroupFilter([...next])
 }
 
-const clearFilters = () => {
-  typeFilter.value = 'all'
+const clearFilters = async () => {
   categoryFilter.value = new Set()
+  await transactionStore.setCategoryGroupFilter([])
 }
 
-const visibleExpense = computed(() =>
-    typeFilter.value === 'income' && categoryFilter.value.size === 0 ? [] : categories.value.expense
-)
-const visibleIncome = computed(() =>
-    typeFilter.value === 'expense' && categoryFilter.value.size === 0 ? [] : categories.value.income
-)
+const visibleExpense = computed(() => categories.value.expense)
+
+const visibleIncome = computed(() => categories.value.income)
+
+
+// --- TRANSACTION UPDATE LOGIC (Modal) ------------------------------------------------- //
 
 const selected = ref<Transaction | null>(null)
 const detailModalOpen = ref(false)
@@ -131,7 +123,7 @@ const handleDelete = (publicId: string) => {
                    bg-zinc-900  text-white
                    hover:opacity-80 transition"
           >
-            {{ activeFilterCount }} active
+            {{ activeFilterCount }} active{{ activeFilterCount > 1 ? 's' : '' }}
             <LucideDynamicIcon name="x" :size="12"/>
           </button>
         </Transition>
@@ -139,15 +131,15 @@ const handleDelete = (publicId: string) => {
     </div>
 
     <!-- Category chips: single fluid row -->
-    <div class="relative group">
+    <div class="flex flex-col relative group gap-1">
       <div v-if="visibleExpense.length" class="group relative flex items-center gap-2 flex-wrap">
-        <span class="block text-sm uppercase text-zinc-400/70 select-none">Expense</span>
+        <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Expense</span>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
             v-for="group in visibleExpense"
             :key="group.public_id"
             type="button"
-            @click="toggleCategoryFilter(group.public_id, true, $event)"
+            @click="toggleCategoryFilter(group.public_id, $event)"
             class="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-xs font-medium
                border transition-all duration-150"
             :class="
@@ -167,13 +159,13 @@ const handleDelete = (publicId: string) => {
       </div>
 
       <div v-if="visibleIncome.length" class="group relative flex items-center gap-2 flex-wrap">
-        <span class="block text-sm uppercase text-zinc-400/70 select-none">Income</span>
+        <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Income</span>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
             v-for="group in visibleIncome"
             :key="group.public_id"
             type="button"
-            @click="toggleCategoryFilter(group.public_id, false, $event)"
+            @click="toggleCategoryFilter(group.public_id, $event)"
             class="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-xs font-medium
                border transition-all duration-150"
             :class="
@@ -196,6 +188,12 @@ const handleDelete = (publicId: string) => {
            text-zinc-400 dark:text-zinc-300/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
         ⇧ Shift+click to select multiple
       </span>
+      <div class="flex items-center mt-4">
+        <span v-if="transactionStore.transactionTotal > 0"
+              class="text-md uppercase text-zinc-400 select-none">
+          {{ transactionStore.transactionTotal }} transactions
+        </span>
+      </div>
     </div>
 
     <!-- Transactions -->
@@ -205,7 +203,7 @@ const handleDelete = (publicId: string) => {
              shadow-xl p-6 flex flex-col gap-1"
     >
       <div
-          v-for="tx in filtered"
+          v-for="tx in transactions"
           :key="tx.public_id"
           @click="selectTransaction(tx)"
           class="flex items-center justify-between py-3 px-6 duration-100 transition border-b border-zinc-100
@@ -238,19 +236,21 @@ const handleDelete = (publicId: string) => {
         </span>
       </div>
 
-      <p v-if="filtered.length === 0" class="text-sm text-zinc-500 dark:text-zinc-400 text-center py-8">
+      <div ref="loadMoreTrigger" class="h-1" aria-hidden="true"/>
+
+      <p v-if="transactions.length === 0" class="text-sm text-zinc-500 dark:text-zinc-400 text-center py-8">
         No transactions matching this filter.
       </p>
     </div>
 
+    <!-- Update transaction Modal -->
+    <TransactionDetailModal v-model="detailModalOpen"
+                            :transaction="selected"
+                            :categories="categories"
+                            @update="handleUpdate"
+                            @delete="handleDelete"/>
   </div>
 
-  <!-- Update transaction Modal -->
-  <TransactionDetailModal v-model="detailModalOpen"
-                          :transaction="selected"
-                          :categories="categories"
-                          @update="handleUpdate"
-                          @delete="handleDelete"/>
 </template>
 
 <style scoped>
