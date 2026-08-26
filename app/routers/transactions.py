@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
 @router.get("", response_model=TransactionListResponse)
 def list_user_transactions(
-        locale: str = Query(default="en", min_length=2, max_length=5),
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
         booked_from: date | None = Query(default=None),
@@ -45,7 +45,7 @@ def list_user_transactions(
 @router.post("", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
 def add_transaction(
         payload: list[TransactionCreate],
-        locale: str = Query(default="en", min_length=2, max_length=5),
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
@@ -60,7 +60,7 @@ def add_transaction(
 @router.get("/{public_id}", response_model=TransactionOut)
 def retrieve_transaction(
         public_id: UUID,
-        locale: str = Query(default="en", min_length=2, max_length=5),
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
@@ -76,7 +76,7 @@ def retrieve_transaction(
 def edit_transaction(
         public_id: UUID,
         payload: TransactionUpdate,
-        locale: str = Query(default="en", min_length=2, max_length=5),
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):

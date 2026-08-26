@@ -45,18 +45,22 @@ export interface CategoryGroupWithCategoriesResponse {
     user: CategoryGroupsWithCategoriesByTransactionType;
 }
 
-export const categoryGroupRequest = async (): Promise<AxiosResponse<CategoryGroupsResponse> | null> => {
+export const categoryGroupRequest = async (
+    locale: string = "en-US"
+): Promise<AxiosResponse<CategoryGroupsResponse> | null> => {
     try {
-        return api.get("/api/category-groups")
+        return api.get("/api/category-groups", { params: { locale } })
     } catch (error) {
         console.error(error)
         return null
     }
 }
 
-export const categoryTreeRequest = async (): Promise<AxiosResponse<CategoryGroupWithCategoriesResponse> | null> => {
+export const categoryTreeRequest = async (
+    locale: string = "en-US"
+): Promise<AxiosResponse<CategoryGroupWithCategoriesResponse> | null> => {
     try {
-        return api.get("/api/category-groups/tree")
+        return api.get("/api/category-groups/tree", { params: { locale } })
     } catch (error) {
         console.error(error)
         return null

@@ -38,13 +38,15 @@ export interface TransactionUpdate extends TransactionCreate {
 export const userTransactionRequest = async (
     limit: number = 50,
     offset: number = 0,
-    categoryGroupPublicIds: string[] = [])
+    categoryGroupPublicIds: string[] = [],
+    locale: string = 'en-US')
     : Promise<AxiosResponse<TransactionForm>> => {
     return api.get('/api/transactions', {
         params: {
             limit,
             offset,
-            category_group_public_ids: categoryGroupPublicIds
+            category_group_public_ids: categoryGroupPublicIds,
+            locale
         },
         paramsSerializer: {
             indexes: null,

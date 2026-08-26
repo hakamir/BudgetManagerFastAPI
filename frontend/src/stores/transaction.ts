@@ -12,6 +12,7 @@ export const useTransactionStore = defineStore("transaction", () => {
     const transactionOffset = ref(0)
     const transactionLimit = 20
     const transactionTotal = ref(0)
+    const transactionsLoaded = ref(false)
     const isLoadingTransactions = ref(false)
 
     const categoryGroupPublicIds = ref<string[]>([])
@@ -23,9 +24,10 @@ export const useTransactionStore = defineStore("transaction", () => {
             transactionOffset.value = 0
             transactionTotal.value = 0
             transactions.value = []
+            transactionsLoaded.value = false
         }
 
-        if (transactionOffset.value >= transactionTotal.value && !reset) return
+        if (transactionsLoaded.value && transactionOffset.value >= transactionTotal.value) return
 
         isLoadingTransactions.value = true
 
@@ -41,12 +43,13 @@ export const useTransactionStore = defineStore("transaction", () => {
             transactions.value.push(...items)
             transactionOffset.value += items.length
             transactionTotal.value = res.data.total
+            transactionsLoaded.value = true
         } finally {
             isLoadingTransactions.value = false
         }
     }
 
-    const setCategoryGroupFilter = async (groupIds:  string[]) => {
+    const setCategoryGroupFilter = async (groupIds: string[]) => {
         categoryGroupPublicIds.value = [...groupIds]
         await fetchUserTransactions(true)
     }
