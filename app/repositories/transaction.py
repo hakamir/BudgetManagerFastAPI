@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from starlette import status
 
-from app.models import Category, Transaction
+from app.models import Category, Transaction, CategoryGroup
 from app.repositories.category import serialize_category
 from app.repositories.filters import accessible_category
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
@@ -94,7 +94,7 @@ def list_transactions(
         offset: int,
         booked_from: date | None = None,
         booked_to: date | None = None,
-        category_public_id: UUID | None = None,
+        category_group_public_ids: list[UUID] | None = None,
 ) -> dict:
     conditions = [Transaction.owner_id == user_id]
 
@@ -104,19 +104,28 @@ def list_transactions(
     if booked_to is not None:
         conditions.append(Transaction.booked_on <= booked_to)
 
-    if category_public_id is not None:
-        category = _resolve_category(db, user_id, category_public_id)
-        conditions.append(Transaction.category_id == category.id)
+    if category_group_public_ids:
+        conditions.append(
+            CategoryGroup.public_id.in_(category_group_public_ids)
+        )
+
+    query = (
+        select(Transaction)
+        .join(Transaction.category)
+        .join(Category.group)
+        .where(*conditions)
+    )
 
     total = db.scalar(
         select(func.count())
         .select_from(Transaction)
+        .join(Transaction.category)
+        .join(Category.group)
         .where(*conditions)
     )
 
     transactions = db.scalars(
-        select(Transaction)
-        .where(*conditions)
+        query
         .options(*_category_options())
         # Matches ix_transactions_owner_booked_on. The id tiebreak keeps paging
         # stable when several transactions share a date.

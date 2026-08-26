@@ -26,7 +26,7 @@ def list_user_transactions(
         offset: int = Query(default=0, ge=0),
         booked_from: date | None = Query(default=None),
         booked_to: date | None = Query(default=None),
-        category_public_id: UUID | None = Query(default=None),
+        category_group_public_ids: list[UUID] | None = Query(default=None),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
@@ -38,7 +38,7 @@ def list_user_transactions(
         offset,
         booked_from,
         booked_to,
-        category_public_id,
+        category_group_public_ids,
     )
 
 
