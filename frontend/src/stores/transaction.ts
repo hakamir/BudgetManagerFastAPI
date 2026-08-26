@@ -3,7 +3,7 @@ import {ref} from "vue";
 import {
     type Transaction,
     type TransactionCreate, type TransactionUpdate,
-    userTransactionCreateRequest,
+    userTransactionCreateRequest, userTransactionDeleteRequest,
     userTransactionRequest, userTransactionUpdateRequest
 } from "@api/transaction.ts";
 
@@ -26,13 +26,21 @@ export const useTransactionStore = defineStore("transaction", () => {
         }
     }
 
-    const updateUserTransaction = async (transaction: TransactionUpdate) => {
+    const updateUserTransaction = async (transactionPublicId: string, transaction: TransactionUpdate) => {
         try {
-            await userTransactionUpdateRequest(transaction)
+            await userTransactionUpdateRequest(transactionPublicId, transaction)
             await fetchUserTransactions()
         } catch (e) {
         }
     }
 
-    return {transactions, fetchUserTransactions, createUserTransaction, updateUserTransaction}
+    const deleteUserTransaction = async (publicId: string) => {
+        try {
+            await userTransactionDeleteRequest(publicId)
+            await fetchUserTransactions()
+        } catch (e) {
+        }
+    }
+
+    return {transactions, fetchUserTransactions, createUserTransaction, updateUserTransaction, deleteUserTransaction}
 })

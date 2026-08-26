@@ -72,7 +72,7 @@ def retrieve_transaction(
     )
 
 
-@router.patch("/{public_id}", response_model=TransactionOut)
+@router.put("/{public_id}", response_model=TransactionOut)
 def edit_transaction(
         public_id: UUID,
         payload: TransactionUpdate,

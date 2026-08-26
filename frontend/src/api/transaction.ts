@@ -28,6 +28,7 @@ export interface TransactionCreate {
     category_public_id: string;
     amount: number;
     label: string;
+    description: string;
     booked_on: string;
 }
 
@@ -42,8 +43,8 @@ export const userTransactionCreateRequest = async (transaction: TransactionCreat
     return api.post('/api/transactions', transaction)
 }
 
-export const userTransactionUpdateRequest = async (transaction: TransactionUpdate): Promise<AxiosResponse<Transaction>> => {
-    return api.put(`/api/transactions/${transaction.category_public_id}`, transaction)
+export const userTransactionUpdateRequest = async (transaction_public_id: string, transaction: TransactionUpdate): Promise<AxiosResponse<Transaction>> => {
+    return api.put(`/api/transactions/${transaction_public_id}`, transaction)
 }
 
 export const userTransactionDeleteRequest = async (id: string) => {
