@@ -6,6 +6,7 @@ import {
     userTransactionCreateRequest, userTransactionDeleteRequest,
     userTransactionRequest, userTransactionUpdateRequest
 } from "@api/transaction.ts";
+import {getLocale} from "@utils/locale.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
     const transactions = ref<Transaction[]>([])
@@ -16,6 +17,9 @@ export const useTransactionStore = defineStore("transaction", () => {
     const isLoadingTransactions = ref(false)
 
     const categoryGroupPublicIds = ref<string[]>([])
+
+    const bookedFrom = ref<string | null>(null)
+    const bookedTo = ref<string | null>(null)
 
     const fetchUserTransactions = async (reset: boolean = false) => {
         if (isLoadingTransactions.value) return
@@ -32,11 +36,14 @@ export const useTransactionStore = defineStore("transaction", () => {
         isLoadingTransactions.value = true
 
         try {
-            const res = await userTransactionRequest(
-                transactionLimit,
-                transactionOffset.value,
-                categoryGroupPublicIds.value,
-            )
+            const res = await userTransactionRequest({
+                limit: transactionLimit,
+                offset: transactionOffset.value,
+                categoryGroupPublicIds: categoryGroupPublicIds.value,
+                locale: getLocale(),
+                bookedFrom: bookedFrom.value,
+                bookedTo: bookedTo.value,
+            })
 
             const items = res.data.items || []
 
@@ -47,6 +54,12 @@ export const useTransactionStore = defineStore("transaction", () => {
         } finally {
             isLoadingTransactions.value = false
         }
+    }
+
+    const setDateFilter = async (from: string | null, to: string | null) => {
+        bookedFrom.value = from
+        bookedTo.value = to
+        await fetchUserTransactions(true)
     }
 
     const setCategoryGroupFilter = async (groupIds: string[]) => {
@@ -79,7 +92,19 @@ export const useTransactionStore = defineStore("transaction", () => {
     }
 
     return {
-        transactions, transactionTotal, isLoadingTransactions,
-        fetchUserTransactions, createUserTransaction, updateUserTransaction, deleteUserTransaction, setCategoryGroupFilter
+        //Refs
+        transactions,
+        transactionTotal,
+        isLoadingTransactions,
+        bookedFrom,
+        bookedTo,
+        //CRUD
+        createUserTransaction,
+        fetchUserTransactions,
+        updateUserTransaction,
+        deleteUserTransaction,
+        //Filters
+        setCategoryGroupFilter,
+        setDateFilter,
     }
 })

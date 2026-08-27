@@ -6,12 +6,15 @@ import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/TransactionDetailModal.vue";
+import DayCalendar from "@components/calendar/DayCalendar.vue";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
 
 const loadMoreTrigger = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
+
+const scrollContainer = ref<HTMLElement | null>(null)
 
 onMounted(() => {
   transactionStore.fetchUserTransactions()
@@ -23,9 +26,9 @@ onMounted(() => {
         }
       },
       {
-        root: null,
+        root: scrollContainer.value,
         rootMargin: '200px',
-        threshold: 0,
+        threshold: 0.1,
       }
   )
 
@@ -94,10 +97,16 @@ const handleUpdate = (publicId: string, payload: TransactionUpdate) => {
 const handleDelete = (publicId: string) => {
   transactionStore.deleteUserTransaction(publicId)
 }
+
+
+const onDateRangeChange = () => {
+  transactionStore.fetchUserTransactions(true)
+}
+
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col h-dvh gap-4">
 
     <!-- Header -->
     <div class="flex items-start flex-wrap gap-4 pb-8">
@@ -188,19 +197,30 @@ const handleDelete = (publicId: string) => {
            text-zinc-400 dark:text-zinc-300/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
         ⇧ Shift+click to select multiple
       </span>
-      <div class="flex items-center mt-4">
+    </div>
+    <div class="group relative flex items-center gap-2 flex-wrap">
+      <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Dates</span>
+      <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
+      <DayCalendar :range="true"
+                   v-model:booked-from="transactionStore.bookedFrom"
+                   v-model:booked-to="transactionStore.bookedTo"
+                   @change="onDateRangeChange"
+                   :close-on-select="false"
+                   width="12rem"
+      />
+    </div>
+    <div class="flex items-center mt-4">
         <span v-if="transactionStore.transactionTotal > 0"
               class="text-md uppercase text-zinc-400 select-none">
           {{ transactionStore.transactionTotal }} transactions
         </span>
-      </div>
     </div>
 
     <!-- Transactions -->
     <div
-        class="rounded-2xl border border-zinc-200 dark:border-white/10
-             bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl
-             shadow-xl p-6 flex flex-col gap-1"
+        ref="scrollContainer"
+        class="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10
+             bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-1"
     >
       <div
           v-for="tx in transactions"

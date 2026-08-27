@@ -6,6 +6,7 @@ import {
     type CategoryGroupWithCategoriesResponse,
     categoryTreeRequest
 } from "@api/category.ts";
+import {getLocale} from "@utils/locale.ts";
 
 export const useCategoryStore = defineStore('category', () => {
     const categoryTree = ref<CategoryGroupWithCategoriesResponse>()
@@ -13,7 +14,7 @@ export const useCategoryStore = defineStore('category', () => {
 
     const fetchCategoryTree = async () => {
         try {
-            const res = await categoryTreeRequest();
+            const res = await categoryTreeRequest(getLocale());
             categoryTree.value = res?.data;
         } catch (e) {
             console.error(e);
@@ -22,7 +23,7 @@ export const useCategoryStore = defineStore('category', () => {
 
     const fetchCategoryGroup = async () => {
         try {
-            const res = await categoryGroupRequest();
+            const res = await categoryGroupRequest(getLocale());
             categoryGroups.value = res?.data;
         } catch (e) {
             console.error(e);

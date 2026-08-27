@@ -32,21 +32,34 @@ export interface TransactionCreate {
     booked_on: string;
 }
 
+export interface TransactionRequestParams {
+    limit?: number
+    offset?: number
+    categoryGroupPublicIds?: string[]
+    locale?: string
+    bookedFrom?: string | null
+    bookedTo?: string | null
+}
+
 export interface TransactionUpdate extends TransactionCreate {
 }
 
-export const userTransactionRequest = async (
-    limit: number = 50,
-    offset: number = 0,
-    categoryGroupPublicIds: string[] = [],
-    locale: string = 'en-US')
-    : Promise<AxiosResponse<TransactionForm>> => {
+export const userTransactionRequest = async ({
+                                                 limit = 50,
+                                                 offset = 0,
+                                                 categoryGroupPublicIds = [],
+                                                 locale = 'en-US',
+                                                 bookedFrom = null,
+                                                 bookedTo = null,
+                                             }: TransactionRequestParams = {}): Promise<AxiosResponse<TransactionForm>> => {
     return api.get('/api/transactions', {
         params: {
             limit,
             offset,
             category_group_public_ids: categoryGroupPublicIds,
-            locale
+            locale,
+            booked_from: bookedFrom,
+            booked_to: bookedTo
         },
         paramsSerializer: {
             indexes: null,

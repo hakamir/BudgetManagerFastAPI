@@ -5,6 +5,9 @@ import type {Transaction, TransactionUpdate} from '@api/transaction.ts'
 import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
+import DayCalendar from "@components/calendar/DayCalendar.vue";
+import NumberInput from "@components/inputs/NumberInput.vue";
+import TextInput from "@components/inputs/TextInput.vue";
 
 type TransactionType = 'expense' | 'income'
 type ViewMode = 'view' | 'edit' | 'confirm-delete'
@@ -123,7 +126,7 @@ const title = computed(() => {
       :model-value="modelValue"
       @update:model-value="(v) => emit('update:modelValue', v)"
       :title="title"
-      max-width="max-w-lg"
+      max-width="max-w-xl"
   >
     <template v-if="transaction">
 
@@ -212,29 +215,12 @@ const title = computed(() => {
         </div>
 
         <div class="flex items-center gap-2">
-          <input
-              type="date"
-              v-model="form.booked_on"
-              class="w-38 shrink-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
-                   dark:bg-white/5 px-2 py-1.5 text-xs text-zinc-700 dark:text-zinc-300"
-          />
-          <input
-              v-model="form.label"
-              type="text"
-              placeholder="Label"
-              class="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
-                   dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
-                   placeholder:text-zinc-400"
-          />
-          <input
+          <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on" />
+          <TextInput v-model="form.label" placeholder="Label" />
+          <NumberInput
               v-model.number="form.amount"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="0,00"
-              class="w-24 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5
-                   px-2.5 py-1.5 text-sm font-mono tabular-nums text-right text-zinc-900 dark:text-white
-                   placeholder:text-zinc-400"
+              :min="0"
+              :currency="transaction.currency"
           />
         </div>
 

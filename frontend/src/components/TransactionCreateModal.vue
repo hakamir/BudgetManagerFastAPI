@@ -5,6 +5,7 @@ import type {TransactionCreate} from '@api/transaction.ts'
 import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import DayCalendar from "@components/calendar/DayCalendar.vue";
 
 // Local UI state only — not category models, so allowed alongside the
 // interfaces imported above.
@@ -163,7 +164,7 @@ const submit = () => {
   <BaseModal
       :model-value="modelValue"
       @update:model-value="(v) => emit('update:modelValue', v)"
-      :title="totalCount > 1 ? `${totalCount} transactions` : 'Nouvelle transaction'"
+      :title="totalCount > 1 ? `${totalCount} transactions` : 'New transaction'"
       max-width="max-w-2xl"
   >
     <div class="flex flex-col gap-3" @keydown.ctrl.enter.prevent="submit" @keydown.meta.enter.prevent="submit">
@@ -195,7 +196,7 @@ const submit = () => {
                       : 'text-zinc-500 dark:text-zinc-400'
                   "
                 >
-                  Dépense
+                  Expense
                 </button>
                 <button
                     type="button"
@@ -207,7 +208,7 @@ const submit = () => {
                       : 'text-zinc-500 dark:text-zinc-400'
                   "
                 >
-                  Revenu
+                  Income
                 </button>
               </div>
 
@@ -215,7 +216,7 @@ const submit = () => {
                   v-model="block.category_public_id"
                   :groups="groupsFor(block.type)"
                   :accent="block.type"
-                  placeholder="Choisir la catégorie"
+                  placeholder="Choose category"
               />
             </div>
 
@@ -242,18 +243,13 @@ const submit = () => {
             >
               <div v-for="(entry, entryIndex) in block.entries" :key="entry.id" class="flex flex-col gap-2">
                 <div class="flex items-center gap-2">
-                  <input
-                      type="date"
-                      v-model="entry.booked_on"
-                      class="w-38 shrink-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
-                         dark:bg-white/5 px-2 py-1.5 text-xs text-zinc-700 dark:text-zinc-300"
-                  />
+                  <DayCalendar v-model:booked-from="entry.booked_on" v-model:booked-to="entry.booked_on" />
 
                   <input
                       :ref="(el) => setLabelRef(entry.id, el as Element | null)"
                       v-model="entry.label"
                       type="text"
-                      placeholder="Libellé"
+                      placeholder="Label"
                       @keydown.enter.prevent="onEntryEnter(block, entryIndex)"
                       class="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
                          dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
@@ -303,9 +299,9 @@ const submit = () => {
                    hover:border-zinc-300 dark:hover:text-zinc-300 transition"
           >
             <LucideDynamicIcon name="plus" :size="13"/>
-            Ajouter une transaction
+            Add transaction
             <span class="text-zinc-300 dark:text-zinc-600">·</span>
-            <span class="text-zinc-300 dark:text-zinc-600">Entrée ↵</span>
+            <span class="text-zinc-300 dark:text-zinc-600">Enter ↵</span>
           </button>
         </div>
       </TransitionGroup>
@@ -318,7 +314,7 @@ const submit = () => {
                hover:border-zinc-400 dark:hover:text-zinc-200 transition"
       >
         <LucideDynamicIcon name="folder-plus" :size="14"/>
-        Ajouter une catégorie
+        Add new category
       </button>
     </div>
 
@@ -326,7 +322,7 @@ const submit = () => {
       <div class="flex items-center justify-between gap-3">
         <div class="text-xs text-zinc-500 dark:text-zinc-400">
           <span v-if="totalCount > 1">{{ totalCount }} transactions · </span>
-          Solde net
+          Balance
           <span
               class="font-mono font-medium"
               :class="netTotal >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-700 dark:text-zinc-200'"
@@ -340,7 +336,7 @@ const submit = () => {
               @click="close"
               class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
           >
-            Annuler
+            Cancel
           </button>
           <button
               type="button"
@@ -349,7 +345,7 @@ const submit = () => {
               class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                    disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 transition"
           >
-            {{ totalCount > 1 ? `Créer ${totalCount} transactions` : 'Créer' }}
+            {{ totalCount > 1 ? `Create ${totalCount} transactions` : 'Create' }}
           </button>
         </div>
       </div>
