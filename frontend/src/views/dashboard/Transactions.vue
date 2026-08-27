@@ -106,7 +106,7 @@ const onDateRangeChange = () => {
 </script>
 
 <template>
-  <div class="flex flex-col h-dvh gap-4">
+  <div class="flex flex-col h-full min-h-0 gap-4">
 
     <!-- Header -->
     <div class="flex items-start flex-wrap gap-4 pb-8">
@@ -219,7 +219,7 @@ const onDateRangeChange = () => {
     <!-- Transactions -->
     <div
         ref="scrollContainer"
-        class="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-zinc-200 dark:border-white/10
+        class="flex-1 min-h-0 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200 dark:border-white/10
              bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-1"
     >
       <div

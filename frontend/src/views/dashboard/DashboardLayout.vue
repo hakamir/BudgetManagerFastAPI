@@ -15,11 +15,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-white dark:bg-zinc-950 transition-colors duration-300">
+  <div class="h-dvh overflow-hidden bg-white dark:bg-zinc-950 transition-colors duration-300">
     <Sidebar :open="sidebarOpen" @close="sidebarOpen = false"/>
-    <div class="lg:pl-64">
+    <div class="lg:pl-64 h-full flex flex-col">
       <Topbar @toggle-sidebar="sidebarOpen = !sidebarOpen"/>
-      <main class="p-6 lg:p-10">
+      <main class="flex-1 min-h-0 p-6 lg:p-10">
         <RouterView v-slot="{ Component, route }">
           <Transition :name="route.meta.transition || 'none'" mode="out-in">
             <component :is="Component"/>

@@ -57,3 +57,78 @@
 button {
     @apply cursor-pointer;
 }
+
+/* ============================================================
+   Custom scrollbar
+   ============================================================ */
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(161 161 170 / 0.35) transparent;
+}
+
+/* Chromium / Safari / Edge */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px 2px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    to bottom,
+    rgb(161 161 170 / 0.30),
+    rgb(113 113 122 / 0.45)
+  );
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  transition:
+    background 180ms ease,
+    opacity 180ms ease;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    to bottom,
+    rgb(251 146 60 / 0.65),
+    rgb(234 88 12 / 0.75)
+  );
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.custom-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+
+/* ============================================================
+   Dark mode
+   ============================================================ */
+
+.dark .custom-scrollbar {
+  scrollbar-color: rgb(161 161 170 / 0.30) transparent;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    to bottom,
+    rgb(161 161 170 / 0.22),
+    rgb(113 113 122 / 0.38)
+  );
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    to bottom,
+    rgb(251 146 60 / 0.55),
+    rgb(234 88 12 / 0.70)
+  );
+}
