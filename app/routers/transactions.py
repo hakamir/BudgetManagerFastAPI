@@ -11,9 +11,10 @@ from app.repositories.transaction import (
     delete_transaction,
     get_transaction,
     list_transactions,
-    update_transaction,
+    update_transaction
 )
-from app.schemas.responses.transactions import TransactionListResponse
+from app.repositories.transaction_search import search_transactions
+from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
 from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionUpdate
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -40,6 +41,18 @@ def list_user_transactions(
         booked_to,
         category_group_public_ids,
     )
+
+
+@router.get("/search", response_model=TransactionSearchResponse)
+def search_user_transactions(
+        q: str = Query(..., min_length=1, max_length=120),
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
+        limit: int = Query(default=10, ge=1, le=50),
+        offset: int = Query(default=0, ge=0),
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    return search_transactions(db, current_user.id, q, locale, limit, offset)
 
 
 @router.post("", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
