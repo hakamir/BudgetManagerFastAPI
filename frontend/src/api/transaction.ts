@@ -44,6 +44,30 @@ export interface TransactionRequestParams {
 export interface TransactionUpdate extends TransactionCreate {
 }
 
+export const SearchMatchField = {
+    LABEL: 'label',
+    DESCRIPTION: 'description',
+    CATEGORY: 'category',
+    CATEGORY_GROUP: 'category_group',
+    AMOUNT: 'amount',
+    DATE: 'date',
+} as const
+
+export type SearchMatchField = typeof SearchMatchField[keyof typeof SearchMatchField]
+
+export interface TransactionSearchItem extends Transaction {
+    matched_fields: SearchMatchField[]
+}
+
+export interface TransactionSearchResponse {
+    locale: string
+    query: string
+    total: number
+    limit: number
+    offset: number
+    items: TransactionSearchItem[]
+}
+
 export const userTransactionRequest = async ({
                                                  limit = 50,
                                                  offset = 0,
@@ -83,4 +107,14 @@ export const userTransactionUpdateRequest = async (
 export const userTransactionDeleteRequest = async (
     id: string) => {
     return api.delete(`/api/transactions/${id}`)
+}
+
+
+export const userTransactionSearchRequest = async (
+    q: string,
+    locale = 'en-US',
+    limit = 10,
+    offset = 0,
+): Promise<AxiosResponse<TransactionSearchResponse>> => {
+    return api.get<TransactionSearchResponse>(`/api/transactions/search`, {params: {q, locale, limit, offset}})
 }

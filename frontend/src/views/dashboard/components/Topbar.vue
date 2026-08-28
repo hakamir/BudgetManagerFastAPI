@@ -4,9 +4,10 @@ import UserMenu from "@views/dashboard/components/UserMenu.vue";
 import {onMounted, ref} from "vue";
 import type {TransactionCreate} from "@api/transaction.ts";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
-import TransactionCreateModal from "@views/dashboard/components/transaction/TransactionCreateModal.vue";
+import TransactionCreateModal from "@views/dashboard/components/transactions/TransactionCreateModal.vue";
 import {useCategoryStore} from "@stores/category.ts";
 import {useTransactionStore} from "@stores/transaction.ts";
+import TransactionSearchBar from "@views/dashboard/components/transactions/TransactionSearchBar.vue";
 
 defineEmits<{ 'toggle-sidebar': [] }>()
 
@@ -49,11 +50,7 @@ const createTransactions = (transactions: TransactionCreate[]) => {
         </svg>
       </button>
 
-      <input
-          type="search"
-          placeholder="Search transactions..."
-          class="w-full max-w-xs px-4 py-2.5 bg-zinc-100 dark:bg-white/5 text-zinc-900 dark:text-white border border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-royalblue-500/60 transition duration-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 text-sm"
-      />
+      <TransactionSearchBar />
     </div>
 
     <div class="flex items-center gap-4">
