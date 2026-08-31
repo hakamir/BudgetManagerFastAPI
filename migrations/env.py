@@ -3,7 +3,15 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from app.config import settings
 from app.db.session import Base
-from app.models import user  # noqa: F401
+
+# Importer le PACKAGE et non un module précis : `app/models/__init__.py`
+# enregistre l'ensemble des modèles dans le registre SQLAlchemy. Cibler un seul
+# module (`from app.models import user`) fonctionnait par effet de bord — Python
+# exécute l'`__init__.py` du package au passage — mais laissait croire que
+# l'autogénération ne dépendait que d'un fichier. Un jour où l'`__init__` aurait
+# cessé de tout importer, `--autogenerate` aurait produit une migration
+# silencieusement incomplète.
+import app.models  # noqa: F401
 
 config = context.config
 

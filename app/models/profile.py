@@ -13,9 +13,12 @@ class UserProfile(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     public_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False)
 
-    firstname: Mapped[str] = mapped_column(String(100), nullable=True)
-    lastname: Mapped[str] = mapped_column(String(100), nullable=True)
-    avatar_url: Mapped[str] = mapped_column(String(255), nullable=True)
+    # Annotations alignées sur `nullable=True` : un `Mapped[str]` déclaré
+    # nullable laissait croire au type-checker que la valeur ne pouvait pas être
+    # None, alors que la base l'autorise.
+    firstname: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    lastname: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="EUR")
 
     locale: Mapped[str] = mapped_column(String(5), nullable=False, default="fr-FR")
