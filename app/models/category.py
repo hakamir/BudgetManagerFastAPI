@@ -44,7 +44,7 @@ class Category(Base):
     translations: Mapped[list["CategoryTranslation"]] = relationship(back_populates="category",
                                                                      cascade="all, delete-orphan")
     icon: Mapped["Icon | None"] = relationship(back_populates="categories")
-    transactions: Mapped[list["Transaction"]] = relationship(back_populates="category")
+    postings: Mapped[list["Posting"]] = relationship(back_populates="category")
 
 
 class CategoryTranslation(Base):
