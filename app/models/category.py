@@ -2,7 +2,17 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, DateTime, func, UniqueConstraint, String, Enum as SqlEnum, UUID, CheckConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum as SqlEnum,
+    ForeignKey,
+    Index,
+    String,
+    UUID,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -44,12 +54,20 @@ class Category(Base):
     translations: Mapped[list["CategoryTranslation"]] = relationship(back_populates="category",
                                                                      cascade="all, delete-orphan")
     icon: Mapped["Icon | None"] = relationship(back_populates="categories")
-    transactions: Mapped[list["Transaction"]] = relationship(back_populates="category")
+    postings: Mapped[list["Posting"]] = relationship(back_populates="category")
 
 
 class CategoryTranslation(Base):
     __tablename__ = "category_translations"
-    __table_args__ = (UniqueConstraint("category_id", "locale", name="uq_category_locale"),)
+    __table_args__ = (
+        UniqueConstraint("category_id", "locale", name="uq_category_locale"),
+        Index(
+            "ix_category_translations_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"), nullable=False)
@@ -91,7 +109,15 @@ class CategoryGroup(Base):
 
 class CategoryGroupTranslation(Base):
     __tablename__ = "category_group_translations"
-    __table_args__ = (UniqueConstraint("group_id", "locale", name="uq_category_group_locale"),)
+    __table_args__ = (
+        UniqueConstraint("group_id", "locale", name="uq_category_group_locale"),
+        Index(
+            "ix_category_group_translations_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("category_groups.id", ondelete="CASCADE"), nullable=False)

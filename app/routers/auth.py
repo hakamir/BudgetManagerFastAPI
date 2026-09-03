@@ -6,7 +6,6 @@ from redis import Redis
 from sqlalchemy.orm import Session
 from uuid import uuid4
 from app.api.deps import get_db, get_redis
-from app.models.user import User
 from app.repositories.user import get_user_by_email, create_user
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
@@ -19,7 +18,6 @@ from app.utils.security import (
     create_refresh_token,
     decode_access_token,
     dummy_verify,
-    hash_password,
     verify_password,
 )
 

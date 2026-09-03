@@ -1,13 +1,11 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.params import Depends
-from sqlalchemy import UUID
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.repositories.profile import get_user_profile
 from app.repositories.user import update_user_profile
-from app.schemas.responses.profiles import ProfileResponse
 from app.schemas.responses.users import UserMeResponse
 from app.schemas.user import UpdateProfile
 

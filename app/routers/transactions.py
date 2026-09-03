@@ -15,7 +15,7 @@ from app.repositories.transaction import (
 )
 from app.repositories.transaction_search import search_transactions
 from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
-from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionUpdate
+from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionReplace
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -88,7 +88,7 @@ def retrieve_transaction(
 @router.put("/{public_id}", response_model=TransactionOut)
 def edit_transaction(
         public_id: UUID,
-        payload: TransactionUpdate,
+        payload: TransactionReplace,
         locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),

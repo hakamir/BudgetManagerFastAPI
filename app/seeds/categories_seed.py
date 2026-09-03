@@ -9,151 +9,151 @@ from app.models.icon import Icon
 # seed time. A key missing from the catalogue raises rather than silently
 # leaving icon_id NULL.
 GROUPS: list[tuple[CategoryType, str | None, dict[str, str], list[tuple[str | None, dict[str, str]]]]] = [
-    (CategoryType.EXPENSE, "utensils", {"en": "Food", "fr": "Alimentation"}, [
-        ("shopping-cart", {"en": "Supermarket", "fr": "Supermarché"}),
-        ("store", {"en": "Small retailer", "fr": "Petit commerçant"}),
-        ("sandwich", {"en": "Snacks / meals at work", "fr": "Snacks / repas au travail"}),
-        ("ellipsis", {"en": "Food, miscellaneous", "fr": "Alimentation, divers"}),
+    (CategoryType.EXPENSE, "utensils", {"en-US-US": "Food", "fr-FR": "Alimentation"}, [
+        ("shopping-cart", {"en-US-US": "Supermarket", "fr-FR": "Supermarché"}),
+        ("store", {"en-US-US": "Small retailer", "fr-FR": "Petit commerçant"}),
+        ("sandwich", {"en-US-US": "Snacks / meals at work", "fr-FR": "Snacks / repas au travail"}),
+        ("ellipsis", {"en-US-US": "Food, miscellaneous", "fr-FR": "Alimentation, divers"}),
     ]),
-    (CategoryType.EXPENSE, "sun", {"en": "Daily Life", "fr": "Vie quotidienne"}, [
-        ("coffee", {"en": "Coffee / games / tobacco", "fr": "Café / jeux / tabac"}),
-        ("shirt", {"en": "Clothing", "fr": "Habillement"}),
-        ("banknote", {"en": "Cash withdrawal", "fr": "Retrait d'argent"}),
-        ("scissors", {"en": "Personal care / hairdresser / cosmetics", "fr": "Soin du corps / coiffeur / cosmétique"}),
-        ("shopping-bag", {"en": "Shopping", "fr": "Shopping"}),
-        ("car-taxi-front", {"en": "Transport / taxi / rental", "fr": "Transport / taxi / location"}),
-        ("ellipsis", {"en": "Daily life, miscellaneous", "fr": "Vie quotidienne, divers"}),
+    (CategoryType.EXPENSE, "sun", {"en-US": "Daily Life", "fr-FR": "Vie quotidienne"}, [
+        ("coffee", {"en-US": "Coffee / games / tobacco", "fr-FR": "Café / jeux / tabac"}),
+        ("shirt", {"en-US": "Clothing", "fr-FR": "Habillement"}),
+        ("banknote", {"en-US": "Cash withdrawal", "fr-FR": "Retrait d'argent"}),
+        ("scissors", {"en-US": "Personal care / hairdresser / cosmetics", "fr-FR": "Soin du corps / coiffeur / cosmétique"}),
+        ("shopping-bag", {"en-US": "Shopping", "fr-FR": "Shopping"}),
+        ("car-taxi-front", {"en-US": "Transport / taxi / rental", "fr-FR": "Transport / taxi / location"}),
+        ("ellipsis", {"en-US": "Daily life, miscellaneous", "fr-FR": "Vie quotidienne, divers"}),
     ]),
-    (CategoryType.EXPENSE, "graduation-cap", {"en": "Children & Education", "fr": "Enfants & scolarité"}, [
-        ("palette", {"en": "Extracurricular activities", "fr": "Activités extra-scolaires"}),
-        ("piggy-bank", {"en": "Pocket money", "fr": "Argent de poche"}),
-        ("backpack", {"en": "School fees and supplies", "fr": "Frais de scolarité et accessoires"}),
-        ("baby", {"en": "Childcare / canteen", "fr": "Garde / cantine"}),
-        ("shirt", {"en": "Clothing / equipment", "fr": "Habillement / équipement"}),
-        ("toy-brick", {"en": "Toys and entertainment", "fr": "Jeux et divertissement"}),
-        ("building", {"en": "Student housing", "fr": "Logement étudiant"}),
-        ("hand-coins", {"en": "Alimony paid", "fr": "Pension alimentaire versée"}),
-        ("landmark", {"en": "Student loan", "fr": "Prêt étudiant"}),
-        ("ellipsis", {"en": "Children / education, miscellaneous", "fr": "Enfants & scolarité, divers"}),
+    (CategoryType.EXPENSE, "graduation-cap", {"en-US": "Children & Education", "fr-FR": "Enfants & scolarité"}, [
+        ("palette", {"en-US": "Extracurricular activities", "fr-FR": "Activités extra-scolaires"}),
+        ("piggy-bank", {"en-US": "Pocket money", "fr-FR": "Argent de poche"}),
+        ("backpack", {"en-US": "School fees and supplies", "fr-FR": "Frais de scolarité et accessoires"}),
+        ("baby", {"en-US": "Childcare / canteen", "fr-FR": "Garde / cantine"}),
+        ("shirt", {"en-US": "Clothing / equipment", "fr-FR": "Habillement / équipement"}),
+        ("toy-brick", {"en-US": "Toys and entertainment", "fr-FR": "Jeux et divertissement"}),
+        ("building", {"en-US": "Student housing", "fr-FR": "Logement étudiant"}),
+        ("hand-coins", {"en-US": "Alimony paid", "fr-FR": "Pension alimentaire versée"}),
+        ("landmark", {"en-US": "Student loan", "fr-FR": "Prêt étudiant"}),
+        ("ellipsis", {"en-US": "Children / education, miscellaneous", "fr-FR": "Enfants & scolarité, divers"}),
     ]),
-    (CategoryType.EXPENSE, "heart-pulse", {"en": "Health", "fr": "Santé"}, [
-        ("stethoscope", {"en": "Doctor", "fr": "Médecin"}),
-        ("shield-check", {"en": "Insurance / mutual contributions", "fr": "Cotisations assurances / mutuelles"}),
-        ("glasses", {"en": "Glasses / devices", "fr": "Lunettes / appareillages"}),
-        ("leaf", {"en": "Alternative medicine", "fr": "Médecine douce"}),
-        ("pill", {"en": "Pharmacy", "fr": "Pharmacie"}),
-        ("hospital", {"en": "Medical services / hospitalization", "fr": "Prestations médicales / hospitalisation"}),
-        ("ellipsis", {"en": "Health, miscellaneous", "fr": "Santé, divers"}),
+    (CategoryType.EXPENSE, "heart-pulse", {"en-US": "Health", "fr-FR": "Santé"}, [
+        ("stethoscope", {"en-US": "Doctor", "fr-FR": "Médecin"}),
+        ("shield-check", {"en-US": "Insurance / mutual contributions", "fr-FR": "Cotisations assurances / mutuelles"}),
+        ("glasses", {"en-US": "Glasses / devices", "fr-FR": "Lunettes / appareillages"}),
+        ("leaf", {"en-US": "Alternative medicine", "fr-FR": "Médecine douce"}),
+        ("pill", {"en-US": "Pharmacy", "fr-FR": "Pharmacie"}),
+        ("hospital", {"en-US": "Medical services / hospitalization", "fr-FR": "Prestations médicales / hospitalisation"}),
+        ("ellipsis", {"en-US": "Health, miscellaneous", "fr-FR": "Santé, divers"}),
     ]),
-    (CategoryType.EXPENSE, "house", {"en": "Housing / Home", "fr": "Logement / maison"}, [
-        ("shield-check", {"en": "Insurance", "fr": "Assurance"}),
-        ("zap", {"en": "Energy / water", "fr": "Energie / eau"}),
-        ("sofa", {"en": "Equipment / furniture", "fr": "Equipement / ameublement"}),
-        ("trees", {"en": "Outdoor and garden", "fr": "Extérieur et jardin"}),
-        ("key", {"en": "Rent / utilities", "fr": "Loyer / charges"}),
-        ("landmark", {"en": "Mortgage", "fr": "Crédit immobilier"}),
-        ("hammer", {"en": "Renovations", "fr": "Travaux"}),
-        ("ellipsis", {"en": "Housing, miscellaneous", "fr": "Logement / maison, divers"}),
+    (CategoryType.EXPENSE, "house", {"en-US": "Housing / Home", "fr-FR": "Logement / maison"}, [
+        ("shield-check", {"en-US": "Insurance", "fr-FR": "Assurance"}),
+        ("zap", {"en-US": "Energy / water", "fr-FR": "Energie / eau"}),
+        ("sofa", {"en-US": "Equipment / furniture", "fr-FR": "Equipement / ameublement"}),
+        ("trees", {"en-US": "Outdoor and garden", "fr-FR": "Extérieur et jardin"}),
+        ("key", {"en-US": "Rent / utilities", "fr-FR": "Loyer / charges"}),
+        ("landmark", {"en-US": "Mortgage", "fr-FR": "Crédit immobilier"}),
+        ("hammer", {"en-US": "Renovations", "fr-FR": "Travaux"}),
+        ("ellipsis", {"en-US": "Housing, miscellaneous", "fr-FR": "Logement / maison, divers"}),
     ]),
-    (CategoryType.EXPENSE, "car", {"en": "Vehicle", "fr": "Véhicule"}, [
-        ("handshake", {"en": "Purchase / loan / leasing", "fr": "Achat / crédit / leasing"}),
-        ("shield-check", {"en": "Insurance", "fr": "Assurance"}),
-        ("fuel", {"en": "Fuel", "fr": "Carburant"}),
-        ("wrench", {"en": "Maintenance", "fr": "Entretien"}),
-        ("circle-parking", {"en": "Parking / tolls", "fr": "Parking / péage"}),
-        ("ellipsis", {"en": "Vehicle, miscellaneous", "fr": "Véhicule, divers"}),
+    (CategoryType.EXPENSE, "car", {"en-US": "Vehicle", "fr-FR": "Véhicule"}, [
+        ("handshake", {"en-US": "Purchase / loan / leasing", "fr-FR": "Achat / crédit / leasing"}),
+        ("shield-check", {"en-US": "Insurance", "fr-FR": "Assurance"}),
+        ("fuel", {"en-US": "Fuel", "fr-FR": "Carburant"}),
+        ("wrench", {"en-US": "Maintenance", "fr-FR": "Entretien"}),
+        ("circle-parking", {"en-US": "Parking / tolls", "fr-FR": "Parking / péage"}),
+        ("ellipsis", {"en-US": "Vehicle, miscellaneous", "fr-FR": "Véhicule, divers"}),
     ]),
-    (CategoryType.EXPENSE, "monitor", {"en": "Digital", "fr": "Numérique"}, [
-        ("laptop", {"en": "High-tech purchase", "fr": "Achats high tech"}),
-        ("wifi", {"en": "Internet (or triple play)", "fr": "Internet (ou triple play)"}),
-        ("phone", {"en": "Landline phone", "fr": "Téléphonie fixe"}),
-        ("smartphone", {"en": "Mobile phone", "fr": "Téléphonie mobile"}),
-        ("tv", {"en": "TV subscription", "fr": "Abonnements TV"}),
-        ("ellipsis", {"en": "Digital, miscellaneous", "fr": "Numérique, divers"}),
+    (CategoryType.EXPENSE, "monitor", {"en-US": "Digital", "fr-FR": "Numérique"}, [
+        ("laptop", {"en-US": "High-tech purchase", "fr-FR": "Achats high tech"}),
+        ("wifi", {"en-US": "Internet (or triple play)", "fr-FR": "Internet (ou triple play)"}),
+        ("phone", {"en-US": "Landline phone", "fr-FR": "Téléphonie fixe"}),
+        ("smartphone", {"en-US": "Mobile phone", "fr-FR": "Téléphonie mobile"}),
+        ("tv", {"en-US": "TV subscription", "fr-FR": "Abonnements TV"}),
+        ("ellipsis", {"en-US": "Digital, miscellaneous", "fr-FR": "Numérique, divers"}),
     ]),
-    (CategoryType.EXPENSE, "party-popper", {"en": "Leisure", "fr": "Loisirs"}, [
-        ("theater", {"en": "Culture", "fr": "Culture"}),
-        ("palette", {"en": "Hobby", "fr": "Passion"}),
-        ("utensils-crossed", {"en": "Outings / restaurant", "fr": "Sorties / restaurant"}),
-        ("dumbbell", {"en": "Sports", "fr": "Sport"}),
-        ("ellipsis", {"en": "Leisure, miscellaneous", "fr": "Loisirs, divers"}),
+    (CategoryType.EXPENSE, "party-popper", {"en-US": "Leisure", "fr-FR": "Loisirs"}, [
+        ("theater", {"en-US": "Culture", "fr-FR": "Culture"}),
+        ("palette", {"en-US": "Hobby", "fr-FR": "Passion"}),
+        ("utensils-crossed", {"en-US": "Outings / restaurant", "fr-FR": "Sorties / restaurant"}),
+        ("dumbbell", {"en-US": "Sports", "fr-FR": "Sport"}),
+        ("ellipsis", {"en-US": "Leisure, miscellaneous", "fr-FR": "Loisirs, divers"}),
     ]),
-    (CategoryType.EXPENSE, "tree-palm", {"en": "Holidays / Weekend", "fr": "Vacances / weekend"}, [
-        ("plane", {"en": "Transport", "fr": "Transport"}),
-        ("bed-double", {"en": "Accommodation / catering", "fr": "Hébergement / restauration"}),
-        ("ticket", {"en": "Activity", "fr": "Activité"}),
-        ("ellipsis", {"en": "Holidays / weekend, miscellaneous", "fr": "Vacances / weekend, divers"}),
+    (CategoryType.EXPENSE, "tree-palm", {"en-US": "Holidays / Weekend", "fr-FR": "Vacances / weekend"}, [
+        ("plane", {"en-US": "Transport", "fr-FR": "Transport"}),
+        ("bed-double", {"en-US": "Accommodation / catering", "fr-FR": "Hébergement / restauration"}),
+        ("ticket", {"en-US": "Activity", "fr-FR": "Activité"}),
+        ("ellipsis", {"en-US": "Holidays / weekend, miscellaneous", "fr-FR": "Vacances / weekend, divers"}),
     ]),
-    (CategoryType.EXPENSE, "paw-print", {"en": "Pets", "fr": "Animaux"}, [
-        ("bone", {"en": "Food", "fr": "Alimentation"}),
-        ("stethoscope", {"en": "Veterinary", "fr": "Vétérinaire"}),
-        ("ellipsis", {"en": "Pets, miscellaneous", "fr": "Animaux, divers"}),
+    (CategoryType.EXPENSE, "paw-print", {"en-US": "Pets", "fr-FR": "Animaux"}, [
+        ("bone", {"en-US": "Food", "fr-FR": "Alimentation"}),
+        ("stethoscope", {"en-US": "Veterinary", "fr-FR": "Vétérinaire"}),
+        ("ellipsis", {"en-US": "Pets, miscellaneous", "fr-FR": "Animaux, divers"}),
     ]),
-    (CategoryType.EXPENSE, "landmark", {"en": "Taxes", "fr": "Impots / taxes"}, [
-        ("gem", {"en": "Wealth tax", "fr": "Impôt sur la fortune"}),
-        ("receipt-euro", {"en": "Income tax", "fr": "Impôt sur le revenu"}),
-        ("house", {"en": "Property and housing taxes", "fr": "Taxe foncière et habitation"}),
-        ("ellipsis", {"en": "Taxes, miscellaneous", "fr": "Impots / taxes, divers"}),
+    (CategoryType.EXPENSE, "landmark", {"en-US": "Taxes", "fr-FR": "Impots / taxes"}, [
+        ("gem", {"en-US": "Wealth tax", "fr-FR": "Impôt sur la fortune"}),
+        ("receipt-euro", {"en-US": "Income tax", "fr-FR": "Impôt sur le revenu"}),
+        ("house", {"en-US": "Property and housing taxes", "fr-FR": "Taxe foncière et habitation"}),
+        ("ellipsis", {"en-US": "Taxes, miscellaneous", "fr-FR": "Impots / taxes, divers"}),
     ]),
-    (CategoryType.EXPENSE, "circle-ellipsis", {"en": "Other Expenses", "fr": "Autres dépenses"}, [
-        ("shield", {"en": "Insurance / provident / dependency", "fr": "Assurances / prévoyance / dépendance"}),
-        ("gift", {"en": "Gifts", "fr": "Cadeaux"}),
-        ("credit-card", {"en": "Credit card / consumer loans", "fr": "Cartes crédit / crédits conso"}),
-        ("heart-handshake", {"en": "Charitable donations", "fr": "Dons caritatifs"}),
-        ("landmark", {"en": "Bank fees", "fr": "Frais bancaires"}),
-        ("briefcase", {"en": "Professional expenses", "fr": "Frais professionnels"}),
-        ("hand-helping", {"en": "Home services / domestic help", "fr": "Service à domicile / employé de maison"}),
-        ("ellipsis", {"en": "Other expenses, miscellaneous", "fr": "Autres dépenses, divers"}),
+    (CategoryType.EXPENSE, "circle-ellipsis", {"en-US": "Other Expenses", "fr-FR": "Autres dépenses"}, [
+        ("shield", {"en-US": "Insurance / provident / dependency", "fr-FR": "Assurances / prévoyance / dépendance"}),
+        ("gift", {"en-US": "Gifts", "fr-FR": "Cadeaux"}),
+        ("credit-card", {"en-US": "Credit card / consumer loans", "fr-FR": "Cartes crédit / crédits conso"}),
+        ("heart-handshake", {"en-US": "Charitable donations", "fr-FR": "Dons caritatifs"}),
+        ("landmark", {"en-US": "Bank fees", "fr-FR": "Frais bancaires"}),
+        ("briefcase", {"en-US": "Professional expenses", "fr-FR": "Frais professionnels"}),
+        ("hand-helping", {"en-US": "Home services / domestic help", "fr-FR": "Service à domicile / employé de maison"}),
+        ("ellipsis", {"en-US": "Other expenses, miscellaneous", "fr-FR": "Autres dépenses, divers"}),
     ]),
-    (CategoryType.EXPENSE, "piggy-bank", {"en": "Savings", "fr": "Epargne"}, [
-        ("lock", {"en": "Life insurance / locked savings", "fr": "Assurance vie / épargne bloquée"}),
-        ("trending-up", {"en": "Stocks / shares", "fr": "Bourse / titres"}),
-        ("wallet", {"en": "Available savings", "fr": "Epargne disponible"}),
-        ("building-2", {"en": "Employee savings", "fr": "Epargne salariale"}),
-        ("ellipsis", {"en": "Savings, miscellaneous", "fr": "Epargne, divers"}),
+    (CategoryType.EXPENSE, "piggy-bank", {"en-US": "Savings", "fr-FR": "Epargne"}, [
+        ("lock", {"en-US": "Life insurance / locked savings", "fr-FR": "Assurance vie / épargne bloquée"}),
+        ("trending-up", {"en-US": "Stocks / shares", "fr-FR": "Bourse / titres"}),
+        ("wallet", {"en-US": "Available savings", "fr-FR": "Epargne disponible"}),
+        ("building-2", {"en-US": "Employee savings", "fr-FR": "Epargne salariale"}),
+        ("ellipsis", {"en-US": "Savings, miscellaneous", "fr-FR": "Epargne, divers"}),
     ]),
-    (CategoryType.EXPENSE, "circle-slash", {"en": "Out of Budget", "fr": "Hors budget"}, [
-        ("arrow-right-left", {"en": "Internal transfers", "fr": "Virements internes"}),
-        ("receipt", {"en": "Expense report", "fr": "Notes de frais"}),
-        ("ellipsis", {"en": "Out of budget, miscellaneous", "fr": "Hors budget, divers"}),
+    (CategoryType.EXPENSE, "circle-slash", {"en-US": "Out of Budget", "fr-FR": "Hors budget"}, [
+        ("arrow-right-left", {"en-US": "Internal transfers", "fr-FR": "Virements internes"}),
+        ("receipt", {"en-US": "Expense report", "fr-FR": "Notes de frais"}),
+        ("ellipsis", {"en-US": "Out of budget, miscellaneous", "fr-FR": "Hors budget, divers"}),
     ]),
-    (CategoryType.INCOME, "briefcase", {"en": "Professional income", "fr": "Revenus professionnels"}, [
-        ("receipt", {"en": "Professional expenses", "fr": "Frais professionnels"}),
-        ("banknote", {"en": "Salary / bonus", "fr": "Salaire / prime"}),
-        ("armchair", {"en": "Pensions", "fr": "Retraites"}),
-        ("hand-coins", {"en": "Replacement / supplementary income", "fr": "Revenus remplacement, complémentaire"}),
-        ("ellipsis", {"en": "Miscellaneous professional income", "fr": "Revenus professionnels, divers"}),
+    (CategoryType.INCOME, "briefcase", {"en-US": "Professional income", "fr-FR": "Revenus professionnels"}, [
+        ("receipt", {"en-US": "Professional expenses", "fr-FR": "Frais professionnels"}),
+        ("banknote", {"en-US": "Salary / bonus", "fr-FR": "Salaire / prime"}),
+        ("armchair", {"en-US": "Pensions", "fr-FR": "Retraites"}),
+        ("hand-coins", {"en-US": "Replacement / supplementary income", "fr-FR": "Revenus remplacement, complémentaire"}),
+        ("ellipsis", {"en-US": "Miscellaneous professional income", "fr-FR": "Revenus professionnels, divers"}),
     ]),
-    (CategoryType.INCOME, "users-round", {"en": "Family", "fr": "Famille"}, [
-        ("hand-coins", {"en": "Allowances", "fr": "Allocations"}),
-        ("gift", {"en": "Donations / gifts", "fr": "Dons / cadeaux"}),
-        ("heart-handshake", {"en": "Alimony received", "fr": "Pension alimentaire reçue"}),
-        ("ellipsis", {"en": "Miscellaneous family income", "fr": "Famille, divers"}),
+    (CategoryType.INCOME, "users-round", {"en-US": "Family", "fr-FR": "Famille"}, [
+        ("hand-coins", {"en-US": "Allowances", "fr-FR": "Allocations"}),
+        ("gift", {"en-US": "Donations / gifts", "fr-FR": "Dons / cadeaux"}),
+        ("heart-handshake", {"en-US": "Alimony received", "fr-FR": "Pension alimentaire reçue"}),
+        ("ellipsis", {"en-US": "Miscellaneous family income", "fr-FR": "Famille, divers"}),
     ]),
-    (CategoryType.INCOME, "chart-line", {"en": "Investment income", "fr": "Revenus de placement"}, [
-        ("handshake", {"en": "Asset disposal", "fr": "Cession d'actifs"}),
-        ("percent", {"en": "Interests", "fr": "Intérêts"}),
-        ("building", {"en": "Rental income", "fr": "Revenu foncier"}),
-        ("ellipsis", {"en": "Miscellaneous investment income", "fr": "Revenus de placement, divers"}),
+    (CategoryType.INCOME, "chart-line", {"en-US": "Investment income", "fr-FR": "Revenus de placement"}, [
+        ("handshake", {"en-US": "Asset disposal", "fr-FR": "Cession d'actifs"}),
+        ("percent", {"en-US": "Interests", "fr-FR": "Intérêts"}),
+        ("building", {"en-US": "Rental income", "fr-FR": "Revenu foncier"}),
+        ("ellipsis", {"en-US": "Miscellaneous investment income", "fr-FR": "Revenus de placement, divers"}),
     ]),
-    (CategoryType.INCOME, "circle-plus", {"en": "Other income", "fr": "Autres revenus"}, [
-        ("sparkles", {"en": "Exceptional income", "fr": "Revenus exceptionnels"}),
-        ("lock-open", {"en": "Credit release", "fr": "Déblocage crédit"}),
-        ("tag", {"en": "Sales", "fr": "Ventes"}),
-        ("heart-pulse", {"en": "Health reimbursements", "fr": "Remboursements santé"}),
-        ("ellipsis", {"en": "Miscellaneous other income", "fr": "Autres revenus, divers"}),
+    (CategoryType.INCOME, "circle-plus", {"en-US": "Other income", "fr-FR": "Autres revenus"}, [
+        ("sparkles", {"en-US": "Exceptional income", "fr-FR": "Revenus exceptionnels"}),
+        ("lock-open", {"en-US": "Credit release", "fr-FR": "Déblocage crédit"}),
+        ("tag", {"en-US": "Sales", "fr-FR": "Ventes"}),
+        ("heart-pulse", {"en-US": "Health reimbursements", "fr-FR": "Remboursements santé"}),
+        ("ellipsis", {"en-US": "Miscellaneous other income", "fr-FR": "Autres revenus, divers"}),
     ]),
-    (CategoryType.INCOME, "piggy-bank", {"en": "Savings", "fr": "Epargne"}, [
-        ("lock", {"en": "Life insurance / locked savings", "fr": "Assurance vie / épargne bloquée"}),
-        ("trending-up", {"en": "Stocks / securities", "fr": "Bourse / titres"}),
-        ("wallet", {"en": "Available savings", "fr": "Epargne disponible"}),
-        ("building-2", {"en": "Employee savings", "fr": "Epargne salariale"}),
-        ("ellipsis", {"en": "Miscellaneous savings", "fr": "Epargne, divers"}),
+    (CategoryType.INCOME, "piggy-bank", {"en-US": "Savings", "fr-FR": "Epargne"}, [
+        ("lock", {"en-US": "Life insurance / locked savings", "fr-FR": "Assurance vie / épargne bloquée"}),
+        ("trending-up", {"en-US": "Stocks / securities", "fr-FR": "Bourse / titres"}),
+        ("wallet", {"en-US": "Available savings", "fr-FR": "Epargne disponible"}),
+        ("building-2", {"en-US": "Employee savings", "fr-FR": "Epargne salariale"}),
+        ("ellipsis", {"en-US": "Miscellaneous savings", "fr-FR": "Epargne, divers"}),
     ]),
-    (CategoryType.INCOME, "circle-slash", {"en": "Out of budget", "fr": "Hors budget"}, [
-        ("arrow-right-left", {"en": "Internal transfers", "fr": "Virements internes"}),
-        ("receipt", {"en": "Expense reports", "fr": "Notes de frais"}),
-        ("ellipsis", {"en": "Miscellaneous out-of-budget", "fr": "Hors budget, divers"}),
+    (CategoryType.INCOME, "circle-slash", {"en-US": "Out of budget", "fr-FR": "Hors budget"}, [
+        ("arrow-right-left", {"en-US": "Internal transfers", "fr-FR": "Virements internes"}),
+        ("receipt", {"en-US": "Expense reports", "fr-FR": "Notes de frais"}),
+        ("ellipsis", {"en-US": "Miscellaneous out-of-budget", "fr-FR": "Hors budget, divers"}),
     ]),
 ]
 
@@ -211,14 +211,14 @@ def backfill_icons(db: Session) -> None:
             .filter(
                 CategoryGroup.source == CategorySource.SYSTEM,
                 CategoryGroup.type == group_type,
-                CategoryGroupTranslation.locale == "en",
-                CategoryGroupTranslation.name == group_names["en"],
+                CategoryGroupTranslation.locale == "en-US",
+                CategoryGroupTranslation.name == group_names["en-US"],
             )
             .one_or_none()
         )
 
         if group is None:
-            unmatched.append(f"group {group_type.value}/{group_names['en']}")
+            unmatched.append(f"group {group_type.value}/{group_names['en-US']}")
             continue
 
         if group_icon and group.icon_id is None:
@@ -232,14 +232,14 @@ def backfill_icons(db: Session) -> None:
                 .join(CategoryTranslation)
                 .filter(
                     Category.group_id == group.id,
-                    CategoryTranslation.locale == "en",
-                    CategoryTranslation.name == category_names["en"],
+                    CategoryTranslation.locale == "en-US",
+                    CategoryTranslation.name == category_names["en-US"],
                 )
                 .one_or_none()
             )
 
             if category is None:
-                unmatched.append(f"category {group_names['en']}/{category_names['en']}")
+                unmatched.append(f"category {group_names['en-US']}/{category_names['en-US']}")
                 continue
 
             if category_icon and category.icon_id is None:

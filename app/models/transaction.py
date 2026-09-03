@@ -1,37 +1,66 @@
+import enum
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, String, UUID, func
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum as SqlEnum,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    UUID,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
 
+class TransactionKind(str, enum.Enum):
+    EXPENSE = "expense"
+    INCOME = "income"
+    TRANSFER = "transfer"
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
-        CheckConstraint("amount > 0", name="ck_transaction_amount_positive"),
-        # "my transactions for this month, most recent first" is the dominant
-        # query of a budget manager.
-        Index("ix_transactions_owner_booked_on", "owner_id", "booked_on"),
+        # Serves "transactions of this month". The old composite index on
+        # (owner_id, booked_on) is gone with owner_id: ownership now travels
+        # through postings -> accounts -> account_holders, so no single index can
+        # cover "this user, this period" any more. That is a cost of the posting
+        # model, paired with ix_postings_account_transaction below.
+        Index("ix_transactions_booked_on", "booked_on"),
+        Index("ix_transactions_created_by_id", "created_by_id"),
+        # Declared here, not only in the migration that created them: Alembic
+        # compares the database against this metadata, so an index it cannot see
+        # is an index every future --autogenerate proposes to drop.
+        Index(
+            "ix_transactions_label_trgm",
+            "label",
+            postgresql_using="gin",
+            postgresql_ops={"label": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_transactions_description_trgm",
+            "description",
+            postgresql_using="gin",
+            postgresql_ops={"description": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     public_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False)
 
-    # Who recorded the transaction. On a shared budget this stays the payer, not
-    # "who the expense is owed by" -- that split is a separate concern.
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
-    # RESTRICT, and not nullable: the category carries the direction of the
-    # amount, so an uncategorised transaction could not be budgeted at all.
-    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False)
-
-    # Always positive. The expense/income direction comes from the category's
-    # group type, which keeps "income of -100" unrepresentable. A refund is
-    # therefore recorded against an income category.
-    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    kind: Mapped[TransactionKind] = mapped_column(
+        SqlEnum(TransactionKind, name="transaction_kind", values_callable=lambda enum: [e.value for e in enum]),
+        nullable=False)
 
     # ISO 4217. Present to keep amounts unambiguous, not to provide
     # multi-currency: that also needs an exchange rate frozen at booking time.
@@ -49,5 +78,50 @@ class Transaction(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now(), nullable=False)
 
-    owner: Mapped["User"] = relationship(back_populates="transactions")
-    category: Mapped["Category"] = relationship(back_populates="transactions")
+    created_by: Mapped["User | None"] = relationship(back_populates="created_transactions")
+    postings: Mapped[list["Posting"]] = relationship(back_populates="transaction", cascade="all, delete-orphan")
+
+
+class Posting(Base):
+    """One leg of a transaction: a signed amount charged to an account or a category.
+
+    Sign convention: amounts are signed and the postings of a transaction sum to
+    zero. A 50 EUR expense is -50 on the account and +50 on the category. A
+    balance is therefore SUM(amount) over an account, with no CASE WHEN.
+
+    The zero-sum rule spans several rows, so a CHECK constraint cannot express
+    it; it is enforced when building a transaction. See ck_posting_account_xor_category
+    for the part that *is* expressible per row.
+    """
+
+    __tablename__ = "postings"
+    __table_args__ = (
+        # Exactly one side: a posting hits an account or a category, never both
+        # and never neither. Without it, SUM per account and SUM per category can
+        # both count the same row.
+        CheckConstraint(
+            "(account_id IS NOT NULL) <> (category_id IS NOT NULL)",
+            name="ck_posting_account_xor_category",
+        ),
+        # Loading the postings of a transaction happens on every display.
+        Index("ix_postings_transaction_id", "transaction_id"),
+        # Account balance, and "the transactions of this account": the composite
+        # covers the join without going back to the table.
+        Index("ix_postings_account_transaction", "account_id", "transaction_id"),
+        # Per-category aggregates, i.e. the monthly budget.
+        Index("ix_postings_category_id", "category_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False)
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True)
+    attributed_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    currency: Mapped[str] = mapped_column(String(3), server_default="EUR", nullable=False)
+
+    transaction: Mapped["Transaction"] = relationship(back_populates="postings")
+    account: Mapped["Account | None"] = relationship(back_populates="postings")
+    category: Mapped["Category | None"] = relationship(back_populates="postings")
+    attributed_to: Mapped["User | None"] = relationship(back_populates="attributed_postings")

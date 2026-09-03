@@ -9,7 +9,7 @@ from starlette import status
 from app.models import Category, Transaction, CategoryGroup
 from app.repositories.category import serialize_category
 from app.repositories.filters import accessible_category
-from app.schemas.transaction import TransactionCreate, TransactionUpdate
+from app.schemas.transaction import TransactionCreate, TransactionReplace
 
 # A transaction cannot be hidden from its owner just because its category has no
 # translation in the requested locale, so the serializer falls back to English.
@@ -177,7 +177,7 @@ def update_transaction(
         db: Session,
         user_id: int,
         public_id: UUID,
-        payload: TransactionUpdate,
+        payload: TransactionReplace,
         locale: str,
 ) -> dict:
     transaction = _get_owned(db, user_id, public_id)
