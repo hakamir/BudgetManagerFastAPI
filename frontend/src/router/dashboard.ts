@@ -17,9 +17,9 @@ export default {
             meta: {transition: "fade"}
         },
         {
-            path: 'transactions',
-            name: 'dashboard-transactions',
-            component: () => import('@views/dashboard/Transactions.vue'),
+            path: 'accounts',
+            name: 'dashboard-accounts',
+            component: () => import('@views/dashboard/Accounts.vue'),
             meta: {transition: "fade"}
         },
         {   

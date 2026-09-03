@@ -17,6 +17,7 @@ export const useTransactionStore = defineStore("transaction", () => {
     const isLoadingTransactions = ref(false)
 
     const categoryGroupPublicIds = ref<string[]>([])
+    const accountPublicId = ref<string | null>(null)
 
     const bookedFrom = ref<string | null>(null)
     const bookedTo = ref<string | null>(null)
@@ -41,6 +42,7 @@ export const useTransactionStore = defineStore("transaction", () => {
                 offset: transactionOffset.value,
                 categoryGroupPublicIds: categoryGroupPublicIds.value,
                 locale: getLocale(),
+                accountPublicId: accountPublicId.value,
                 bookedFrom: bookedFrom.value,
                 bookedTo: bookedTo.value,
             })
@@ -64,6 +66,11 @@ export const useTransactionStore = defineStore("transaction", () => {
 
     const setCategoryGroupFilter = async (groupIds: string[]) => {
         categoryGroupPublicIds.value = [...groupIds]
+        await fetchUserTransactions(true)
+    }
+
+    const setAccountFilter = async (accountId: string) => {
+        accountPublicId.value = accountId
         await fetchUserTransactions(true)
     }
 
@@ -98,6 +105,7 @@ export const useTransactionStore = defineStore("transaction", () => {
         isLoadingTransactions,
         bookedFrom,
         bookedTo,
+        accountPublicId,
         //CRUD
         createUserTransaction,
         fetchUserTransactions,
@@ -106,5 +114,6 @@ export const useTransactionStore = defineStore("transaction", () => {
         //Filters
         setCategoryGroupFilter,
         setDateFilter,
+        setAccountFilter
     }
 })

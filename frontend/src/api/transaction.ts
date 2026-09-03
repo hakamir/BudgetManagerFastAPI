@@ -66,6 +66,7 @@ export interface TransactionRequestParams {
     offset?: number
     categoryGroupPublicIds?: string[]
     locale?: string
+    accountPublicId?: string | null
     bookedFrom?: string | null
     bookedTo?: string | null
 }
@@ -100,6 +101,7 @@ export const userTransactionRequest = async ({
                                                  offset = 0,
                                                  categoryGroupPublicIds = [],
                                                  locale = 'en-US',
+                                                 accountPublicId = null,
                                                  bookedFrom = null,
                                                  bookedTo = null,
                                              }: TransactionRequestParams = {}): Promise<AxiosResponse<TransactionForm>> => {
@@ -109,6 +111,7 @@ export const userTransactionRequest = async ({
             offset,
             category_group_public_ids: categoryGroupPublicIds,
             locale,
+            account: accountPublicId,
             booked_from: bookedFrom,
             booked_to: bookedTo
         },

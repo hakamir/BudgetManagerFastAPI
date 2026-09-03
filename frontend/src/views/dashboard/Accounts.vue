@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, onUnmounted, ref} from 'vue'
+import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useTransactionStore} from "@stores/transaction.ts"
 import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
@@ -7,18 +7,21 @@ import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/components/transactions/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
+import {useAccountStore} from "@stores/account.ts";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
+const accountStore = useAccountStore()
 
 const loadMoreTrigger = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 
 const scrollContainer = ref<HTMLElement | null>(null)
 
-onMounted(() => {
-  transactionStore.fetchUserTransactions()
-  categoryStore.fetchCategoryTree()
+onMounted(async () => {
+  await accountStore.fetchUserAccounts()
+  await transactionStore.setAccountFilter(accountStore.accounts[0].public_id)
+  await categoryStore.fetchCategoryTree()
 
   observer = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting) {
@@ -35,10 +38,14 @@ onMounted(() => {
   if (loadMoreTrigger.value) {
     observer.observe(loadMoreTrigger.value)
   }
+  await nextTick(updateHighlight)
+  resizeObserver = new ResizeObserver(() => updateHighlight())
+  if (tabsContainer.value) resizeObserver.observe(tabsContainer.value)
 })
 
 onUnmounted(() => {
   observer?.disconnect()
+  resizeObserver?.disconnect()
 })
 
 const categoryFilter = ref<Set<string>>(new Set()) // public_id(s) of selected parent group(s)
@@ -103,6 +110,55 @@ const onDateRangeChange = () => {
   transactionStore.fetchUserTransactions(true)
 }
 
+// --- Account ------------------------------------------------------------------------- //
+const accounts = computed(() => accountStore.accounts ?? [])
+
+const selectedAccountId = ref<string | undefined>(undefined)
+
+watch(
+    accounts,
+    (list) => {
+      if (!selectedAccountId.value && list.length > 0) {
+        selectedAccountId.value = list[0].public_id
+      }
+    },
+    {immediate: true},
+)
+
+const tabsContainer = ref<HTMLElement | null>(null)
+const tabRefs = ref<Record<string, HTMLElement | null>>({})
+
+const setTabRef = (id: string, el: Element | null) => {
+  tabRefs.value[id] = el as HTMLElement | null
+}
+
+const highlightStyle = ref({transform: 'translateX(0px)', width: '0px', opacity: 0})
+
+const updateHighlight = () => {
+  const el = selectedAccountId.value ? tabRefs.value[selectedAccountId.value] : null
+  if (!el) {
+    highlightStyle.value = {...highlightStyle.value, opacity: 0}
+    return
+  }
+  highlightStyle.value = {
+    transform: `translateX(${el.offsetLeft}px)`,
+    width: `${el.offsetWidth}px`,
+    opacity: 1,
+  }
+}
+
+watch(selectedAccountId, () => nextTick(updateHighlight))
+watch(accounts, () => nextTick(updateHighlight))
+
+// Recalculate if the container changes size (resize window, font that
+// finishes loading, adding/removing accounts that change widths).
+let resizeObserver: ResizeObserver | null = null
+
+const selectAccount = async (publicId: string) => {
+  selectedAccountId.value = publicId
+  await transactionStore.setAccountFilter(publicId)
+}
+
 </script>
 
 <template>
@@ -114,8 +170,42 @@ const onDateRangeChange = () => {
 
       <div class="flex items-center gap-2">
         <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
-          Transactions
+          Accounts
         </h1>
+
+        <!-- Account tabs -->
+        <div ref="tabsContainer"
+             class="relative flex items-center gap-1 p-1 rounded-full bg-zinc-100 dark:bg-white/5 overflow-x-auto">
+
+          <!-- Sliding pill: positioned under the buttons, transform/width transition -->
+          <div
+              class="absolute top-1 left-0 h-[calc(100%-0.5rem)] rounded-full bg-blue-600 dark:bg-blue-800 shadow-sm
+             transition-[transform,width] duration-300 ease-out"
+              :style="highlightStyle"
+          />
+
+          <button
+              v-for="account in accounts"
+              :key="account.public_id"
+              :ref="(el) => setTabRef(account.public_id, el as Element | null)"
+              type="button"
+              @click="selectAccount(account.public_id)"
+              class="relative z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full text-sm font-medium
+             whitespace-nowrap transition-colors duration-200"
+              :class="
+        selectedAccountId === account.public_id
+          ? 'text-white'
+          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+      "
+          >
+            {{ account.label }}
+          </button>
+
+          <p v-if="accounts.length === 0" class="text-xs text-zinc-400 px-3 py-1.5">
+            No accounts
+          </p>
+        </div>
+
         <Transition
             enter-active-class="transition duration-150 ease-out"
             enter-from-class="opacity-0 scale-95"
@@ -138,6 +228,7 @@ const onDateRangeChange = () => {
         </Transition>
       </div>
     </div>
+
 
     <!-- Category chips: single fluid row -->
     <div class="flex flex-col relative group gap-1">

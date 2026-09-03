@@ -8,7 +8,11 @@ export const useAccountStore = defineStore("account", () => {
     const fetchUserAccounts = async () => {
         accounts.value = []
         const res = await userAccountRequest()
-        accounts.value = res.data || []
+        const items = res.data || []
+        accounts.value = items.map((a) => ({
+            ...a,
+            balance: Number(a.balance),
+        }))
     }
 
     return {accounts, fetchUserAccounts}

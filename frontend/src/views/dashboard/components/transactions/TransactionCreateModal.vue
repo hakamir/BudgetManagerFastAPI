@@ -65,7 +65,7 @@ const selectedAccount = computed(() =>
 const accountOptions = computed<SelectOption[]>(() =>
     accountStore.accounts.map((a) => ({
       value: a.public_id,
-      label: `${a.label} · ${a.balance.toLocaleString('fr-FR', {style: 'currency', currency: a.currency})}`,
+      label: a.label,
     })),
 )
 
