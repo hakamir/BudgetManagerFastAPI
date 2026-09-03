@@ -1,3 +1,6 @@
+import api from './axios';
+import type {AxiosResponse} from "axios";
+
 export interface AccountBase {
     public_id: string;
     label: string;
@@ -8,4 +11,9 @@ export interface Account extends AccountBase {
     initial_balance: number;
     balance: number;
     created_at: Date;
+}
+
+
+export const userAccountRequest = async (): Promise<AxiosResponse<Account[]>> => {
+    return api.get("/api/accounts")
 }

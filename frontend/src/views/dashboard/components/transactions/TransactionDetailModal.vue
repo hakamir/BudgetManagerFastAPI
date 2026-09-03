@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import {ref, computed, watch} from 'vue'
+import {ref, computed, watch, onMounted} from 'vue'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
 import type {Transaction, TransactionUpdate} from '@api/transaction.ts'
+import {TransactionKind} from '@api/transaction.ts'
+import {useAccountStore} from '@stores/account.ts'
 import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
+import AppSelect from '@components/AppSelect.vue'
+import type {SelectOption} from '@components/AppSelect.vue'
 import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import NumberInput from "@components/inputs/NumberInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
 
-type TransactionType = 'expense' | 'income'
+type TransactionType = 'expense' | 'income' | 'transfer'
 type ViewMode = 'view' | 'edit' | 'confirm-delete'
 
 const props = defineProps<{
@@ -26,10 +30,29 @@ const emit = defineEmits<{
 
 const mode = ref<ViewMode>('view')
 
-// Reset to view mode whenever a new transaction is opened
 watch(
     () => props.transaction?.public_id,
     () => (mode.value = 'view'),
+)
+
+// --- accounts (nécessaires au payload complet, cf. TransactionReplace) ---
+
+const accountStore = useAccountStore()
+
+onMounted(() => {
+  if (accountStore.accounts.length === 0) {
+    accountStore.fetchUserAccounts()
+  }
+})
+
+const accountOptions = computed<SelectOption[]>(() =>
+    accountStore.accounts.map((a) => ({value: a.public_id, label: a.label})),
+)
+
+const selectedAccountId = ref<string | undefined>(undefined)
+
+const selectedAccount = computed(() =>
+    accountStore.accounts.find((a) => a.public_id === selectedAccountId.value) ?? null,
 )
 
 // --- edit form state -----------------------------------------------------
@@ -51,18 +74,21 @@ const form = ref({
   description: '',
 })
 
+// Le formulaire (et l'account picker) se réinitialise sur la transaction
+// affichée à chaque ouverture — y compris le compte, absent du form avant.
 watch(
     () => props.transaction,
     (tx) => {
       if (!tx) return
       form.value = {
-        type: tx.direction,
+        type: tx.kind,
         category_public_id: tx.category?.public_id ?? null,
         label: tx.label,
         amount: Number(tx.amount),
         booked_on: toDateInputValue(tx.booked_on),
         description: tx.description ?? '',
       }
+      selectedAccountId.value = tx.account?.public_id ?? undefined
     },
     {immediate: true},
 )
@@ -74,14 +100,15 @@ const groupsFor = (type: TransactionType) => {
 const setFormType = (type: TransactionType) => {
   if (form.value.type === type) return
   form.value.type = type
-  form.value.category_public_id = null // expense/income categories are disjoint sets
+  form.value.category_public_id = null
 }
 
 const isValid = computed(
     () => !!form.value.category_public_id
         && !!form.value.label.trim()
         && typeof form.value.amount === 'number'
-        && form.value.amount > 0,
+        && form.value.amount > 0
+        && !!selectedAccountId.value,
 )
 
 const startEdit = () => {
@@ -93,9 +120,18 @@ const cancelEdit = () => {
 }
 
 const saveEdit = () => {
-  if (!isValid.value || !props.transaction) return
+  if (!isValid.value || !props.transaction || !selectedAccount.value) return
+
+  const account = selectedAccount.value
+
+  // Remplacement complet (PUT = TransactionReplace = TransactionCreate) :
+  // le picker n'affiche que expense/income, donc ce modal ne produit jamais
+  // de payload transfer — l'union se réduit ici à TransactionEntryWrite.
   emit('update', props.transaction.public_id, {
+    kind: form.value.type === 'income' ? TransactionKind.INCOME : TransactionKind.EXPENSE,
     category_public_id: form.value.category_public_id as string,
+    account_public_id: account.public_id,
+    currency: account.currency,
     label: form.value.label.trim(),
     description: form.value.description.trim(),
     amount: form.value.amount as number,
@@ -119,6 +155,10 @@ const title = computed(() => {
   if (mode.value === 'confirm-delete') return 'Delete transaction'
   return 'Transaction details'
 })
+
+const categoryPickerType = computed<'expense' | 'income'>(() =>
+    form.value.type === 'income' ? 'income' : 'expense',
+)
 </script>
 
 <template>
@@ -135,7 +175,7 @@ const title = computed(() => {
         <div class="flex items-center gap-3">
           <div
               class="flex items-center justify-center w-11 h-11 rounded-xl shrink-0"
-              :class="transaction.direction === 'income'
+              :class="transaction.kind === 'income'
                 ? 'bg-emerald-500/10 text-emerald-500'
                 : 'bg-orange-500/10 text-orange-700'"
           >
@@ -151,11 +191,11 @@ const title = computed(() => {
           </div>
           <span
               class="ml-auto font-mono text-lg font-semibold tabular-nums shrink-0"
-              :class="transaction.direction === 'income'
+              :class="transaction.kind === 'income'
                 ? 'text-emerald-500 dark:text-emerald-400'
                 : 'text-zinc-900 dark:text-white'"
           >
-            {{ transaction.direction === 'income' ? '+' : '-' }}{{
+            {{ transaction.kind === 'income' ? '+' : '-' }}{{
               Math.abs(transaction.amount).toLocaleString('en-US', {
                 style: 'currency',
                 currency: transaction.currency,
@@ -168,9 +208,11 @@ const title = computed(() => {
           <div class="flex items-center justify-between">
             <span class="text-zinc-400">Date</span>
             <span class="text-zinc-700 dark:text-zinc-300">
-              {{ new Date(transaction.booked_on).toLocaleDateString('fr-FR', {
-                day: 'numeric', month: 'long', year: 'numeric',
-              }) }}
+              {{
+                new Date(transaction.booked_on).toLocaleDateString('fr-FR', {
+                  day: 'numeric', month: 'long', year: 'numeric',
+                })
+              }}
             </span>
           </div>
           <div v-if="transaction.description" class="flex items-start justify-between gap-4">
@@ -209,14 +251,20 @@ const title = computed(() => {
           <CategoryPicker
               v-model="form.category_public_id"
               :groups="groupsFor(form.type)"
-              :accent="form.type"
+              :accent="categoryPickerType"
               placeholder="Choose the category"
+          />
+
+          <AppSelect
+              v-model="selectedAccountId as string"
+              :options="accountOptions"
+              placeholder="Choose account"
           />
         </div>
 
         <div class="flex items-center gap-2">
-          <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on" />
-          <TextInput v-model="form.label" placeholder="Label" />
+          <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on"/>
+          <TextInput v-model="form.label" placeholder="Label"/>
           <NumberInput
               v-model.number="form.amount"
               :min="0"
@@ -240,7 +288,8 @@ const title = computed(() => {
                     bg-red-50 dark:bg-red-900/10 p-4">
           <LucideDynamicIcon name="triangle-alert" :size="18" class-name="text-red-500 shrink-0 mt-0.5"/>
           <p class="text-sm text-red-700 dark:text-red-300">
-            This action cannot be reversed. The transaction <strong>« {{ transaction.label }} »</strong> will be permanently deleted.
+            This action cannot be reversed. The transaction <strong>« {{ transaction.label }} »</strong> will be
+            permanently deleted.
           </p>
         </div>
       </div>

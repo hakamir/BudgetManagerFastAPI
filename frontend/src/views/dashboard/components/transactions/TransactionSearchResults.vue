@@ -101,8 +101,8 @@ const formatDate = (value: Date | string) =>
             </div>
             <div class="text-right shrink-0">
               <p class="text-sm font-semibold"
-                 :class="item.direction === 'expense' ? 'text-red-500' : 'text-emerald-500'">
-                {{ item.direction === "expense" ? "-" : "+" }}{{ formatAmount(item.amount, item.currency) }}
+                 :class="item.kind === 'expense' ? 'text-red-500' : 'text-emerald-500'">
+                {{ item.kind === "expense" ? "-" : "+" }}{{ formatAmount(item.amount, item.currency) }}
               </p>
               <p class="text-xs text-zinc-400 dark:text-zinc-500">{{ formatDate(item.booked_on) }}</p>
             </div>

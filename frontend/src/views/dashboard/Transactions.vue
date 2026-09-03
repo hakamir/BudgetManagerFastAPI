@@ -228,7 +228,7 @@ const onDateRangeChange = () => {
           @click="selectTransaction(tx)"
           class="flex items-center justify-between py-3 px-6 duration-100 transition border-b border-zinc-100
           dark:border-white/5 last:border-0 cursor-pointer bg-linear-to-r"
-          :class="tx.direction === 'income'
+          :class="tx.kind === 'income'
           ? 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-emerald-50)_5%,var(--color-emerald-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_95%,transparent_100%)]'
           : 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-orange-50)_5%,var(--color-orange-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_95%,transparent_100%)]'"
       >
@@ -236,7 +236,7 @@ const onDateRangeChange = () => {
           <LucideDynamicIcon
               :name="tx.category?.icon?.src"
               :size="24"
-              :class-name="tx.direction === 'income' ? 'text-emerald-500' : 'text-orange-700'"
+              :class-name="tx.kind === 'income' ? 'text-emerald-500' : 'text-orange-700'"
           />
 
           <div class="flex flex-col">
@@ -248,9 +248,9 @@ const onDateRangeChange = () => {
         </div>
 
         <span class="font-mono text-sm tabular-nums"
-              :class="tx.direction === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
+              :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
         >
-          {{ tx.direction === 'income' ? '+' : '-' }}{{
+          {{ tx.kind === 'income' ? '+' : '-' }}{{
             Math.abs(tx.amount).toLocaleString('en-US', {style: 'currency', currency: tx.currency})
           }}
         </span>

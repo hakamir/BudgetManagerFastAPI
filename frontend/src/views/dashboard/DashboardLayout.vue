@@ -3,13 +3,16 @@ import Sidebar from "@views/dashboard/components/Sidebar.vue";
 import Topbar from "@views/dashboard/components/Topbar.vue";
 import {onMounted, ref} from "vue";
 import {useTransactionStore} from "@stores/transaction";
+import {useAccountStore} from "@stores/account.ts";
 
 const sidebarOpen = ref(false)
 
 const transactionStore = useTransactionStore()
+const accountStore = useAccountStore()
 
 onMounted(async () => {
   await transactionStore.fetchUserTransactions()
+  await accountStore.fetchUserAccounts()
 })
 
 </script>

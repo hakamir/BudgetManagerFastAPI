@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import {ref, computed, nextTick} from 'vue'
+import {ref, computed, nextTick, onMounted, watch} from 'vue'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
-import type {TransactionCreate} from '@api/transaction.ts'
+import {TransactionKind, type TransactionEntryWrite} from '@api/transaction.ts'
+import {useAccountStore} from '@stores/account.ts' // ajuste le chemin selon ton arborescence
 import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
+import AppSelect, {type SelectOption} from "@components/AppSelect.vue";
 
-// Local UI state only — not category models, so allowed alongside the
-// interfaces imported above.
 type TransactionType = 'expense' | 'income'
 
 interface TransactionEntry {
@@ -33,8 +33,41 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  submit: [transactions: TransactionCreate[]]
+  submit: [transactions: TransactionEntryWrite[]]
 }>()
+
+// --- account --------------------------------
+
+const accountStore = useAccountStore()
+
+onMounted(() => {
+  if (accountStore.accounts.length === 0) {
+    accountStore.fetchUserAccounts()
+  }
+})
+
+const selectedAccountId = ref<string | undefined>(undefined)
+
+watch(
+    () => accountStore.accounts,
+    (accounts) => {
+      if (!selectedAccountId.value && accounts.length > 0) {
+        selectedAccountId.value = accounts[0].public_id
+      }
+    },
+    {immediate: true},
+)
+
+const selectedAccount = computed(() =>
+    accountStore.accounts.find((a) => a.public_id === selectedAccountId.value) ?? null,
+)
+
+const accountOptions = computed<SelectOption[]>(() =>
+    accountStore.accounts.map((a) => ({
+      value: a.public_id,
+      label: `${a.label} · ${a.balance.toLocaleString('fr-FR', {style: 'currency', currency: a.currency})}`,
+    })),
+)
 
 const todayLocal = (): string => {
   const d = new Date()
@@ -48,8 +81,6 @@ const groupsFor = (type: TransactionType) => {
   return type === 'expense' ? props.categories.expense : props.categories.income
 }
 
-// --- entries (a dated transaction line within a category block) ---------
-
 const newEntry = (defaultDate: string): TransactionEntry => {
   return {id: crypto.randomUUID(), label: '', description: '', amount: null, booked_on: defaultDate}
 }
@@ -61,8 +92,6 @@ const setLabelRef = (id: string, el: Element | null) => {
 }
 
 const addEntry = (block: CategoryBlock) => {
-  // New entry defaults to the previous entry's date within the same block —
-  // consecutive transactions are very often the same day.
   const lastEntry = block.entries[block.entries.length - 1]
   const entry = newEntry(lastEntry ? lastEntry.booked_on : todayLocal())
   block.entries.push(entry)
@@ -74,8 +103,6 @@ const removeEntry = (block: CategoryBlock, entryId: string) => {
   block.entries = block.entries.filter((e) => e.id !== entryId)
 }
 
-// Enter on the last entry of a block adds a new entry (same category) and
-// focuses it; on an earlier entry it jumps to the next one.
 const onEntryEnter = (block: CategoryBlock, entryIndex: number) => {
   if (entryIndex === block.entries.length - 1) {
     addEntry(block)
@@ -83,8 +110,6 @@ const onEntryEnter = (block: CategoryBlock, entryIndex: number) => {
     labelRefs[block.entries[entryIndex + 1].id]?.focus()
   }
 }
-
-// --- blocks (a category + its list of entries) --------------------------
 
 const newBlock = (): CategoryBlock => {
   return {
@@ -109,7 +134,7 @@ const removeBlock = (blockId: string) => {
 const setBlockType = (block: CategoryBlock, type: TransactionType) => {
   if (block.type === type) return
   block.type = type
-  block.category_public_id = null // expense/income categories are disjoint sets
+  block.category_public_id = null
 }
 
 // --- validation / totals ---------------------------------------------------
@@ -117,6 +142,7 @@ const setBlockType = (block: CategoryBlock, type: TransactionType) => {
 const totalCount = computed(() => blocks.value.reduce((sum, b) => sum + b.entries.length, 0))
 
 const isValid = computed(() => {
+  if (!selectedAccountId.value) return false
   if (blocks.value.length === 0) return false
   return blocks.value.every((b) => {
     if (!b.category_public_id || b.entries.length === 0) return false
@@ -124,9 +150,6 @@ const isValid = computed(() => {
   })
 })
 
-// Net balance of the batch: income adds, expense subtracts. Display helper
-// only — TransactionCreate.amount is always sent positive, direction is
-// derived server-side from the category.
 const netTotal = computed(() =>
     blocks.value.reduce(
         (sum, b) =>
@@ -144,10 +167,16 @@ const resetForm = () => {
 }
 
 const submit = () => {
-  if (!isValid.value) return
-  const payload: TransactionCreate[] = blocks.value.flatMap((block) =>
+  if (!isValid.value || !selectedAccount.value) return
+
+  const account = selectedAccount.value
+
+  const payload: TransactionEntryWrite[] = blocks.value.flatMap((block) =>
       block.entries.map((entry) => ({
+        kind: block.type === 'expense' ? TransactionKind.EXPENSE : TransactionKind.INCOME,
         category_public_id: block.category_public_id as string,
+        account_public_id: account.public_id,
+        currency: account.currency,
         amount: entry.amount as number,
         label: entry.label.trim(),
         description: entry.description.trim(),
@@ -168,6 +197,11 @@ const submit = () => {
       max-width="max-w-2xl"
   >
     <div class="flex flex-col gap-3" @keydown.ctrl.enter.prevent="submit" @keydown.meta.enter.prevent="submit">
+      <AppSelect
+          v-model="selectedAccountId as string"
+          :options="accountOptions"
+          placeholder="Choose account"
+      />
       <TransitionGroup
           enter-active-class="transition duration-150 ease-out"
           enter-from-class="opacity-0 -translate-y-1"
@@ -243,7 +277,7 @@ const submit = () => {
             >
               <div v-for="(entry, entryIndex) in block.entries" :key="entry.id" class="flex flex-col gap-2">
                 <div class="flex items-center gap-2">
-                  <DayCalendar v-model:booked-from="entry.booked_on" v-model:booked-to="entry.booked_on" />
+                  <DayCalendar v-model:booked-from="entry.booked_on" v-model:booked-to="entry.booked_on"/>
 
                   <input
                       :ref="(el) => setLabelRef(entry.id, el as Element | null)"

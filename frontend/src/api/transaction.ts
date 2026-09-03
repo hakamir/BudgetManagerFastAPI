@@ -1,6 +1,17 @@
 import api from './axios';
 import type {Category} from "@api/category.ts";
 import type {AxiosResponse} from "axios";
+import type {AccountBase} from "@api/account.ts";
+
+
+export const TransactionKind = {
+    EXPENSE: 'expense',
+    INCOME: 'income',
+    TRANSFER: 'transfer',
+} as const
+
+export type TransactionKind = typeof TransactionKind[keyof typeof TransactionKind]
+
 
 export interface TransactionForm {
     locale: string;
@@ -13,24 +24,42 @@ export interface TransactionForm {
 
 export interface Transaction {
     public_id: string;
+    kind: TransactionKind;
     amount: number;
-    direction: 'expense' | 'income';
     currency: string;
     label: string;
     description: string | null;
     booked_on: Date;
     category: Category | null;
+    account: AccountBase | null;
+    counterparty_account: AccountBase | null;
     created_at: Date;
     updated_at: Date;
 }
 
-export interface TransactionCreate {
-    category_public_id: string;
-    amount: number;
+export interface TransactionWriteBase {
     label: string;
     description: string;
     booked_on: string;
+    amount: number; // je suppose amount sur la base commune — à confirmer via _TransactionWriteBase
 }
+
+export interface TransactionEntryWrite extends TransactionWriteBase {
+    kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME;
+    currency: string;
+    account_public_id: string;
+    category_public_id: string;
+}
+
+export interface TransactionTransferWrite extends TransactionWriteBase {
+    kind: typeof TransactionKind.TRANSFER;
+    from_account_public_id: string;
+    to_account_public_id: string;
+}
+
+export type TransactionCreate = TransactionEntryWrite | TransactionTransferWrite;
+
+export type TransactionUpdate = TransactionCreate;
 
 export interface TransactionRequestParams {
     limit?: number
@@ -41,8 +70,6 @@ export interface TransactionRequestParams {
     bookedTo?: string | null
 }
 
-export interface TransactionUpdate extends TransactionCreate {
-}
 
 export const SearchMatchField = {
     LABEL: 'label',
@@ -93,7 +120,7 @@ export const userTransactionRequest = async ({
 
 export const userTransactionCreateRequest = async (
     transaction: TransactionCreate[])
-    : Promise<AxiosResponse<Transaction>> => {
+    : Promise<AxiosResponse<Transaction[]>> => {
     return api.post('/api/transactions', transaction)
 }
 
