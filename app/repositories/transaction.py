@@ -217,6 +217,7 @@ def list_transactions(
         locale: str,
         limit: int,
         offset: int,
+        account: UUID | None = None,
         booked_from: date | None = None,
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
@@ -230,9 +231,6 @@ def list_transactions(
         conditions.append(Transaction.booked_on <= booked_to)
 
     if category_group_public_ids:
-        # EXISTS plutôt qu'un join : un join sur postings dupliquerait chaque
-        # transaction ayant plusieurs legs. EXISTS ne touche pas la cardinalité,
-        # et laisse passer les transferts quand ce filtre n'est pas actif.
         conditions.append(
             select(Posting.id)
             .join(Category, Posting.category_id == Category.id)
@@ -240,6 +238,17 @@ def list_transactions(
             .where(
                 Posting.transaction_id == Transaction.id,
                 CategoryGroup.public_id.in_(category_group_public_ids),
+            )
+            .exists()
+        )
+
+    if account is not None:
+        conditions.append(
+            select(Posting.id)
+            .join(Account, Posting.account_id == Account.id)
+            .where(
+                Posting.transaction_id == Transaction.id,
+                Account.public_id == account,
             )
             .exists()
         )
