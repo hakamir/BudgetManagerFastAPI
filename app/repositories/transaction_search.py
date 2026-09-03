@@ -7,8 +7,8 @@ from sqlalchemy import select, or_, func, case, and_, false, String, cast
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import aliased, Session
 
-from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation
-from app.repositories.transaction import _serialize, _category_options, FALLBACK_LOCALE
+from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
+from app.repositories.transaction import _serialize, FALLBACK_LOCALE, _transaction_options
 from app.schemas.responses.transactions import SearchMatchField
 
 # Weights for the various fields in the search query.
@@ -82,12 +82,12 @@ def _parse_search_terms(q: str) -> list[SearchTerm]:
     return parsed
 
 
-def _build_term_expressions(term: SearchTerm, index: int, locale: str) -> TermExpressions:
+def _build_term_expressions(term: SearchTerm, index: int, locale: str, amount_expr: ColumnElement) -> TermExpressions:
     """
-    Builds every SQL expression tied to a single search term: its per-field
-    match conditions, its contribution to the relevance score, and the
-    translation joins it needs (aliased per term index so terms don't
-    collide with one another in the final query).
+    `amount_expr` is a scalar subquery resolving to abs (any posting's amount)
+    for the transaction: postings sum to zero in pairs, so any leg's absolute
+    value is the transaction's amount regardless of kind. Computed once in
+    _build_search_query and passed in, rather than rebuilt per term.
     """
     like_term = f"%{term.value}%"
     amount_term = f"%{term.value.replace(',', '.')}%"
@@ -109,10 +109,12 @@ def _build_term_expressions(term: SearchTerm, index: int, locale: str) -> TermEx
             func.coalesce(Transaction.description, "").ilike(like_term)
             if _applies_to(SEARCH_FIELD_DESCRIPTION) else false()
         ),
+        # NULL for a transfer (no category posting): ILIKE on NULL Send back NULL, treated as false in a WHERE/CASE.
+        # no need for explicit coalescing to false().
         SEARCH_FIELD_CATEGORY: cat_name.ilike(like_term) if _applies_to(SEARCH_FIELD_CATEGORY) else false(),
         SEARCH_FIELD_CATEGORY_GROUP: group_name.ilike(like_term) if _applies_to(SEARCH_FIELD_CATEGORY_GROUP) else false(),
         SEARCH_FIELD_AMOUNT: (
-            cast(Transaction.amount, String).ilike(amount_term) if _applies_to(SEARCH_FIELD_AMOUNT) else false()
+            cast(amount_expr, String).ilike(amount_term) if _applies_to(SEARCH_FIELD_AMOUNT) else false()
         ),
         SEARCH_FIELD_DATE: (
             cast(Transaction.booked_on, String).ilike(like_term) if _applies_to(SEARCH_FIELD_DATE) else false()
@@ -149,23 +151,39 @@ def _build_term_expressions(term: SearchTerm, index: int, locale: str) -> TermEx
 
 
 def _build_search_query(user_id: int, terms: list[SearchTerm], locale: str):
-    """
-    Assembles the base SELECT (joins, WHERE, score column) shared by both the
-    count query and the page query. Returns the statement, the per-term
-    expressions (needed to build the union match columns), and the score
-    column.
-    """
-    query_stmt = select(Transaction.id).join(Transaction.category).join(Category.group)
+    # The category posting of a transaction (at most one, cf. ck_posting_account_xor_category); NULL for a transfer,
+    # which has none. outer join rather than inner: a transfer remains searchable on label/description/amount/date,
+    # just without a category/group match.
+    category_posting = aliased(Posting, name="category_posting")
+
+    amount_expr = (
+        select(func.abs(Posting.amount))
+        .where(Posting.transaction_id == Transaction.id)
+        .order_by(Posting.id)
+        .limit(1)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
+
+    query_stmt = (
+        select(Transaction.id)
+        .outerjoin(
+            category_posting,
+            and_(category_posting.transaction_id == Transaction.id, category_posting.category_id.isnot(None)),
+        )
+        .outerjoin(Category, Category.id == category_posting.category_id)
+        .outerjoin(CategoryGroup, CategoryGroup.id == Category.group_id)
+    )
 
     all_terms: list[TermExpressions] = []
     for index, term in enumerate(terms):
-        expressions = _build_term_expressions(term, index, locale)
+        expressions = _build_term_expressions(term, index, locale, amount_expr)
         all_terms.append(expressions)
         for join_target, join_condition in expressions.joins:
             query_stmt = query_stmt.outerjoin(join_target, join_condition)
 
     query_stmt = query_stmt.where(
-        Transaction.owner_id == user_id,
+        Transaction.created_by_id == user_id,
         *[t.term_match for t in all_terms],
     )
 
@@ -197,7 +215,7 @@ def _extract_matched_fields(row) -> list[SearchMatchField]:
 
 def _fetch_transactions_by_id(db: Session, ids: list[int]) -> dict[int, Transaction]:
     transactions = db.scalars(
-        select(Transaction).where(Transaction.id.in_(ids)).options(*_category_options())
+        select(Transaction).where(Transaction.id.in_(ids)).options(*_transaction_options())
     ).all()
     return {tx.id: tx for tx in transactions}
 
