@@ -19,6 +19,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.category import Category
+    from app.models.account import Account
+    from app.models.user import User
 
 class TransactionKind(str, enum.Enum):
     EXPENSE = "expense"

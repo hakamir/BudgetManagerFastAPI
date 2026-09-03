@@ -37,6 +37,7 @@ class TransactionEntryWrite(_TransactionWriteBase):
     """
 
     kind: Literal["expense", "income"]
+    currency: str
     account_public_id: UUID
     category_public_id: UUID
 
