@@ -10,8 +10,7 @@ from app.models.user import User
 from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
 from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionReplace
 from app.repositories.transaction import create_transaction, update_transaction, delete_transaction, list_transactions, \
-    get_transaction
-from app.repositories.transaction_search import search_transactions
+    get_transaction, search_transactions
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 

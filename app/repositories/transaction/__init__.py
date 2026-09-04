@@ -14,6 +14,7 @@ from app.repositories.transaction.queries import (
     get_transaction,
     list_transactions,
 )
+from app.repositories.transaction.search import search_transactions
 
 __all__ = [
     "create_transaction",
@@ -21,4 +22,5 @@ __all__ = [
     "get_transaction",
     "list_transactions",
     "update_transaction",
+    "search_transactions",
 ]
