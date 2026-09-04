@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, joinedload
 from starlette import status
 
 from app.models import Category, Transaction, CategoryGroup, Posting, Account, AccountHolder, TransactionKind
@@ -12,6 +12,8 @@ from app.repositories.category import serialize_category
 from app.repositories.filters import accessible_category
 from app.repositories.account import serialize_account
 from app.schemas.transaction import TransactionCreate, TransactionReplace
+from models.category import CategoryType
+from schemas.transaction import TransactionTransferWrite, TransactionEntryWrite
 
 # A transaction cannot be hidden from its owner just because its category has no
 # translation in the requested locale, so the serializer falls back to English.
@@ -87,14 +89,23 @@ def _get_owned(db: Session, user_id: int, public_id: UUID) -> Transaction | None
     return transaction
 
 
-def _resolve_category(db: Session, user_id: int, category_public_id: UUID) -> Category:
+def _kind_matches_group_type(kind: TransactionKind, group_type: CategoryType) -> bool:
+    return (
+            (kind == TransactionKind.EXPENSE and group_type == CategoryType.EXPENSE)
+            or (kind == TransactionKind.INCOME and group_type == CategoryType.INCOME)
+    )
+
+
+def _resolve_category(db: Session, user_id: int, category_public_id: UUID, kind: TransactionKind) -> Category:
     """
     Resolves a category the user may actually use -- system, or one of their own.
-    Without this filter a user could attach a transaction to someone else's
-    private category.
+    Also enforces that the category's group type matches the transaction kind:
+    without this, a client could book an income against an expense category
+    and silently invert every signed amount downstream.
     """
     category = db.scalar(
         select(Category)
+        .options(joinedload(Category.group))
         .where(Category.public_id == category_public_id)
         .where(accessible_category(user_id))
     )
@@ -103,6 +114,14 @@ def _resolve_category(db: Session, user_id: int, category_public_id: UUID) -> Ca
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Category not found",
+        )
+
+    if not _kind_matches_group_type(kind, category.group.type):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"Transaction kind {kind.value} does not match category group type {category.group.type.value}"
+            )
         )
 
     return category
@@ -280,7 +299,7 @@ def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> 
 
 
 def _signed_amounts(kind: TransactionKind, amount: Decimal) -> tuple[Decimal, Decimal]:
-    """Return (account_amount, category_amount"""
+    """Return account_amount, category_amount"""
     if kind == TransactionKind.INCOME:
         return amount, -amount
     if kind == TransactionKind.EXPENSE:
@@ -292,7 +311,7 @@ def create_transaction(db: Session, user_id: int, payload: list[TransactionCreat
     transactions = []
 
     for item in payload:
-        category = _resolve_category(db, user_id, item.category_public_id)
+        category = _resolve_category(db, user_id, item.category_public_id, item.kind)
         account = _resolve_account(db, user_id, item.account_public_id)
 
         account_amount, category_amount = _signed_amounts(item.kind, item.amount)
@@ -326,6 +345,47 @@ def create_transaction(db: Session, user_id: int, payload: list[TransactionCreat
             db.refresh(transaction)
 
     return [_serialize(transaction, locale) for transaction in transactions]
+
+
+def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Transaction:
+    match item:
+        case TransactionTransferWrite():
+            postings = _build_transfer_postings(db, user_id, item)
+        case TransactionEntryWrite():
+            postings = _build_entry_postings(db, user_id, item)
+        case _:
+            raise ValueError(f"Unsupported payload type: {type(item)}")
+
+    return Transaction(
+        created_by_id=user_id,
+        kind=item.kind,
+        currency=item.currency,
+        label=item.label,
+        description=item.description,
+        booked_on=item.booked_on,
+        postings=postings,
+    )
+
+
+def _build_entry_postings(db: Session, user_id: int, item: TransactionEntryWrite) -> list[Posting]:
+    category = _resolve_category(db, user_id, item.category_public_id, item.kind)
+    account = _resolve_account(db, user_id, item.account_public_id)
+    account_amount, category_amount = _signed_amounts(item.kind, item.amount)
+
+    return [
+        Posting(category_id=category.id, amount=category_amount, currency=item.currency),
+        Posting(account_id=account.id, amount=account_amount, currency=item.currency),
+    ]
+
+
+def _build_transfer_postings(db: Session, user_id: int, item: TransactionTransferWrite) -> list[Posting]:
+    from_account = _resolve_account(db, user_id, item.from_account_public_id)
+    to_account = _resolve_account(db, user_id, item.to_account_public_id)
+
+    return [
+        Posting(account_id=from_account.id, amount=-item.amount, currency=item.currency),
+        Posting(account_id=to_account.id, amount=item.amount, currency=item.currency),
+    ]
 
 
 def _category_posting(transaction: Transaction) -> Posting:

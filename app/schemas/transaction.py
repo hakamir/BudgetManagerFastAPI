@@ -36,7 +36,7 @@ class TransactionEntryWrite(_TransactionWriteBase):
     category) is rejected instead of silently reinterpreted.
     """
 
-    kind: Literal["expense", "income"]
+    kind: Literal[TransactionKind.EXPENSE, TransactionKind.INCOME]
     currency: str
     account_public_id: UUID
     category_public_id: UUID
@@ -49,7 +49,7 @@ class TransactionTransferWrite(_TransactionWriteBase):
     zero -- which is why it carries no category and no sign.
     """
 
-    kind: Literal["transfer"]
+    kind: Literal[TransactionKind.TRANSFER]
     from_account_public_id: UUID
     to_account_public_id: UUID
 
