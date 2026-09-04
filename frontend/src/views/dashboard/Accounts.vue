@@ -13,16 +13,53 @@ const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
 const accountStore = useAccountStore()
 
+
+// --- INFINITE SCROLL ----------------------------------------------------------------- //
+
+/**
+ * Sentinel element placed at the bottom of the transaction list.
+ *
+ * When this element enters the visible area of the scroll container,
+ * the IntersectionObserver triggers the loading of additional transactions.
+ */
 const loadMoreTrigger = ref<HTMLElement | null>(null)
+
+/**
+ * Observer used to detect when the user reaches the bottom of the list.
+ *
+ * Stored in a variable so it can be properly disconnected when
+ * the component is unmounted.
+ */
 let observer: IntersectionObserver | null = null
 
+/**
+ * Scrollable container containing the transaction list.
+ *
+ * This element is used as the IntersectionObserver root instead
+ * of the browser viewport.
+ */
 const scrollContainer = ref<HTMLElement | null>(null)
 
+
+// --- LIFECYCLE / INITIALIZATION ------------------------------------------------------- //
+
 onMounted(async () => {
+  // Accounts must be loaded first, so the transaction filter can
+  // be initialized with the first available account.
+  // Without this, all transactions from all accounts will appear on the list
   await accountStore.fetchUserAccounts()
-  await transactionStore.setAccountFilter(accountStore.accounts[0].public_id)
+  if (accountStore.accounts.length > 0) {
+    await transactionStore.setAccountFilter(accountStore.accounts[0].public_id)
+  }
+  // Categories are required for both display and transaction filtering.
   await categoryStore.fetchCategoryTree()
 
+  /**
+   * Observe the sentinel placed at the bottom of the transaction list.
+   *
+   * rootMargin triggers the loading before the user actually reaches
+   * the bottom of the list, avoiding a visible loading delay.
+   */
   observer = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting) {
           transactionStore.fetchUserTransactions()
@@ -38,26 +75,65 @@ onMounted(async () => {
   if (loadMoreTrigger.value) {
     observer.observe(loadMoreTrigger.value)
   }
+
+  // Wait for the DOM to be rendered before calculating the position
+  // of the active account indicator.
   await nextTick(updateHighlight)
+
+  /**
+   * Observe changes to the account tabs container dimensions.
+   *
+   * Tab dimensions may change when the window is resized, when a font
+   * finishes loading, or when the list of accounts changes.
+   */
   resizeObserver = new ResizeObserver(() => updateHighlight())
+
   if (tabsContainer.value) resizeObserver.observe(tabsContainer.value)
 })
 
 onUnmounted(() => {
+  // Disconnect observers to prevent memory leaks and callbacks
+  // from running after the component has been destroyed.
   observer?.disconnect()
   resizeObserver?.disconnect()
 })
 
-const categoryFilter = ref<Set<string>>(new Set()) // public_id(s) of selected parent group(s)
 
+// --- CATEGORY FILTER ----------------------------------------------------------------- //
+
+/**
+ * Currently selected category groups.
+ *
+ * The Set contains the public_id of each selected category group.
+ */
+const categoryFilter = ref<Set<string>>(new Set())
+
+/**
+ * List of currently displayed transactions.
+ *
+ * The store remains the source of truth; the fallback protects
+ * the template against a possible nullish value.
+ */
 const transactions = computed(() => transactionStore.transactions ?? [])
+
+/**
+ * Complete category tree, organized by transaction type (income, expense).
+ */
 const categories = computed(() => categoryStore.getAllCategories() as CategoryGroupsWithCategoriesByTransactionType)
 
+/**
+ * Number of currently active category filters.
+ *
+ * Used to display the number of applied filters in the interface.
+ */
 const activeFilterCount = computed(() => categoryFilter.value.size)
 
-// Logic behind the category filter toggle. Holding shift on click toggles multiple categories.
-// Single click replaces the current selection.
-// If only one category is selected, clicking it again clears the filter.
+/**
+ * Toggles a category group in the current filter.
+ *
+ * The Set is recreated to ensure proper Vue reactivity.
+ * The actual transaction filtering is then delegated to the store.
+ */
 const toggleCategoryFilter = async (groupId: string) => {
   const next = new Set(categoryFilter.value)
   next.has(groupId) ? next.delete(groupId) : next.add(groupId)
@@ -65,48 +141,98 @@ const toggleCategoryFilter = async (groupId: string) => {
   await transactionStore.setCategoryGroupFilter([...next])
 }
 
+/**
+ * Clears all currently applied category filters.
+ */
 const clearFilters = async () => {
   categoryFilter.value = new Set()
   await transactionStore.setCategoryGroupFilter([])
 }
 
+/**
+ * Category groups available for expenses.
+ */
 const visibleExpense = computed(() => categories.value.expense)
 
+/**
+ * Category groups available for income.
+ */
 const visibleIncome = computed(() => categories.value.income)
 
 
-// --- TRANSACTION UPDATE LOGIC (Modal) ------------------------------------------------- //
+// --- TRANSACTION UPDATE LOGIC (MODAL) ------------------------------------------------- //
 
+/**
+ * Currently selected transaction.
+ *
+ * null when no transaction is selected.
+ */
 const selected = ref<Transaction | null>(null)
+
+/**
+ * Controls whether the transaction detail modal is open.
+ */
 const detailModalOpen = ref(false)
 
+/**
+ * Selects a transaction and opens its detail modal.
+ */
 const selectTransaction = (transaction: Transaction) => {
   selected.value = transaction
   detailModalOpen.value = true
 }
 
+/**
+ * Passes a transaction update request to the transaction store.
+ */
 const handleUpdate = (publicId: string, payload: TransactionUpdate) => {
   transactionStore.updateUserTransaction(publicId, payload)
 }
 
+/**
+ * Passes a transaction deletion request to the transaction store.
+ */
 const handleDelete = (publicId: string) => {
   transactionStore.deleteUserTransaction(publicId)
 }
 
-
+/**
+ * Reloads transactions when the displayed date range changes.
+ *
+ * The `true` argument tells the store to reset pagination before
+ * fetching the transactions for the new date range.
+ */
 const onDateRangeChange = () => {
   transactionStore.fetchUserTransactions(true)
 }
 
-// --- Account ------------------------------------------------------------------------- //
+
+// --- ACCOUNT -------------------------------------------------------------------------- //
+
+/**
+ * List of available user accounts.
+ */
 const accounts = computed(() => accountStore.accounts ?? [])
 
+/**
+ * Public ID of the currently selected account.
+ */
 const selectedAccountId = ref<string | undefined>(undefined)
 
+/**
+ * Account matching the currently selected account ID.
+ *
+ * Returns undefined when no account is selected or when the selected
+ * account cannot be found in the current account list.
+ */
 const selectedAccount = computed(() =>
     accounts.value.find(account => account.public_id === selectedAccountId.value)
 )
 
+/**
+ * Automatically selects the first available account when no account
+ * has been selected yet.
+ */
 watch(
     accounts,
     (list) => {
@@ -117,15 +243,47 @@ watch(
     {immediate: true},
 )
 
+
+// --- ACCOUNT TABS / ACTIVE HIGHLIGHT -------------------------------------------------- //
+
+/**
+ * Container holding the account tabs.
+ *
+ * Used as the target of the ResizeObserver.
+ */
 const tabsContainer = ref<HTMLElement | null>(null)
+
+/**
+ * DOM references for each account tab, indexed by account public ID.
+ *
+ * These references are used to position the active account indicator.
+ */
 const tabRefs = ref<Record<string, HTMLElement | null>>({})
 
+/**
+ * Stores the DOM reference of an account tab.
+ *
+ * Used from the template through a function ref.
+ */
 const setTabRef = (id: string, el: Element | null) => {
   tabRefs.value[id] = el as HTMLElement | null
 }
 
+/**
+ * Dynamic style of the active account indicator.
+ *
+ * `transform` controls its horizontal position,
+ * `width` controls its width,
+ * `opacity` controls its visibility.
+ */
 const highlightStyle = ref({transform: 'translateX(0px)', width: '0px', opacity: 0})
 
+/**
+ * Recalculates the position and width of the active account indicator
+ * based on the currently selected account tab.
+ *
+ * If the tab is not yet available in the DOM, the indicator is hidden.
+ */
 const updateHighlight = () => {
   const el = selectedAccountId.value ? tabRefs.value[selectedAccountId.value] : null
   if (!el) {
@@ -139,13 +297,31 @@ const updateHighlight = () => {
   }
 }
 
+/**
+ * Recalculates the active indicator after the selected account changes.
+ *
+ * nextTick is required because the DOM must be updated before
+ * the tab dimensions can be measured correctly.
+ */
 watch(selectedAccountId, () => nextTick(updateHighlight))
+
+/**
+ * Recalculates the active indicator when the account list changes,
+ * for example, when accounts are added or removed.
+ */
 watch(accounts, () => nextTick(updateHighlight))
 
-// Recalculate if the container changes size (resize window, font that
-// finishes loading, adding/removing accounts that change widths).
+/**
+ * Observes changes to the account tabs container dimensions.
+ *
+ * This allows the active indicator to be repositioned when tab widths
+ * or positions change without the selected account changing.
+ */
 let resizeObserver: ResizeObserver | null = null
 
+/**
+ * Selects an account and applies the corresponding transaction filter.
+ */
 const selectAccount = async (publicId: string) => {
   selectedAccountId.value = publicId
   await transactionStore.setAccountFilter(publicId)
@@ -291,7 +467,7 @@ const selectAccount = async (publicId: string) => {
     <div v-if="selectedAccount" class="flex items-center gap-8">
       <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Balance</span>
       <span class="text-lg font-semibold tabular-nums text-zinc-900 dark:text-white"
-      :class="selectedAccount.balance < 0 ? 'text-red-500' : 'text-emerald-700'">
+            :class="selectedAccount.balance < 0 ? 'text-red-500' : 'text-emerald-700'">
         {{ selectedAccount.balance.toLocaleString('fr-FR', {style: 'currency', currency: selectedAccount.currency}) }}
       </span>
     </div>
