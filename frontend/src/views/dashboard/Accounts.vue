@@ -58,21 +58,9 @@ const activeFilterCount = computed(() => categoryFilter.value.size)
 // Logic behind the category filter toggle. Holding shift on click toggles multiple categories.
 // Single click replaces the current selection.
 // If only one category is selected, clicking it again clears the filter.
-const toggleCategoryFilter = async (groupId: string, event: MouseEvent) => {
+const toggleCategoryFilter = async (groupId: string) => {
   const next = new Set(categoryFilter.value)
-
-  if (event.shiftKey) {
-    // Multi-select: add/remove without touching the rest
-    next.has(groupId) ? next.delete(groupId) : next.add(groupId)
-  } else {
-    // Single-select: replace, or clear if re-clicking the only selected chip
-    if (next.size === 1 && next.has(groupId)) {
-      next.clear()
-    } else {
-      next.clear()
-      next.add(groupId)
-    }
-  }
+  next.has(groupId) ? next.delete(groupId) : next.add(groupId)
   categoryFilter.value = next
   await transactionStore.setCategoryGroupFilter([...next])
 }
@@ -243,7 +231,7 @@ const selectAccount = async (publicId: string) => {
             v-for="group in visibleExpense"
             :key="group.public_id"
             type="button"
-            @click="toggleCategoryFilter(group.public_id, $event)"
+            @click="toggleCategoryFilter(group.public_id)"
             class="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-xs font-medium
                border transition-all duration-150"
             :class="
@@ -269,7 +257,7 @@ const selectAccount = async (publicId: string) => {
             v-for="group in visibleIncome"
             :key="group.public_id"
             type="button"
-            @click="toggleCategoryFilter(group.public_id, $event)"
+            @click="toggleCategoryFilter(group.public_id)"
             class="flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-xs font-medium
                border transition-all duration-150"
             :class="
@@ -287,11 +275,6 @@ const selectAccount = async (publicId: string) => {
           {{ group.name }}
         </button>
       </div>
-      <!-- Desktop-only hint, fades in on hover -->
-      <span class="pointer-events-none absolute -top-10 left-0 text-sm bg-zinc-600/25 px-3 py-1 rounded-3xl
-           text-zinc-400 dark:text-zinc-300/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-        ⇧ Shift+click to select multiple
-      </span>
     </div>
     <div class="group relative flex items-center gap-2 flex-wrap">
       <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Dates</span>
