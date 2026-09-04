@@ -14,6 +14,9 @@ export default {
             path: 'profile',
             name: 'onboarding-profile',
             component: () => import('@/views/onboarding/OnboardingProfileView.vue'),
+            meta: {
+                title: 'Onboarding Profile'
+            }
         }
     ]
 }

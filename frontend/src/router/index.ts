@@ -24,6 +24,8 @@ router.beforeEach(async (to) => {
 
     await authStore.initialize()
 
+    document.title = String(to.meta?.title ? `Budget Manager – ${to.meta?.title}` : "Budget Manager")
+
     if (to.meta.requiresAuth && !authStore.isAuthenticated()) {
         return { name: 'login' }
     }

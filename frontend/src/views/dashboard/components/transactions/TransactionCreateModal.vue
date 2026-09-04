@@ -8,6 +8,7 @@ import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import AppSelect, {type SelectOption} from "@components/AppSelect.vue";
+import NumberInput from "@components/inputs/NumberInput.vue";
 
 type TransactionType = 'expense' | 'income'
 
@@ -290,17 +291,13 @@ const submit = () => {
                          placeholder:text-zinc-400"
                   />
 
-                  <input
+                  <NumberInput
                       v-model.number="entry.amount"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0,00"
-                      @keydown.enter.prevent="onEntryEnter(block, entryIndex)"
-                      class="w-24 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5
-                         px-2.5 py-1.5 text-sm font-mono tabular-nums text-right text-zinc-900 dark:text-white
-                         placeholder:text-zinc-400"
+                      :min="0"
+                      width="9rem"
+                      :currency="selectedAccount?.currency ?? 'EUR'"
                   />
+
 
                   <button
                       v-if="block.entries.length > 1"

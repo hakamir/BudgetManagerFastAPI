@@ -14,37 +14,55 @@ export default {
             path: 'overview',
             name: 'dashboard-overview',
             component: () => import('@/views/dashboard/Overview.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Overview',
+                transition: "fade"
+            }
         },
         {
             path: 'accounts',
             name: 'dashboard-accounts',
             component: () => import('@views/dashboard/Accounts.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Accounts',
+                transition: "fade"
+            }
         },
         {   
             path: 'categories',
             name: 'dashboard-categories',
             component: () => import('@/views/dashboard/Categories.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Categories',
+                transition: "fade"
+            }
         },
         {
             path: 'recurring',
             name: 'dashboard-recurring',
             component: () => import('@/views/dashboard/Recurring.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Recurring',
+                transition: "fade"
+            }
         },
         {
             path: 'shared',
             name: 'dashboard-shared',
             component: () => import('@/views/dashboard/Shared.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Shared',
+                transition: "fade"
+            }
         },
         {
             path: 'settings',
             name: 'dashboard-settings',
             component: () => import('@/views/dashboard/Settings.vue'),
-            meta: {transition: "fade"}
+            meta: {
+                title: 'Settings',
+                transition: "fade"
+            }
         },
     ],
 }

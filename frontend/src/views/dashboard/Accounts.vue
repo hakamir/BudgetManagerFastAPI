@@ -115,6 +115,10 @@ const accounts = computed(() => accountStore.accounts ?? [])
 
 const selectedAccountId = ref<string | undefined>(undefined)
 
+const selectedAccount = computed(() =>
+    accounts.value.find(account => account.public_id === selectedAccountId.value)
+)
+
 watch(
     accounts,
     (list) => {
@@ -300,6 +304,15 @@ const selectAccount = async (publicId: string) => {
                    width="12rem"
       />
     </div>
+
+    <div v-if="selectedAccount" class="flex items-center gap-8">
+      <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Balance</span>
+      <span class="text-lg font-semibold tabular-nums text-zinc-900 dark:text-white"
+      :class="selectedAccount.balance < 0 ? 'text-red-500' : 'text-emerald-700'">
+        {{ selectedAccount.balance.toLocaleString('fr-FR', {style: 'currency', currency: selectedAccount.currency}) }}
+      </span>
+    </div>
+
     <div class="flex items-center mt-4">
         <span v-if="transactionStore.transactionTotal > 0"
               class="text-md uppercase text-zinc-400 select-none">

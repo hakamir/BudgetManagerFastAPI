@@ -17,7 +17,7 @@ import {ref} from 'vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue"
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition"
 
-withDefaults(
+const props = withDefaults(
     defineProps<{
       /** Placeholder of the input when no value is selected. */
       placeholder?: string
@@ -57,6 +57,25 @@ const handleToggle = () => {
   if (isOpen.value) emit('open')
 }
 
+const handleKeydown = (event: KeyboardEvent) => {
+  if (props.disabled) return
+
+  switch (event.key) {
+    case 'Enter':
+    case ' ':
+      event.preventDefault()
+      handleToggle()
+      break
+
+    case 'Escape':
+      if (isOpen.value) {
+        event.preventDefault()
+        close()
+      }
+      break
+  }
+}
+
 // Allow to parent component (DayCalendar, etc.) to close the popover
 // itself after a selection (ex: in fixed date mode, or complete range).
 defineExpose({close})
@@ -71,6 +90,7 @@ defineExpose({close})
           :disabled="disabled"
           readonly
           @click="!disabled && handleToggle()"
+          @keydown="handleKeydown"
           :style="{width}"
           class="shrink-0 rounded-lg
                  border border-zinc-200 dark:border-white/10
