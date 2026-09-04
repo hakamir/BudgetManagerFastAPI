@@ -1,6 +1,6 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
-import {type Account, userAccountRequest} from "@api/account.ts";
+import {type Account, type AccountCreate, userAccountCreateRequest, userAccountRequest} from "@api/account.ts";
 
 export const useAccountStore = defineStore("account", () => {
     const accounts = ref<Account[]>([])
@@ -17,5 +17,13 @@ export const useAccountStore = defineStore("account", () => {
         }))
     }
 
-    return {accounts, fetchUserAccounts}
+    const createUserAccount = async (payload: AccountCreate) => {
+        await userAccountCreateRequest(payload)
+    }
+
+    const reset = () => {
+        accounts.value = []
+    }
+
+    return {accounts, fetchUserAccounts, createUserAccount, reset}
 })

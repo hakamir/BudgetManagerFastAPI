@@ -54,5 +54,10 @@ export const useCategoryStore = defineStore('category', () => {
         }
     }
 
-    return {categoryTree, categoryGroups, fetchCategoryTree, fetchCategoryGroup, getAllCategories}
+    const reset = () => {
+        categoryTree.value = undefined
+        categoryGroups.value = undefined
+    }
+
+    return {categoryTree, categoryGroups, fetchCategoryTree, fetchCategoryGroup, getAllCategories, reset}
 });

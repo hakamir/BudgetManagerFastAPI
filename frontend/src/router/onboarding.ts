@@ -15,7 +15,17 @@ export default {
             name: 'onboarding-profile',
             component: () => import('@/views/onboarding/OnboardingProfileView.vue'),
             meta: {
+                requiresAuth: true,
                 title: 'Onboarding Profile'
+            }
+        },
+        {
+            path: 'account',
+            name: 'onboarding-account',
+            component: () => import('@/views/onboarding/OnboardingAccountView.vue'),
+            meta: {
+                requiresAuth: true,
+                title: 'Onboarding Account'
             }
         }
     ]

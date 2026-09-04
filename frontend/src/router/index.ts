@@ -5,6 +5,7 @@ import dashboard from "./dashboard.ts";
 import {useAuthStore} from "@stores/auth.ts";
 import onboarding from "@router/onboarding.ts";
 import {useUserStore} from "@stores/user.ts";
+import {useOnboardingStore} from "@stores/onboarding.ts";
 
 const routes = [
     home,
@@ -19,28 +20,31 @@ const router = createRouter({
     routes
 })
 router.beforeEach(async (to) => {
+    document.title = String(to.meta?.title ? `Budget Manager – ${to.meta?.title}` : "Budget Manager")
+
     const authStore = useAuthStore()
     const userStore = useUserStore()
+    const onboardingStore = useOnboardingStore()
 
     await authStore.initialize()
 
-    document.title = String(to.meta?.title ? `Budget Manager – ${to.meta?.title}` : "Budget Manager")
-
     if (to.meta.requiresAuth && !authStore.isAuthenticated()) {
-        return { name: 'login' }
+        return {name: 'login'}
     }
 
-    if (authStore.isAuthenticated()) {
+    if (to.meta.requiresAuth && authStore.isAuthenticated()) {
         await userStore.fetchUserProfile()
 
-        const completed = userStore.user?.profile.is_completed
+        const status = await onboardingStore.fetchOnboardingStatus()
 
-        if (!completed && !to.path.startsWith("/onboarding")) {
-            return { name: 'onboarding-profile' }
+        const isOnboardingRoute = to.path.startsWith('/onboarding')
+
+        if (!status.is_complete && !isOnboardingRoute) {
+            return `/onboarding/${status.next_step}`
         }
 
-        if (completed && to.path.startsWith("/onboarding")) {
-            return { name: 'dashboard-overview' }
+        if (status.is_complete && isOnboardingRoute) {
+            return {name: 'dashboard-overview'}
         }
     }
 })

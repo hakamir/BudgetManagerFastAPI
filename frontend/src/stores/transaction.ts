@@ -95,6 +95,18 @@ export const useTransactionStore = defineStore("transaction", () => {
         useAccountStore().fetchUserAccounts(),
     ])
 
+    const reset = () => {
+        transactions.value = []
+        transactionOffset.value = 0
+        transactionTotal.value = 0
+        transactionsLoaded.value = false
+        isLoadingTransactions.value = false
+        categoryGroupPublicIds.value = []
+        accountPublicId.value = null
+        bookedFrom.value = null
+        bookedTo.value = null
+    }
+
     return {
         //Refs
         transactions,
@@ -111,6 +123,8 @@ export const useTransactionStore = defineStore("transaction", () => {
         //Filters
         setCategoryGroupFilter,
         setDateFilter,
-        setAccountFilter
+        setAccountFilter,
+
+        reset,
     }
 })

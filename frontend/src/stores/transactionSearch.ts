@@ -19,15 +19,15 @@ export const useTransactionSearchStore = defineStore("transactionSearch", () => 
     // faster response for a later one.
     let requestId = 0
 
-    const search = async (q: string, reset: boolean = true) => {
+    const search = async (q: string, clear: boolean = true) => {
         query.value = q
 
         if (!q.trim()) {
-            reset && clear()
+            clear && reset()
             return
         }
 
-        if (reset) {
+        if (clear) {
             searchOffset.value = 0
             searchTotal.value = 0
             results.value = []
@@ -64,13 +64,14 @@ export const useTransactionSearchStore = defineStore("transactionSearch", () => 
         await search(query.value, false)
     }
 
-    const clear = () => {
+    const reset = () => {
         query.value = ""
         results.value = []
         searchOffset.value = 0
         searchTotal.value = 0
+        isSearching.value = false
         hasSearched.value = false
-        requestId++  // invalide toute requête en vol
+        requestId++
     }
 
     return {
@@ -81,6 +82,6 @@ export const useTransactionSearchStore = defineStore("transactionSearch", () => 
         hasSearched,
         search,
         loadMore,
-        clear,
+        reset,
     }
 })

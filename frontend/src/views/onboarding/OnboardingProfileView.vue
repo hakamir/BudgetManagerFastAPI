@@ -4,6 +4,7 @@ import AppSelect from "@components/AppSelect.vue";
 import {useUserStore} from "@stores/user.ts";
 import {useRouter} from "vue-router";
 import {CircleX} from "@lucide/vue";
+import {useOnboardingStore} from "@stores/onboarding.ts";
 
 const router = useRouter()
 const profile = computed(() => userStore.user?.profile)
@@ -35,13 +36,15 @@ const isValid = computed(() => {
 })
 
 const userStore = useUserStore()
+const onboardingStore = useOnboardingStore()
 
 const handleSubmit = async () => {
   if (!profile.value || !isValid.value) return
 
   const success = await userStore.updateUserProfile(profile.value)
   if (success) {
-    router.push("/dashboard")
+    await onboardingStore.fetchOnboardingStatus(true)
+    router.push({name: "onboarding-account"})
   }
 }
 </script>

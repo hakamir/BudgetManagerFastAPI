@@ -31,5 +31,10 @@ export const useUserStore = defineStore('user', () => {
         }
     }
 
-    return {user, error, fetchUserProfile, updateUserProfile}
+    const reset = () => {
+        user.value = null
+        error.value = null
+    }
+
+    return {user, error, fetchUserProfile, updateUserProfile, reset}
 })

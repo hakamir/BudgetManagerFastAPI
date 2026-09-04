@@ -8,6 +8,8 @@ from app.repositories.profile import get_user_profile
 from app.repositories.user import update_user_profile
 from app.schemas.responses.users import UserMeResponse
 from app.schemas.user import UpdateProfile
+from app.schemas.onboarding import OnboardingStatus
+from app.repositories.onboarding import get_onboarding_status
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -36,3 +38,11 @@ def update_current_user(
 ):
 
     return update_user_profile(db, current_user, payload)
+
+
+@router.get("/me/onboarding", response_model=OnboardingStatus)
+def get_onboarding(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    return get_onboarding_status(db, current_user)

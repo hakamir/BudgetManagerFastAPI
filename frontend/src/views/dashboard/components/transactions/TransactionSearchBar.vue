@@ -22,7 +22,7 @@ let debounceTimer: ReturnType<typeof setTimeout>
 watch(rawValue, (value) => {
   clearTimeout(debounceTimer)
   if (!value.trim()) {
-    searchStore.clear()
+    searchStore.reset()
     return
   }
   debounceTimer = setTimeout(() => {
@@ -60,7 +60,7 @@ const handleSelect = (item: TransactionSearchItem) => {
 
 const handleClear = () => {
   clear()
-  searchStore.clear()
+  searchStore.reset()
 }
 
 document.addEventListener("mousedown", onDocumentMousedown)

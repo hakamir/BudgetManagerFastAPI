@@ -9,6 +9,7 @@ import {
     registerRequest
 } from "@api/auth.ts";
 import axios from 'axios';
+import {resetAllStores} from "@utils/resetAllStores.ts";
 
 export const useAuthStore = defineStore('auth', () => {
     const accessToken = ref<string | null>(null)
@@ -74,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
             await logoutRequest()
         } finally {
             accessToken.value = null
+            resetAllStores()
         }
     }
 
