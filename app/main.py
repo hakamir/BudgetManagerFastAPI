@@ -6,6 +6,7 @@ from app.routers import auth
 from app.routers import categories
 from app.routers import transactions
 from app.routers import users
+from app.routers import analytics
 
 app = FastAPI(debug=settings.debug)
 
@@ -22,3 +23,4 @@ app.include_router(auth.router)
 app.include_router(categories.router)
 app.include_router(transactions.router)
 app.include_router(users.router)
+app.include_router(analytics.router)
