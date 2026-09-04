@@ -133,12 +133,39 @@ const activeFilterCount = computed(() => categoryFilter.value.size)
  *
  * The Set is recreated to ensure proper Vue reactivity.
  * The actual transaction filtering is then delegated to the store.
+ *
+ * Batch selection is possible if groupId === "income" or "expense"
+ * Meaning selecting all corresponding groups from those types. Clicking
+ * Again on the batch selector deselects all if all categories were selected.
  */
 const toggleCategoryFilter = async (groupId: string) => {
-  const next = new Set(categoryFilter.value)
-  next.has(groupId) ? next.delete(groupId) : next.add(groupId)
-  categoryFilter.value = next
-  await transactionStore.setCategoryGroupFilter([...next])
+  if (groupId === "income") {
+    const incomeIds = visibleIncome.value.map(group => group.public_id)
+    const next = new Set(categoryFilter.value)
+    const allSelected = incomeIds.every(id => next.has(id))
+    incomeIds.forEach(id => {
+      allSelected ? next.delete(id) : next.add(id)
+    })
+    categoryFilter.value = next
+    await transactionStore.setCategoryGroupFilter([...next])
+  } else if (groupId === "expense") {
+    const expenseIds = visibleExpense.value.map(group => group.public_id)
+    const next = new Set(categoryFilter.value)
+
+    const allSelected = expenseIds.every(id => next.has(id))
+
+    expenseIds.forEach(id => {
+      allSelected ? next.delete(id) : next.add(id)
+    })
+
+    categoryFilter.value = next
+    await transactionStore.setCategoryGroupFilter([...next])
+  } else {
+    const next = new Set(categoryFilter.value)
+    next.has(groupId) ? next.delete(groupId) : next.add(groupId)
+    categoryFilter.value = next
+    await transactionStore.setCategoryGroupFilter([...next])
+  }
 }
 
 /**
@@ -401,7 +428,12 @@ const selectAccount = async (publicId: string) => {
     <!-- Category chips: single fluid row -->
     <div class="flex flex-col relative group gap-1">
       <div v-if="visibleExpense.length" class="group relative flex items-center gap-2 flex-wrap">
-        <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Expense</span>
+        <button
+            @click="toggleCategoryFilter('expense')"
+            class="block text-sm uppercase text-zinc-400/70 select-none px-2 py-1 rounded-3xl
+            hover:text-zinc-200 transition hover:bg-zinc-800">
+          Expense
+        </button>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
             v-for="group in visibleExpense"
@@ -427,7 +459,12 @@ const selectAccount = async (publicId: string) => {
       </div>
 
       <div v-if="visibleIncome.length" class="group relative flex items-center gap-2 flex-wrap">
-        <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Income</span>
+        <button
+            @click="toggleCategoryFilter('income')"
+            class="block text-sm uppercase text-zinc-400/70 select-none px-2 py-1 rounded-3xl
+            hover:text-zinc-200 transition hover:bg-zinc-800">
+          Income
+        </button>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
             v-for="group in visibleIncome"
