@@ -24,9 +24,15 @@ POSTING_FIELDS = {
 def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Transaction:
     match item:
         case TransactionTransferWrite():
-            postings = _build_transfer_postings(db, user_id, item)
+            postings = _build_transfer_postings(
+                db, user_id, item.amount, item.currency,
+                item.from_account_public_id, item.to_account_public_id,
+            )
         case TransactionEntryWrite():
-            postings = _build_entry_postings(db, user_id, item)
+            postings = _build_entry_postings(
+                db, user_id, item.kind, item.amount, item.currency,
+                item.account_public_id, item.category_public_id,
+            )
         case _:
             raise ValueError(f"Unsupported payload type: {type(item)}")
 

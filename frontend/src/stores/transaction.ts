@@ -7,6 +7,7 @@ import {
     userTransactionRequest, userTransactionUpdateRequest
 } from "@api/transaction.ts";
 import {getLocale} from "@utils/locale.ts";
+import {useAccountStore} from "@stores/account.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
     const transactions = ref<Transaction[]>([])
@@ -75,28 +76,24 @@ export const useTransactionStore = defineStore("transaction", () => {
     }
 
     const createUserTransaction = async (transaction: TransactionCreate[]) => {
-        try {
-            await userTransactionCreateRequest(transaction)
-            await fetchUserTransactions(true)
-        } catch (e) {
-        }
+        await userTransactionCreateRequest(transaction)
+        await refreshAfterMutation()
     }
 
     const updateUserTransaction = async (transactionPublicId: string, transaction: TransactionUpdate) => {
-        try {
-            await userTransactionUpdateRequest(transactionPublicId, transaction)
-            await fetchUserTransactions(true)
-        } catch (e) {
-        }
+        await userTransactionUpdateRequest(transactionPublicId, transaction)
+        await refreshAfterMutation()
     }
 
     const deleteUserTransaction = async (publicId: string) => {
-        try {
-            await userTransactionDeleteRequest(publicId)
-            await fetchUserTransactions(true)
-        } catch (e) {
-        }
+        await userTransactionDeleteRequest(publicId)
+        await refreshAfterMutation()
     }
+
+    const refreshAfterMutation = () => Promise.all([
+        fetchUserTransactions(true),
+        useAccountStore().fetchUserAccounts(),
+    ])
 
     return {
         //Refs

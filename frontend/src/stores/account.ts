@@ -12,6 +12,8 @@ export const useAccountStore = defineStore("account", () => {
         accounts.value = items.map((a) => ({
             ...a,
             balance: Number(a.balance),
+            initial_balance: Number(a.initial_balance),
+            created_at: new Date(a.created_at),
         }))
     }
 
