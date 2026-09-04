@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -278,12 +279,23 @@ def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> 
     return _serialize(_get_owned(db, user_id, public_id), locale)
 
 
+def _signed_amounts(kind: TransactionKind, amount: Decimal) -> tuple[Decimal, Decimal]:
+    """Return (account_amount, category_amount"""
+    if kind == TransactionKind.INCOME:
+        return amount, -amount
+    if kind == TransactionKind.EXPENSE:
+        return -amount, amount
+    raise ValueError(f"Unsupported kind for category posting: {kind}")
+
+
 def create_transaction(db: Session, user_id: int, payload: list[TransactionCreate], locale: str) -> list[dict]:
     transactions = []
 
     for item in payload:
         category = _resolve_category(db, user_id, item.category_public_id)
         account = _resolve_account(db, user_id, item.account_public_id)
+
+        account_amount, category_amount = _signed_amounts(item.kind, item.amount)
 
         transaction = Transaction(
             created_by_id=user_id,
@@ -295,12 +307,12 @@ def create_transaction(db: Session, user_id: int, payload: list[TransactionCreat
             postings=[
                 Posting(
                     category_id=category.id,
-                    amount=item.amount,
+                    amount=category_amount,
                     currency=item.currency
                 ),
                 Posting(
                     account_id=account.id,
-                    amount=-item.amount,
+                    amount=account_amount,
                     currency=item.currency
                 ),
             ],
