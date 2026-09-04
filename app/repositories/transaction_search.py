@@ -8,8 +8,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import aliased, Session
 
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
-from app.repositories.transaction import _serialize, FALLBACK_LOCALE, _transaction_options
 from app.schemas.responses.transactions import SearchMatchField
+from app.repositories.transaction.serializers import FALLBACK_LOCALE, _transaction_options, _serialize
 
 # Weights for the various fields in the search query.
 WEIGHT_LABEL = 1.0
