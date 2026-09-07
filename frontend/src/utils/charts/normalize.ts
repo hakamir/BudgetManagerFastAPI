@@ -20,10 +20,10 @@ export const DEFAULT_PALETTE = [
  * Converts the `/analytics/categories`-style payload into one ChartSeries per category.
  * Each category's `series` entries become that series' points, sorted chronologically.
  */
-export function normalizeCategorySeries(
+export const normalizeCategorySeries = (
     response: CategoryAnalyticsResponse | undefined | null,
     opts: { palette?: string[] } = {},
-): ChartSeries[] {
+): ChartSeries[] => {
     if (!response) return []
     const palette = opts.palette ?? DEFAULT_PALETTE
     return response.categories.map((cat, i) => ({
@@ -42,10 +42,10 @@ export function normalizeCategorySeries(
  * per category (e.g. a global spend-over-time chart). Buckets every point by
  * day and sums amounts across all categories that fall on that day.
  */
-export function toTotalSeries(
+export const toTotalSeries = (
     response: CategoryAnalyticsResponse | undefined | null,
     opts: { color?: string; label?: string } = {},
-): ChartSeries {
+): ChartSeries => {
     const byDay = new Map<string, number>()
     for (const cat of response?.categories ?? []) {
         for (const p of cat.series) {

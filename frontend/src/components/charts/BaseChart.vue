@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, ref} from 'vue'
+import {computed, ref, useId} from 'vue'
 import {useElementSize} from '@composables/useElementSize'
 import {linearScale, niceTicks, niceTimeTicks} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
@@ -23,6 +23,10 @@ const props = withDefaults(
       xFormat?: (value: XValue) => string
       yFormat?: (value: number) => string
       emptyLabel?: string
+      /** Enables wheel zoom, drag-to-select zoom, and pinch-zoom on the x axis. */
+      zoomable?: boolean
+      /** Minimum visible span, as a fraction of the full x domain. Prevents zooming into a single point. */
+      minZoomSpanRatio?: number
     }>(),
     {
       height: 320,
@@ -41,6 +45,8 @@ const props = withDefaults(
       xFormat: undefined,
       yFormat: undefined,
       emptyLabel: 'Aucune donnée pour cette période.',
+      zoomable: false,
+      minZoomSpanRatio: 0.02,
     },
 )
 
@@ -48,8 +54,10 @@ const emit = defineEmits<{
   (e: 'pointHover', payload: { index: number; x: XValue }): void
   (e: 'pointLeave'): void
   (e: 'update:hiddenSeries', ids: string[]): void
+  (e: 'zoomChange', domain: [number, number] | null): void
 }>()
 
+const clipId = `chart-clip-${useId()}`
 const containerRef = ref<HTMLElement | null>(null)
 const plotRef = ref<SVGRectElement | null>(null)
 const {width} = useElementSize(containerRef)
@@ -61,7 +69,7 @@ const innerHeight = computed(() => Math.max(props.height - margin.value.top - ma
 // --- series visibility (legend toggling) -----------------------------------
 const hiddenIds = ref<Set<string>>(new Set())
 
-function toggleSeries(id: string) {
+const toggleSeries = (id: string) => {
   const next = new Set(hiddenIds.value)
   next.has(id) ? next.delete(id) : next.add(id)
   hiddenIds.value = next
@@ -70,18 +78,18 @@ function toggleSeries(id: string) {
 
 const visibleSeries = computed(() => props.series.filter((s) => !hiddenIds.value.has(s.id)))
 
-function resolveColor(id: string): string {
+const resolveColor = (id: string): string => {
   const idx = props.series.findIndex((s) => s.id === id)
   const s = props.series[idx]
   return s?.color ?? props.colors[idx % props.colors.length]
 }
 
 // --- x domain / scale --------------------------------------------------------
-function xNumeric(x: XValue): number {
+const xNumeric = (x: XValue): number => {
   return props.xScaleType === 'time' ? (x as Date).getTime() : Number(x)
 }
 
-const xDomain = computed<[number, number]>(() => {
+const fullXDomain = computed<[number, number]>(() => {
   let min = Infinity
   let max = -Infinity
   visibleSeries.value.forEach((s) =>
@@ -97,6 +105,106 @@ const xDomain = computed<[number, number]>(() => {
   }
   return [min, max]
 })
+
+// --- zoom state ---------------------------------------------------------------
+const zoomDomain = ref<[number, number] | null>(null)
+const isZoomed = computed(() => zoomDomain.value !== null)
+const xDomain = computed<[number, number]>(() => zoomDomain.value ?? fullXDomain.value)
+
+const clampSpan = (span: number): number => {
+  const fullSpan = fullXDomain.value[1] - fullXDomain.value[0] || 1
+  const minSpan = fullSpan * props.minZoomSpanRatio
+  return Math.min(Math.max(span, minSpan), fullSpan)
+}
+
+const applyZoom = (d0: number, d1: number) => {
+  const [fd0, fd1] = fullXDomain.value
+  const span = clampSpan(d1 - d0)
+  let newD0 = Math.max(Math.min(d0, d1), fd0)
+  let newD1 = newD0 + span
+  if (newD1 > fd1) {
+    newD1 = fd1
+    newD0 = Math.max(fd1 - span, fd0)
+  }
+  // snapping back to (roughly) the full domain clears the zoom instead of a no-op window
+  zoomDomain.value = span >= (fd1 - fd0) * 0.999 ? null : [newD0, newD1]
+  emit('zoomChange', zoomDomain.value)
+}
+
+const resetZoom = () => {
+  if (!isZoomed.value) return
+  zoomDomain.value = null
+  emit('zoomChange', null)
+}
+
+// --- brush-drag zoom (mouse) ---------------------------------------------------
+const isBrushing = ref(false)
+const brushStartPx = ref<number | null>(null)
+const brushCurrentPx = ref<number | null>(null)
+
+const pxToDomain = (px: number): number => {
+  const [d0, d1] = xDomain.value
+  return d0 + (Math.min(Math.max(px, 0), innerWidth.value) / (innerWidth.value || 1)) * (d1 - d0)
+}
+
+const onMouseDown = (e: MouseEvent) => {
+  if (!props.zoomable || !plotRef.value) return
+  const rect = plotRef.value.getBoundingClientRect()
+  isBrushing.value = true
+  brushStartPx.value = e.clientX - rect.left
+  brushCurrentPx.value = brushStartPx.value
+}
+
+const onMouseUp = () => {
+  if (!isBrushing.value) return
+  const [px0, px1] = [brushStartPx.value, brushCurrentPx.value]
+  isBrushing.value = false
+  brushStartPx.value = null
+  brushCurrentPx.value = null
+  if (px0 === null || px1 === null || Math.abs(px1 - px0) < 6) return // treat as a plain click, not a zoom
+  applyZoom(pxToDomain(Math.min(px0, px1)), pxToDomain(Math.max(px0, px1)))
+}
+
+const onDblClick = () => {
+  resetZoom()
+}
+
+// --- wheel zoom (mouse/trackpad) -----------------------------------------------
+const onWheel = (e: WheelEvent) => {
+  if (!props.zoomable || !plotRef.value) return
+  e.preventDefault()
+  const rect = plotRef.value.getBoundingClientRect()
+  const pointerDomain = pxToDomain(e.clientX - rect.left)
+  const [d0, d1] = xDomain.value
+  const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15 // scroll down = zoom out, up = zoom in
+  const newSpan = clampSpan((d1 - d0) * factor)
+  const ratio = (pointerDomain - d0) / (d1 - d0 || 1)
+  applyZoom(pointerDomain - newSpan * ratio, pointerDomain - newSpan * ratio + newSpan)
+}
+
+// --- pinch zoom (touch) ---------------------------------------------------------
+let pinchStartDist: number | null = null
+let pinchStartDomain: [number, number] | null = null
+
+const touchDistance = (touches: TouchList): number => {
+  const [a, b] = [touches[0], touches[1]]
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+}
+
+const onTouchStart = (e: TouchEvent) => {
+  if (props.zoomable && e.touches.length === 2) {
+    pinchStartDist = touchDistance(e.touches)
+    pinchStartDomain = xDomain.value
+  }
+}
+
+const onTouchEnd = (e: TouchEvent) => {
+  if (e.touches.length < 2) {
+    pinchStartDist = null
+    pinchStartDomain = null
+  }
+  if (e.touches.length === 0) onLeave()
+}
 
 const xScaleFn = computed(() => {
   const [d0, d1] = xDomain.value
@@ -116,7 +224,7 @@ const xTicksDisplay = computed(() => {
   }))
 })
 
-function formatDefault(v: number | Date): string {
+const formatDefault = (v: number | Date): string => {
   if (v instanceof Date) return v.toLocaleDateString('fr-FR', {day: '2-digit', month: 'short'})
   return String(Math.round(v * 100) / 100)
 }
@@ -183,7 +291,7 @@ const xUnion = computed(() => {
 
 const activeIndex = ref<number | null>(null)
 
-function nearestIndexFromPixel(px: number): number | null {
+const nearestIndexFromPixel = (px: number): number | null => {
   if (xUnion.value.length === 0) return null
   let nearest = 0
   let nearestDist = Infinity
@@ -197,7 +305,7 @@ function nearestIndexFromPixel(px: number): number | null {
   return nearest
 }
 
-function handlePointer(clientX: number) {
+const handlePointer = (clientX: number) => {
   if (!plotRef.value) return
   const rect = plotRef.value.getBoundingClientRect()
   const idx = nearestIndexFromPixel(clientX - rect.left)
@@ -206,16 +314,36 @@ function handlePointer(clientX: number) {
   emit('pointHover', {index: idx, x: xUnion.value[idx].x})
 }
 
-function onMouseMove(e: MouseEvent) {
+const onMouseMove = (e: MouseEvent) => {
+  if (isBrushing.value && plotRef.value) {
+    const rect = plotRef.value.getBoundingClientRect()
+    brushCurrentPx.value = Math.min(Math.max(e.clientX - rect.left, 0), innerWidth.value)
+    return
+  }
   handlePointer(e.clientX)
 }
 
-function onTouchMove(e: TouchEvent) {
+const onTouchMove = (e: TouchEvent) => {
+  if (e.touches.length === 2 && props.zoomable && pinchStartDist && pinchStartDomain) {
+    e.preventDefault()
+    const dist = touchDistance(e.touches)
+    const ratio = pinchStartDist / (dist || 1)
+    const [d0, d1] = pinchStartDomain
+    const span = clampSpan((d1 - d0) * ratio)
+    const mid = (d0 + d1) / 2
+    applyZoom(mid - span / 2, mid + span / 2)
+    return
+  }
   const touch = e.touches[0]
   if (touch) handlePointer(touch.clientX)
 }
 
-function onLeave() {
+const onLeave = () => {
+  if (isBrushing.value) {
+    isBrushing.value = false
+    brushStartPx.value = null
+    brushCurrentPx.value = null
+  }
   activeIndex.value = null
   emit('pointLeave')
 }
@@ -293,21 +421,41 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
             </text>
           </g>
 
+          <!-- clip region so zoomed content doesn't overflow the plot area -->
+          <defs>
+            <clipPath :id="clipId">
+              <rect :x="0" :y="0" :width="innerWidth" :height="innerHeight"/>
+            </clipPath>
+          </defs>
+
           <!-- concrete chart marks (lines, bars, arcs…) -->
-          <slot
-              :inner-width="innerWidth"
-              :inner-height="innerHeight"
-              :margin="margin"
-              :x-scale="xScaleFn"
-              :y-scale="yScaleFn"
-              :series="seriesWithPixels"
-              :active-index="activeIndex"
-              :active-items="activeItems"
+          <g :clip-path="`url(#${clipId})`">
+            <slot
+                :inner-width="innerWidth"
+                :inner-height="innerHeight"
+                :margin="margin"
+                :x-scale="xScaleFn"
+                :y-scale="yScaleFn"
+                :series="seriesWithPixels"
+                :active-index="activeIndex"
+                :active-items="activeItems"
+            />
+          </g>
+
+          <!-- brush selection while dragging -->
+          <rect
+              v-if="isBrushing && brushStartPx !== null && brushCurrentPx !== null"
+              :x="Math.min(brushStartPx, brushCurrentPx)"
+              :y="0"
+              :width="Math.abs(brushCurrentPx - brushStartPx)"
+              :height="innerHeight"
+              class="fill-blue-500/10 stroke-blue-500/50"
+              stroke-width="1"
           />
 
           <!-- crosshair -->
           <line
-              v-if="activeIndex !== null && showTooltip"
+              v-if="activeIndex !== null && showTooltip && !isBrushing"
               :x1="crosshairX"
               :x2="crosshairX"
               :y1="0"
@@ -322,10 +470,16 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
               :width="innerWidth"
               :height="innerHeight"
               fill="transparent"
+              :class="zoomable ? 'cursor-crosshair' : ''"
               @mousemove="onMouseMove"
               @mouseleave="onLeave"
+              @mousedown="onMouseDown"
+              @mouseup="onMouseUp"
+              @dblclick="onDblClick"
+              @wheel="onWheel"
+              @touchstart="onTouchStart"
               @touchmove="onTouchMove"
-              @touchend="onLeave"
+              @touchend="onTouchEnd"
           />
         </g>
       </svg>
@@ -365,6 +519,26 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
       >
         {{ emptyLabel }}
       </p>
+
+      <!-- reset zoom -->
+      <Transition
+          enter-active-class="transition duration-150 ease-out"
+          enter-from-class="opacity-0 scale-95"
+          enter-to-class="opacity-100 scale-100"
+          leave-active-class="transition duration-100 ease-in"
+          leave-from-class="opacity-100 scale-100"
+          leave-to-class="opacity-0 scale-95"
+      >
+        <button
+            v-if="zoomable && isZoomed"
+            type="button"
+            @click="resetZoom"
+            class="absolute top-2 right-2 z-10 flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full
+                   bg-zinc-900 text-white hover:opacity-80 transition"
+        >
+          Réinitialiser le zoom
+        </button>
+      </Transition>
     </div>
 
     <!-- legend -->

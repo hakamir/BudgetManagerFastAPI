@@ -30,6 +30,7 @@ const xFormat = (v: Date) => v.toLocaleDateString('fr-FR', {day: '2-digit', mont
                :smooth="true"
                :show-legend="true"
                :margin="{top: 20, right: 20, bottom: 50, left: 50}"
+               :zoomable="true"
     />
   </div>
 </template>

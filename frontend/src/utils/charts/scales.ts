@@ -6,7 +6,7 @@
 
 export type ScaleFn = (value: number) => number
 
-export function linearScale(domain: [number, number], range: [number, number]): ScaleFn {
+export const linearScale = (domain: [number, number], range: [number, number]): ScaleFn => {
     const [d0, d1] = domain
     const [r0, r1] = range
     const span = d1 - d0 || 1
@@ -14,7 +14,7 @@ export function linearScale(domain: [number, number], range: [number, number]): 
 }
 
 /** "Nice" round tick values covering [min, max], à la d3.ticks. */
-export function niceTicks(min: number, max: number, count = 5): number[] {
+export const niceTicks = (min: number, max: number, count = 5): number[] => {
     if (min === max) {
         min -= 1
         max += 1
@@ -42,7 +42,7 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
 }
 
 /** Evenly spaced timestamps between two dates, for x-axis labelling. */
-export function niceTimeTicks(min: number, max: number, count = 5): number[] {
+export const niceTimeTicks = (min: number, max: number, count = 5): number[] => {
     if (min === max) return [min]
     const step = (max - min) / Math.max(count - 1, 1)
     return Array.from({length: count}, (_, i) => Math.round(min + step * i))
@@ -54,12 +54,12 @@ export interface BandScale {
 }
 
 /** Simplified scaleBand: even slots across the range, with inner/outer padding. */
-export function bandScale(
+export const bandScale = (
     domain: string[],
     range: [number, number],
     paddingInner = 0.3,
     paddingOuter = 0.15,
-): BandScale {
+): BandScale => {
     const [r0, r1] = range
     const n = domain.length || 1
     const step = (r1 - r0) / (n - paddingInner + 2 * paddingOuter || 1)

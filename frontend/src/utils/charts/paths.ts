@@ -8,7 +8,7 @@ export interface PixelXY {
  * smooth=true uses a Catmull-Rom -> cubic Bézier conversion for a soft curve
  * (no external curve library needed).
  */
-export function linePath(points: PixelXY[], opts: { smooth?: boolean } = {}): string {
+export const linePath = (points: PixelXY[], opts: { smooth?: boolean } = {}): string => {
     if (points.length === 0) return ''
     if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
 
@@ -34,7 +34,7 @@ export function linePath(points: PixelXY[], opts: { smooth?: boolean } = {}): st
 }
 
 /** Same curve as linePath, closed down to a baseline (for area fills under a line). */
-export function areaPath(points: PixelXY[], baselineY: number, opts: { smooth?: boolean } = {}): string {
+export const areaPath = (points: PixelXY[], baselineY: number, opts: { smooth?: boolean } = {}): string => {
     if (points.length === 0) return ''
     const top = linePath(points, opts)
     const first = points[0]

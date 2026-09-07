@@ -24,6 +24,8 @@ const props = withDefaults(
       xFormat?: (value: Date) => string
       yFormat?: (value: number) => string
       emptyLabel?: string
+      zoomable?: boolean
+      minZoomSpanRatio?: number
     }>(),
     {
       height: 320,
@@ -42,14 +44,14 @@ const emit = defineEmits<{
   (e: 'pointLeave'): void
 }>()
 
-function linePathFor(s: PixelSeries) {
+const linePathFor = (s: PixelSeries) => {
   return linePath(
       s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
       {smooth: props.smooth},
   )
 }
 
-function areaPathFor(s: PixelSeries, innerHeight: number) {
+const areaPathFor = (s: PixelSeries, innerHeight: number) => {
   return areaPath(
       s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
       innerHeight,
@@ -78,6 +80,8 @@ const xFormatForBase = computed(() => (props.xFormat ? (v: XValue) => props.xFor
       :x-format="xFormatForBase"
       :y-format="yFormat"
       :empty-label="emptyLabel"
+      :zoomable="zoomable"
+      :minZoomSpanRatio="minZoomSpanRatio"
       @point-hover="(p) => emit('pointHover', p)"
       @point-leave="() => emit('pointLeave')"
   >
