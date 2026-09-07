@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends string">
 import {nextTick, ref, watch, onMounted, onUnmounted} from 'vue'
 
 /**
@@ -6,14 +6,14 @@ import {nextTick, ref, watch, onMounted, onUnmounted} from 'vue'
  *
  * `id` is used for selection/identity, `label` is the displayed text.
  */
-export interface SlidingTabItem {
-  id: string
+export interface SlidingTabItem<T extends string> {
+  id: T
   label: string
 }
 
 interface Props {
   /** List of tabs to render. */
-  items: SlidingTabItem[]
+  items: SlidingTabItem<T>[]
   /** Currently selected tab id (v-model). */
   modelValue?: string
   /** Text shown when `items` is empty. */
@@ -26,7 +26,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [id: string]
+  'update:modelValue': [id: T]
 }>()
 
 // --- TABS CONTAINER / ACTIVE HIGHLIGHT -------------------------------------------------- //
@@ -50,7 +50,7 @@ const tabRefs = ref<Record<string, HTMLElement | null>>({})
  *
  * Used from the template through a function ref.
  */
-const setTabRef = (id: string, el: Element | null) => {
+const setTabRef = (id: T, el: Element | null) => {
   tabRefs.value[id] = el as HTMLElement | null
 }
 
@@ -104,7 +104,7 @@ watch(() => props.items, () => nextTick(updateHighlight), {deep: true})
  */
 let resizeObserver: ResizeObserver | null = null
 
-const selectTab = (id: string) => {
+const selectTab = (id: T) => {
   emit('update:modelValue', id)
 }
 

@@ -1,25 +1,69 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
 import {
-    type CategoryAnalyticsResponse,
+    type CategoryAnalyticsResponse, type Granularity,
     userCategoryAnalyticsRequest
 } from "@api/analytics.ts";
 
 export const useAnalyticsStore = defineStore("analytics", () => {
     const series = ref<CategoryAnalyticsResponse>()
+    const bookedFrom = ref<string | null>(null)
+    const bookedTo = ref<string | null>(null)
+    const locale = ref<string | undefined>(undefined)
+    const granularity = ref<Granularity>("day")
+    const accountPublicId = ref<string | null>(null)
+    const categoryGroupPublicIds = ref<string[]>([])
+    const categoryPublicIds = ref<string[]>([])
 
-    const fetchCategoryAnalytics = async () => {
+    const fetchCategoryAnalytics = async (reset: boolean = false) => {
+        if (reset) {
+            bookedFrom.value = null
+            bookedTo.value = null
+            locale.value = undefined
+            accountPublicId.value = null
+            categoryGroupPublicIds.value = []
+            categoryPublicIds.value = []
+        }
         const response = await userCategoryAnalyticsRequest({
-            booked_from: null,
-            booked_to: null,
-            locale: "en-US",
-            granularity: "day",
-            account_public_id: null,
-            category_group_public_ids: [],
-            category_public_ids: []
+            booked_from: bookedFrom.value,
+            booked_to: bookedTo.value,
+            locale: locale.value,
+            granularity: granularity.value,
+            account_public_id: accountPublicId.value,
+            category_group_public_ids: categoryGroupPublicIds.value,
+            category_public_ids: categoryPublicIds.value
         })
         series.value = response.data
     }
 
-    return {series, fetchCategoryAnalytics}
+    const setGranularity = async (value: Granularity) => {
+        granularity.value = value
+        await fetchCategoryAnalytics()
+    }
+
+    const setDateFilter = async (from: string | null, to: string | null) => {
+        bookedFrom.value = from
+        bookedTo.value = to
+        await fetchCategoryAnalytics()
+    }
+
+    const setCategoryGroupFilter = async (groupIds: string[]) => {
+        categoryGroupPublicIds.value = [...groupIds]
+        await fetchCategoryAnalytics()
+    }
+
+    const setAccountFilter = async (accountId: string) => {
+        accountPublicId.value = accountId
+        await fetchCategoryAnalytics()
+    }
+
+    return {
+        series,
+        granularity,
+        fetchCategoryAnalytics,
+        setGranularity,
+        setDateFilter,
+        setCategoryGroupFilter,
+        setAccountFilter,
+    }
 })

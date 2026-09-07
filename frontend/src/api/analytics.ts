@@ -11,6 +11,8 @@ export interface CategoryRef {
     name: string
 }
 
+export type Granularity = 'day' | 'week' | 'month' | 'year'
+
 export interface CategoryAnalytic {
     category: CategoryRef
     total: number
@@ -25,7 +27,7 @@ export interface CategoryAnalyticsRequestParams {
     booked_from?: string | null // Format YYYY-MM-DD
     booked_to?: string | null   // Format YYYY-MM-DD
     locale?: string
-    granularity?: string
+    granularity?: Granularity
     account_public_id?: string | null
     category_group_public_ids?: string[]
     category_public_ids?: string[]
@@ -35,7 +37,7 @@ export const userCategoryAnalyticsRequest = async ({
                                                        booked_from = null,
                                                        booked_to = null,
                                                        locale = "en-US",
-                                                       granularity = "day",
+                                                       granularity = 'day',
                                                        account_public_id = null,
                                                        category_group_public_ids = [],
                                                        category_public_ids = []
