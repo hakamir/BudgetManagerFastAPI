@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
+import {computed, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useTransactionStore} from "@stores/transaction.ts"
 import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
@@ -8,6 +8,7 @@ import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/components/transactions/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
+import SlidingTabs from "@components/SlidingTabs.vue";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
@@ -75,27 +76,12 @@ onMounted(async () => {
   if (loadMoreTrigger.value) {
     observer.observe(loadMoreTrigger.value)
   }
-
-  // Wait for the DOM to be rendered before calculating the position
-  // of the active account indicator.
-  await nextTick(updateHighlight)
-
-  /**
-   * Observe changes to the account tabs container dimensions.
-   *
-   * Tab dimensions may change when the window is resized, when a font
-   * finishes loading, or when the list of accounts changes.
-   */
-  resizeObserver = new ResizeObserver(() => updateHighlight())
-
-  if (tabsContainer.value) resizeObserver.observe(tabsContainer.value)
 })
 
 onUnmounted(() => {
-  // Disconnect observers to prevent memory leaks and callbacks
+  // Disconnect observer to prevent memory leaks and callbacks
   // from running after the component has been destroyed.
   observer?.disconnect()
-  resizeObserver?.disconnect()
 })
 
 
@@ -270,82 +256,6 @@ watch(
     {immediate: true},
 )
 
-
-// --- ACCOUNT TABS / ACTIVE HIGHLIGHT -------------------------------------------------- //
-
-/**
- * Container holding the account tabs.
- *
- * Used as the target of the ResizeObserver.
- */
-const tabsContainer = ref<HTMLElement | null>(null)
-
-/**
- * DOM references for each account tab, indexed by account public ID.
- *
- * These references are used to position the active account indicator.
- */
-const tabRefs = ref<Record<string, HTMLElement | null>>({})
-
-/**
- * Stores the DOM reference of an account tab.
- *
- * Used from the template through a function ref.
- */
-const setTabRef = (id: string, el: Element | null) => {
-  tabRefs.value[id] = el as HTMLElement | null
-}
-
-/**
- * Dynamic style of the active account indicator.
- *
- * `transform` controls its horizontal position,
- * `width` controls its width,
- * `opacity` controls its visibility.
- */
-const highlightStyle = ref({transform: 'translateX(0px)', width: '0px', opacity: 0})
-
-/**
- * Recalculates the position and width of the active account indicator
- * based on the currently selected account tab.
- *
- * If the tab is not yet available in the DOM, the indicator is hidden.
- */
-const updateHighlight = () => {
-  const el = selectedAccountId.value ? tabRefs.value[selectedAccountId.value] : null
-  if (!el) {
-    highlightStyle.value = {...highlightStyle.value, opacity: 0}
-    return
-  }
-  highlightStyle.value = {
-    transform: `translateX(${el.offsetLeft}px)`,
-    width: `${el.offsetWidth}px`,
-    opacity: 1,
-  }
-}
-
-/**
- * Recalculates the active indicator after the selected account changes.
- *
- * nextTick is required because the DOM must be updated before
- * the tab dimensions can be measured correctly.
- */
-watch(selectedAccountId, () => nextTick(updateHighlight))
-
-/**
- * Recalculates the active indicator when the account list changes,
- * for example, when accounts are added or removed.
- */
-watch(accounts, () => nextTick(updateHighlight))
-
-/**
- * Observes changes to the account tabs container dimensions.
- *
- * This allows the active indicator to be repositioned when tab widths
- * or positions change without the selected account changing.
- */
-let resizeObserver: ResizeObserver | null = null
-
 /**
  * Selects an account and applies the corresponding transaction filter.
  */
@@ -369,37 +279,11 @@ const selectAccount = async (publicId: string) => {
         </h1>
 
         <!-- Account tabs -->
-        <div ref="tabsContainer"
-             class="relative flex items-center gap-1 p-1 rounded-full bg-zinc-100 dark:bg-white/5 overflow-x-auto">
-
-          <!-- Sliding pill: positioned under the buttons, transform/width transition -->
-          <div
-              class="absolute top-1 left-0 h-[calc(100%-0.5rem)] rounded-full bg-blue-600 dark:bg-blue-800 shadow-sm
-             transition-[transform,width] duration-300 ease-out"
-              :style="highlightStyle"
-          />
-
-          <button
-              v-for="account in accounts"
-              :key="account.public_id"
-              :ref="(el) => setTabRef(account.public_id, el as Element | null)"
-              type="button"
-              @click="selectAccount(account.public_id)"
-              class="relative z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full text-sm font-medium
-             whitespace-nowrap transition-colors duration-200"
-              :class="
-        selectedAccountId === account.public_id
-          ? 'text-white'
-          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-      "
-          >
-            {{ account.label }}
-          </button>
-
-          <p v-if="accounts.length === 0" class="text-xs text-zinc-400 px-3 py-1.5">
-            No accounts
-          </p>
-        </div>
+        <SlidingTabs :items="accounts.map(a => ({ id: a.public_id, label: a.label }))"
+                     :model-value="selectedAccountId"
+                     @update:model-value="selectAccount"
+                     empty-label="No accounts"
+        />
 
         <Transition
             enter-active-class="transition duration-150 ease-out"
