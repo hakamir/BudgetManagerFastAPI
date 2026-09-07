@@ -9,11 +9,11 @@ from app.models.icon import Icon
 # seed time. A key missing from the catalogue raises rather than silently
 # leaving icon_id NULL.
 GROUPS: list[tuple[CategoryType, str | None, dict[str, str], list[tuple[str | None, dict[str, str]]]]] = [
-    (CategoryType.EXPENSE, "utensils", {"en-US-US": "Food", "fr-FR": "Alimentation"}, [
-        ("shopping-cart", {"en-US-US": "Supermarket", "fr-FR": "Supermarché"}),
-        ("store", {"en-US-US": "Small retailer", "fr-FR": "Petit commerçant"}),
-        ("sandwich", {"en-US-US": "Snacks / meals at work", "fr-FR": "Snacks / repas au travail"}),
-        ("ellipsis", {"en-US-US": "Food, miscellaneous", "fr-FR": "Alimentation, divers"}),
+    (CategoryType.EXPENSE, "utensils", {"en-US": "Food", "fr-FR": "Alimentation"}, [
+        ("shopping-cart", {"en-US": "Supermarket", "fr-FR": "Supermarché"}),
+        ("store", {"en-US": "Small retailer", "fr-FR": "Petit commerçant"}),
+        ("sandwich", {"en-US": "Snacks / meals at work", "fr-FR": "Snacks / repas au travail"}),
+        ("ellipsis", {"en-US": "Food, miscellaneous", "fr-FR": "Alimentation, divers"}),
     ]),
     (CategoryType.EXPENSE, "sun", {"en-US": "Daily Life", "fr-FR": "Vie quotidienne"}, [
         ("coffee", {"en-US": "Coffee / games / tobacco", "fr-FR": "Café / jeux / tabac"}),

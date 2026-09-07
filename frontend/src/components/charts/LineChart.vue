@@ -1,0 +1,137 @@
+<script setup lang="ts">
+import {computed} from 'vue'
+import BaseChart from './BaseChart.vue'
+import {linePath, areaPath} from '@utils/charts/paths'
+import type {ChartSeries, Margin, ScaleType, XValue, PixelSeries} from '@utils/charts/types'
+
+const props = withDefaults(
+    defineProps<{
+      series: ChartSeries[]
+      height?: number
+      margin?: Partial<Margin>
+      xScaleType?: ScaleType
+      smooth?: boolean
+      showArea?: boolean
+      areaOpacity?: number
+      strokeWidth?: number
+      showDots?: 'always' | 'hover' | 'never'
+      includeZero?: boolean
+      yDomain?: [number, number]
+      xTicksCount?: number
+      yTicksCount?: number
+      showGrid?: boolean
+      showLegend?: boolean
+      xFormat?: (value: Date) => string
+      yFormat?: (value: number) => string
+      emptyLabel?: string
+    }>(),
+    {
+      height: 320,
+      xScaleType: 'time',
+      smooth: true,
+      showArea: true,
+      areaOpacity: 0.12,
+      strokeWidth: 2,
+      showDots: 'hover',
+      includeZero: true,
+    },
+)
+
+const emit = defineEmits<{
+  (e: 'pointHover', payload: { index: number; x: XValue }): void
+  (e: 'pointLeave'): void
+}>()
+
+function linePathFor(s: PixelSeries) {
+  return linePath(
+      s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
+      {smooth: props.smooth},
+  )
+}
+
+function areaPathFor(s: PixelSeries, innerHeight: number) {
+  return areaPath(
+      s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
+      innerHeight,
+      {smooth: props.smooth},
+  )
+}
+
+// BaseChart's x-format accepts any XValue (number | string | Date) since it's
+// scale-agnostic. LineChart is always time-scaled, so its own xFormat prop is
+// typed as (value: Date) => string for a nicer DX — this wrapper bridges the two.
+const xFormatForBase = computed(() => (props.xFormat ? (v: XValue) => props.xFormat!(v as Date) : undefined))
+</script>
+
+<template>
+  <BaseChart
+      :series="series"
+      :height="height"
+      :margin="margin"
+      :x-scale-type="xScaleType"
+      :include-zero="includeZero"
+      :y-domain="yDomain"
+      :x-ticks-count="xTicksCount"
+      :y-ticks-count="yTicksCount"
+      :show-grid="showGrid"
+      :show-legend="showLegend"
+      :x-format="xFormatForBase"
+      :y-format="yFormat"
+      :empty-label="emptyLabel"
+      @point-hover="(p) => emit('pointHover', p)"
+      @point-leave="() => emit('pointLeave')"
+  >
+    <template #default="{ series: pxSeries, innerHeight, activeItems }">
+      <g v-for="s in pxSeries" :key="s.id">
+        <path
+            v-if="showArea"
+            :d="areaPathFor(s, innerHeight)"
+            :fill="s.color"
+            :fill-opacity="areaOpacity"
+            stroke="none"
+        />
+        <path
+            :d="linePathFor(s)"
+            fill="none"
+            :stroke="s.color"
+            :stroke-width="strokeWidth"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+        />
+        <!-- static dots, only when explicitly requested -->
+        <template v-if="showDots === 'always'">
+          <circle
+              v-for="(pp, i) in s.pixelPoints"
+              :key="i"
+              :cx="pp.px"
+              :cy="pp.py"
+              r="3"
+              :fill="s.color"
+              stroke="white"
+              stroke-width="1.5"
+              class="dark:stroke-zinc-900"
+          />
+        </template>
+      </g>
+
+      <!-- hover dots: one per series, at the currently active x -->
+      <template v-if="showDots !== 'never'">
+        <circle
+            v-for="item in activeItems"
+            :key="`active-${item.series.id}`"
+            :cx="item.px"
+            :cy="item.py"
+            r="4.5"
+            :fill="item.series.color"
+            stroke="white"
+            stroke-width="2"
+            class="dark:stroke-zinc-900"
+        />
+      </template>
+    </template>
+
+    <template v-if="$slots.tooltip" #tooltip="slotProps">
+      <slot name="tooltip" v-bind="slotProps"/>
+    </template>
+  </BaseChart>
+</template>
