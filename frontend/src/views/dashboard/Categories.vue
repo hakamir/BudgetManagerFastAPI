@@ -5,6 +5,7 @@ import {type ChartSeries, normalizeCategorySeries} from "@utils/charts";
 import {useAnalyticsStore} from "@stores/analytics.ts";
 import SlidingTabs from "@components/SlidingTabs.vue";
 import type {Granularity} from "@api/analytics.ts";
+import BarChart from "@components/charts/BarChart.vue";
 
 const series = ref<ChartSeries[]>([]);
 const analyticsStore = useAnalyticsStore();
@@ -47,7 +48,8 @@ const handleGranularityChange = async (value: Granularity) => {
                    @update:model-value="handleGranularityChange"
                    :empty-label="''"/>
     </div>
-    <LineChart :series="series"
+    <LineChart v-if="selectedGranularity === 'day' || selectedGranularity === 'week'"
+               :series="series"
                :height="320"
                :y-format="yFormat"
                :x-format="xFormat"
@@ -56,6 +58,17 @@ const handleGranularityChange = async (value: Granularity) => {
                :show-legend="true"
                :margin="{top: 20, right: 20, bottom: 50, left: 50}"
                :zoomable="true"
+    />
+    <BarChart v-else
+              :series="series"
+              :height="320"
+              :y-format="yFormat"
+              :x-format="xFormat"
+              :show-area="true"
+              :smooth="true"
+              :show-legend="true"
+              :margin="{top: 20, right: 20, bottom: 50, left: 50}"
+              :zoomable="true"
     />
   </div>
 </template>

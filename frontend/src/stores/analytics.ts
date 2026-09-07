@@ -4,12 +4,13 @@ import {
     type CategoryAnalyticsResponse, type Granularity,
     userCategoryAnalyticsRequest
 } from "@api/analytics.ts";
+import {getLocale} from "@utils/locale.ts";
 
 export const useAnalyticsStore = defineStore("analytics", () => {
     const series = ref<CategoryAnalyticsResponse>()
     const bookedFrom = ref<string | null>(null)
     const bookedTo = ref<string | null>(null)
-    const locale = ref<string | undefined>(undefined)
+    const locale = ref<string | undefined>(getLocale())
     const granularity = ref<Granularity>("day")
     const accountPublicId = ref<string | null>(null)
     const categoryGroupPublicIds = ref<string[]>([])
@@ -19,7 +20,6 @@ export const useAnalyticsStore = defineStore("analytics", () => {
         if (reset) {
             bookedFrom.value = null
             bookedTo.value = null
-            locale.value = undefined
             accountPublicId.value = null
             categoryGroupPublicIds.value = []
             categoryPublicIds.value = []
