@@ -20,6 +20,8 @@ export interface CategoryAnalytic {
 }
 
 export interface CategoryAnalyticsResponse {
+    public_id: string
+    name: string
     categories: CategoryAnalytic[]
 }
 
@@ -41,7 +43,7 @@ export const userCategoryAnalyticsRequest = async ({
                                                        account_public_id = null,
                                                        category_group_public_ids = [],
                                                        category_public_ids = []
-                                                   }: CategoryAnalyticsRequestParams): Promise<AxiosResponse<CategoryAnalyticsResponse>> => {
+                                                   }: CategoryAnalyticsRequestParams): Promise<AxiosResponse<CategoryAnalyticsResponse[]>> => {
     return api.get("/api/analytics/categories", {
         params: {
             booked_from,

@@ -11,10 +11,17 @@ export interface ChartPoint {
     raw?: unknown
 }
 
+export interface CategoryAnalyticsChart {
+    id: string
+    label: string
+    series: ChartSeries[]
+}
+
 export interface ChartSeries {
     id: string
     label: string
     color?: string
+    total: number
     points: ChartPoint[]
 }
 

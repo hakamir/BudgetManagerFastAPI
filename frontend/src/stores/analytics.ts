@@ -7,7 +7,7 @@ import {
 import {getLocale} from "@utils/locale.ts";
 
 export const useAnalyticsStore = defineStore("analytics", () => {
-    const series = ref<CategoryAnalyticsResponse>()
+    const groups = ref<CategoryAnalyticsResponse[]>()
     const bookedFrom = ref<string | null>(null)
     const bookedTo = ref<string | null>(null)
     const locale = ref<string | undefined>(getLocale())
@@ -33,7 +33,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
             category_group_public_ids: categoryGroupPublicIds.value,
             category_public_ids: categoryPublicIds.value
         })
-        series.value = response.data
+        groups.value = response.data
     }
 
     const setGranularity = async (value: Granularity) => {
@@ -58,7 +58,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     }
 
     return {
-        series,
+        groups,
         granularity,
         fetchCategoryAnalytics,
         setGranularity,

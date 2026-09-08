@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import BaseChart from './BaseChart.vue'
-import {linePath, areaPath} from '@utils/charts/paths'
+import {linePath, areaPath, stepLinePath} from '@utils/charts/paths'
 import type {ChartSeries, Margin, ScaleType, XValue, PixelSeries} from '@utils/charts/types'
 
 const props = withDefaults(
@@ -10,7 +10,7 @@ const props = withDefaults(
       height?: number
       margin?: Partial<Margin>
       xScaleType?: ScaleType
-      smooth?: boolean
+      curve?: 'linear' | 'smooth' | 'step'
       showArea?: boolean
       areaOpacity?: number
       strokeWidth?: number
@@ -30,7 +30,7 @@ const props = withDefaults(
     {
       height: 320,
       xScaleType: 'time',
-      smooth: true,
+      curve: 'smooth',
       showArea: true,
       areaOpacity: 0.12,
       strokeWidth: 2,
@@ -44,17 +44,26 @@ const emit = defineEmits<{
   (e: 'pointLeave'): void
 }>()
 
-const linePathFor = (s: PixelSeries) =>
-    linePath(
-        s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
-        {smooth: props.smooth},
-    )
+const linePathFor = (s: PixelSeries) => {
+    const points = s.pixelPoints.map((pp) => ({
+        x: pp.px,
+        y: pp.py,
+    }))
+
+    if (props.curve === 'step') {
+        return stepLinePath(points)
+    }
+
+    return linePath(points, {
+        smooth: props.curve === 'smooth',
+    })
+}
 
 const areaPathFor = (s: PixelSeries, innerHeight: number) =>
     areaPath(
         s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
         innerHeight,
-        {smooth: props.smooth},
+        {curve: props.curve},
     )
 
 // BaseChart's x-format accepts any XValue (number | string | Date) since it's

@@ -3,6 +3,8 @@ export interface PixelXY {
     y: number
 }
 
+export type CurveType = 'linear' | 'smooth' | 'step'
+
 /**
  * Builds an SVG path "d" attribute for a series of pixel points.
  * smooth=true uses a Catmull-Rom -> cubic Bézier conversion for a soft curve
@@ -34,10 +36,29 @@ export const linePath = (points: PixelXY[], opts: { smooth?: boolean } = {}): st
 }
 
 /** Same curve as linePath, closed down to a baseline (for area fills under a line). */
-export const areaPath = (points: PixelXY[], baselineY: number, opts: { smooth?: boolean } = {}): string => {
+export const areaPath = (points: PixelXY[], baselineY: number, opts: { curve?: CurveType } = {}): string => {
     if (points.length === 0) return ''
-    const top = linePath(points, opts)
+
+    const curve = opts.curve ?? 'linear'
+
+    const top = curve === 'step'
+        ? stepLinePath(points)
+        : linePath(points, {smooth: curve === 'smooth'})
     const first = points[0]
     const last = points[points.length - 1]
     return `${top} L ${last.x} ${baselineY} L ${first.x} ${baselineY} Z`
+}
+
+
+export const stepLinePath = (points: PixelXY[]): string => {
+    if (points.length === 0) return ''
+    if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
+
+    const d: string[] = [`M ${points[0].x} ${points[0].y}`]
+
+    for (let i = 1; i < points.length; i++) {
+        d.push(`H ${points[i].x}`)
+        d.push(`V ${points[i].y}`)
+    }
+    return d.join(' ')
 }

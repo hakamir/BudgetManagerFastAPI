@@ -23,14 +23,15 @@ export const DEFAULT_PALETTE = [
  */
 export const normalizeCategorySeries = (
     response: CategoryAnalyticsResponse | undefined | null,
-    opts: { palette?: string[] } = {},
+    opts: { palette?: string[], colorOffset?: number } = {}
 ): ChartSeries[] => {
     if (!response) return []
     const palette = opts.palette ?? DEFAULT_PALETTE
     return response.categories.map((cat, i) => ({
         id: cat.category.public_id,
         label: cat.category.name,
-        color: palette[i % palette.length],
+        color: palette[(i + (opts.colorOffset ?? 0)) % palette.length],
+        total: cat.total,
         points: [...cat.series]
             .map((p) => ({x: new Date(p.date), y: Number(p.amount), raw: p}))
             .sort((a, b) => (a.x as Date).getTime() - (b.x as Date).getTime()),
@@ -57,5 +58,5 @@ export const toTotalSeries = (
         .map(([date, amount]) => ({x: new Date(date), y: amount}))
         .sort((a, b) => (a.x as Date).getTime() - (b.x as Date).getTime())
 
-    return {id: 'total', label: opts.label ?? 'Total', color: opts.color ?? DEFAULT_PALETTE[0], points}
+    return {id: 'total', label: opts.label ?? 'Total', total: 0, color: opts.color ?? DEFAULT_PALETTE[0], points}
 }
