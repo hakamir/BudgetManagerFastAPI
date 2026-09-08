@@ -84,6 +84,36 @@ const TIME_STEPS: TimeStep[] = [
     {unit: 'year', multiple: 10},
 ]
 
+export const addTimeUnit = (date: Date, unit: TimeUnit, multiple = 1): Date => {
+    const d = new Date(date)
+
+    switch (unit) {
+        case 'second':
+            d.setSeconds(d.getSeconds() + multiple)
+            break
+        case 'minute':
+            d.setMinutes(d.getMinutes() + multiple)
+            break
+        case 'hour':
+            d.setHours(d.getHours() + multiple)
+            break
+        case 'day':
+            d.setDate(d.getDate() + multiple)
+            break
+        case 'week':
+            d.setDate(d.getDate() + 7 * multiple)
+            break
+        case 'month':
+            d.setMonth(d.getMonth() + multiple)
+            break
+        case 'year':
+            d.setFullYear(d.getFullYear() + multiple)
+            break
+    }
+
+    return d
+}
+
 const floorToStep = (date: Date, step: TimeStep): Date => {
     const d = new Date(date)
     switch (step.unit) {
@@ -120,33 +150,7 @@ const floorToStep = (date: Date, step: TimeStep): Date => {
     return d
 }
 
-const addStep = (date: Date, step: TimeStep): Date => {
-    const d = new Date(date)
-    switch (step.unit) {
-        case 'second':
-            d.setSeconds(d.getSeconds() + step.multiple)
-            break
-        case 'minute':
-            d.setMinutes(d.getMinutes() + step.multiple)
-            break
-        case 'hour':
-            d.setHours(d.getHours() + step.multiple)
-            break
-        case 'day':
-            d.setDate(d.getDate() + step.multiple)
-            break
-        case 'week':
-            d.setDate(d.getDate() + 7 * step.multiple)
-            break
-        case 'month':
-            d.setMonth(d.getMonth() + step.multiple)
-            break
-        case 'year':
-            d.setFullYear(d.getFullYear() + step.multiple)
-            break
-    }
-    return d
-}
+const addStep = (date: Date, step: TimeStep): Date => addTimeUnit(date, step.unit, step.multiple)
 
 export interface TimeTick {
     value: number
@@ -157,59 +161,65 @@ export interface TimeTick {
  * Calendar-aligned tick timestamps between two dates (à la d3.timeTicks):
  * picks the step (day/week/month/year…) whose count over the visible span is
  * closest to `targetCount`, then snaps ticks to that step's natural boundaries.
- * Naturally adapts as the span shrinks/grows (e.g. on zoom).
+ * Naturally adapts as the span shrinks/grows (e.g., on zoom).
  */
-export const niceTimeTicks = (min: number, max: number, targetCount = 5): TimeTick[] => {
-    if (min === max) return [{value: min, unit: 'day'}]
+export const niceTimeTicks = (
+    min: number,
+    max: number,
+    targetCount = 5,
+    forcedUnit?: TimeUnit,
+): TimeTick[] => {
+    if (min === max) {
+        return [{value: min, unit: forcedUnit ?? 'day'}]
+    }
 
-    const span = max - min
-    let best = TIME_STEPS[TIME_STEPS.length - 1]
-    let bestDiff = Infinity
-    for (const step of TIME_STEPS) {
-        const approxCount = span / APPROX_MS[step.unit] / step.multiple
-        const diff = Math.abs(approxCount - targetCount)
-        if (diff < bestDiff) {
-            bestDiff = diff
-            best = step
+    let best: TimeStep
+
+    if (forcedUnit) {
+        best = {unit: forcedUnit, multiple: 1}
+    } else {
+        const span = max - min
+        best = TIME_STEPS[TIME_STEPS.length - 1]
+
+        let bestDiff = Infinity
+
+        for (const step of TIME_STEPS) {
+            const approxCount =
+                span / APPROX_MS[step.unit] / step.multiple
+
+            const diff = Math.abs(approxCount - targetCount)
+
+            if (diff < bestDiff) {
+                bestDiff = diff
+                best = step
+            }
         }
     }
 
     const ticks: TimeTick[] = []
     let cursor = floorToStep(new Date(min), best)
     let guard = 0
+
     while (cursor.getTime() <= max && guard < 1000) {
-        if (cursor.getTime() >= min) ticks.push({value: cursor.getTime(), unit: best.unit})
+        if (cursor.getTime() >= min) {
+            ticks.push({
+                value: cursor.getTime(),
+                unit: best.unit,
+            })
+        }
+
         cursor = addStep(cursor, best)
         guard++
     }
-    if (ticks.length === 0) ticks.push({value: min, unit: best.unit}, {value: max, unit: best.unit})
-    return ticks
-}
 
-export interface BandScale {
-    scale: (value: string) => number | undefined
-    bandwidth: number
-}
-
-/** Simplified scaleBand: even slots across the range, with inner/outer padding. */
-export const bandScale = (
-    domain: string[],
-    range: [number, number],
-    paddingInner = 0.3,
-    paddingOuter = 0.15,
-): BandScale => {
-    const [r0, r1] = range
-    const n = domain.length || 1
-    const step = (r1 - r0) / (n - paddingInner + 2 * paddingOuter || 1)
-    const bandwidth = step * (1 - paddingInner)
-    const positions = new Map<string, number>()
-    domain.forEach((key, i) => {
-        positions.set(key, r0 + step * (paddingOuter + i) + bandwidth / 2)
-    })
-    return {
-        scale: (value: string) => positions.get(value),
-        bandwidth,
+    if (ticks.length === 0) {
+        ticks.push(
+            {value: min, unit: best.unit},
+            {value: max, unit: best.unit},
+        )
     }
+
+    return ticks
 }
 
 /** Drops ticks that would render closer than `minGap` px to the previous kept one (avoids overlapping axis labels). */
@@ -228,7 +238,7 @@ export const dedupeByPixelGap = <T extends { px: number }>(items: T[], minGap = 
 /**
  * Drops ticks whose *formatted label* is identical to the previously kept one.
  * Needed because the chosen calendar step can be finer than what a given
- * `xFormat` actually renders (e.g. an hourly step under a day-only formatter) —
+ * `xFormat` actually renders (e.g., an hourly step under a day-only formatter) —
  * without this, the same label appears back to back instead of the axis
  * simply thinning out to fewer, distinct labels.
  */

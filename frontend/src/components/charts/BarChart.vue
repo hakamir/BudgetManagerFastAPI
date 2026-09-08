@@ -3,6 +3,7 @@ import {computed} from 'vue'
 import BaseChart from './BaseChart.vue'
 import {buildBars, computeStackedYDomain, isBarActive, xNumericFor} from '@utils/charts/bars'
 import type {BarChartMode, ChartSeries, Margin, ScaleType, XValue} from '@utils/charts/types'
+import type {TimeUnit} from "@utils/charts";
 
 const props = withDefaults(
     defineProps<{
@@ -19,8 +20,10 @@ const props = withDefaults(
       yTicksCount?: number
       showGrid?: boolean
       showLegend?: boolean
+      xTimeUnit?: TimeUnit
       xFormat?: (value: Date) => string
       yFormat?: (value: number) => string
+      extendXDomain?: 'time-unit'
       emptyLabel?: string
       zoomable?: boolean
       minZoomSpanRatio?: number
@@ -32,6 +35,7 @@ const props = withDefaults(
       barGap: 4,
       barRadius: 3,
       includeZero: true,
+      xTimeUnit: 'day',
     },
 )
 
@@ -63,17 +67,19 @@ const stackedYDomain = computed<[number, number] | undefined>(() =>
       :y-ticks-count="yTicksCount"
       :show-grid="showGrid"
       :show-legend="showLegend"
+      :x-time-unit="xTimeUnit"
       :x-format="xFormatForBase"
       :y-format="yFormat"
+      :extend-x-domain="extendXDomain"
       :empty-label="emptyLabel"
       :zoomable="zoomable"
       :min-zoom-span-ratio="minZoomSpanRatio"
       @point-hover="(p) => emit('pointHover', p)"
       @point-leave="() => emit('pointLeave')"
   >
-    <template #default="{ series: pxSeries, yScale, activeItems }">
+    <template #default="{ series: pxSeries, xScale, yScale, activeItems }">
       <rect
-          v-for="bar in buildBars(pxSeries, yScale, xScaleType, mode, barGap)"
+          v-for="bar in buildBars(pxSeries, yScale, xScale, mode, barGap, xTimeUnit)"
           :key="`${bar.series.id}-${xNumericFor(xScaleType, bar.pixelPoint.point.x)}`"
           :x="bar.x"
           :y="bar.y"

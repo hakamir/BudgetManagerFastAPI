@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref, useId} from 'vue'
 import {useElementSize} from '@composables/useElementSize'
-import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel} from '@utils/charts/scales'
+import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel, addTimeUnit} from '@utils/charts/scales'
 import type {TimeUnit} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
 
@@ -21,10 +21,12 @@ const props = withDefaults(
       showLegend?: boolean
       showTooltip?: boolean
       colors?: string[]
+      xTimeUnit?: TimeUnit
       xFormat?: (value: XValue) => string
       yFormat?: (value: number) => string
+      extendXDomain?: 'none' | 'time-unit'
       emptyLabel?: string
-      /** Enables wheel zoom, drag-to-select zoom, and pinch-zoom on the x axis. */
+      /** Enables wheel zoom, drag-to-select zoom, and pinch-zoom on the x-axis. */
       zoomable?: boolean
       /** Minimum visible span, as a fraction of the full x domain. Prevents zooming into a single point. */
       minZoomSpanRatio?: number
@@ -45,6 +47,7 @@ const props = withDefaults(
       colors: () => ['#2563eb', '#10b981', '#f97316', '#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#ef4444'],
       xFormat: undefined,
       yFormat: undefined,
+      extendXDomain: 'none',
       emptyLabel: 'Aucune donnée pour cette période.',
       zoomable: false,
       minZoomSpanRatio: 0.02,
@@ -89,17 +92,47 @@ const xNumeric = (x: XValue): number => (props.xScaleType === 'time' ? (x as Dat
 const fullXDomain = computed<[number, number]>(() => {
   let min = Infinity
   let max = -Infinity
+
   visibleSeries.value.forEach((s) =>
       s.points.forEach((p) => {
         const v = xNumeric(p.x)
+
         if (v < min) min = v
         if (v > max) max = v
       }),
   )
+
   if (!isFinite(min)) {
-    min = 0
-    max = 1
+    return [0, 1]
   }
+
+  // A single point needs a symmetric domain so that it appears centered.
+  if (min === max) {
+    if (props.xScaleType === 'time' && props.xTimeUnit) {
+      const start = new Date(min)
+      const end = addTimeUnit(start, props.xTimeUnit)
+
+      const span = end.getTime() - start.getTime()
+
+      return [
+        min - span / 2,
+        min + span / 2,
+      ]
+    }
+
+    return [min - 1, max + 1]
+  }
+
+
+  if (
+      props.xScaleType === 'time' &&
+      props.extendXDomain === 'time-unit' &&
+      props.xTimeUnit
+  ) {
+    max = addTimeUnit(new Date(max), props.xTimeUnit).getTime()
+  }
+
+
   return [min, max]
 })
 
@@ -158,7 +191,7 @@ const onMouseUp = () => {
   isBrushing.value = false
   brushStartPx.value = null
   brushCurrentPx.value = null
-  if (px0 === null || px1 === null || Math.abs(px1 - px0) < 6) return // treat as a plain click, not a zoom
+  if (px0 === null || px1 === null || Math.abs(px1 - px0) < 6) return // treat as a plain click, not zoom
   applyZoom(pxToDomain(Math.min(px0, px1)), pxToDomain(Math.max(px0, px1)))
 }
 
@@ -235,19 +268,22 @@ const xTicksDisplay = computed(() => {
   const [d0, d1] = xDomain.value
 
   if (props.xScaleType === 'time') {
-    const ticks = niceTimeTicks(d0, d1, idealXTickCount.value).map((tick) => ({
+    const ticks = niceTimeTicks(
+        d0,
+        d1,
+        idealXTickCount.value,
+        props.xTimeUnit,
+    ).map((tick) => ({
       px: xScaleFn.value(new Date(tick.value)),
-      label: props.xFormat ? props.xFormat(new Date(tick.value)) : formatDefault(new Date(tick.value), tick.unit),
+      label: props.xFormat
+          ? props.xFormat(new Date(tick.value))
+          : formatDefault(new Date(tick.value), tick.unit),
     }))
     // A label can repeat when the calendar step is finer than what the formatter
-    // actually shows (e.g. hourly ticks under a day-only xFormat, once zoomed
+    // actually shows (e.g., hourly ticks under a day-only xFormat, once zoomed
     // in) — drop the repeats first, then thin out anything still visually close.
     return dedupeByPixelGap(dedupeByLabel(ticks))
   }
-
-  const raw = niceTicks(d0, d1, idealXTickCount.value).filter((t) => t >= d0 && t <= d1)
-  const ticks = raw.map((v) => ({px: xScaleFn.value(v), label: props.xFormat ? props.xFormat(v) : formatDefault(v)}))
-  return dedupeByPixelGap(dedupeByLabel(ticks))
 })
 
 // --- y domain / scale --------------------------------------------------------
@@ -525,7 +561,7 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
         <div v-if="activeIndex !== null && showTooltip" class="pointer-events-none absolute z-10" :style="tooltipStyle">
           <slot name="tooltip" :items="activeItems" :x="xUnion[activeIndex]?.x">
             <div class="rounded-xl border border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95
-                        backdrop-blur-xl shadow-lg px-3 py-2 min-w-[9rem]">
+                        backdrop-blur-xl shadow-lg px-3 py-2 min-w-36">
               <p class="text-xs font-medium text-zinc-900 dark:text-white mb-1.5">
                 {{ xFormat ? xFormat(xUnion[activeIndex]?.x) : formatDefault(xUnion[activeIndex]?.x as any) }}
               </p>

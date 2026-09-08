@@ -1,4 +1,5 @@
 import type {ActiveItem, BarChartMode, BarDatum, ChartSeries, PixelSeries, ScaleType, XValue} from './types'
+import {addTimeUnit, type TimeUnit} from "@utils/charts/scales.ts";
 
 export function xNumericFor(scaleType: ScaleType, x: XValue): number {
     return scaleType === 'time' ? (x as Date).getTime() : Number(x)
@@ -34,38 +35,69 @@ export function computeGroupWidth(pxSeries: PixelSeries[], scaleType: ScaleType)
     return Math.min(minDistance * 0.8, 80)
 }
 
+export function computeBucketWidth(
+    pixelPoint: PixelSeries['pixelPoints'][number],
+    xScale: (x: XValue) => number,
+    xTimeUnit: TimeUnit,
+): number {
+    const start = pixelPoint.point.x as Date
+    const end = addTimeUnit(start, xTimeUnit)
+
+    return Math.max(
+        1,
+        xScale(end) - xScale(start),
+    )
+}
+
 export function buildGroupedBars(
     pxSeries: PixelSeries[],
     yScale: (value: number) => number,
-    scaleType: ScaleType,
+    xScale: (x: XValue) => number,
+    xTimeUnit: TimeUnit,
     barGap: number,
 ): BarDatum[] {
     if (pxSeries.length === 0) return []
 
-    const positions = computeXPositions(pxSeries, scaleType)
-    const groupWidth = computeGroupWidth(pxSeries, scaleType)
     const seriesCount = pxSeries.length
-    const barWidth = Math.max(1, (groupWidth - barGap * (seriesCount - 1)) / seriesCount)
-    const zeroY = yScale(0)
     const bars: BarDatum[] = []
 
-    pxSeries.forEach((series, seriesIndex) => {
+    for (const series of pxSeries) {
         for (const pixelPoint of series.pixelPoints) {
-            const key = xNumericFor(scaleType, pixelPoint.point.x)
-            const center = positions.get(key)
-            if (center === undefined) continue
+            const start = pixelPoint.point.x as Date
+            const end = addTimeUnit(start, xTimeUnit)
+
+            const bucketStart = xScale(start)
+            const bucketEnd = xScale(end)
+
+            const bucketWidth = Math.max(
+                1,
+                bucketEnd - bucketStart,
+            )
+
+            const groupGap = barGap * (seriesCount - 1)
+
+            const barWidth = Math.max(
+                1,
+                (bucketWidth - groupGap) / seriesCount,
+            )
+
+            const seriesIndex = pxSeries.indexOf(series)
 
             const valueY = yScale(pixelPoint.point.y)
+            const zeroY = yScale(0)
+
             bars.push({
                 series,
                 pixelPoint,
-                x: center - groupWidth / 2 + seriesIndex * (barWidth + barGap),
+                x:
+                    bucketStart +
+                    seriesIndex * (barWidth + barGap),
                 y: Math.min(valueY, zeroY),
                 width: barWidth,
                 height: Math.abs(zeroY - valueY),
             })
         }
-    })
+    }
 
     return bars
 }
@@ -73,33 +105,44 @@ export function buildGroupedBars(
 export function buildStackedBars(
     pxSeries: PixelSeries[],
     yScale: (value: number) => number,
-    scaleType: ScaleType,
+    xScale: (x: XValue) => number,
+    xTimeUnit: TimeUnit,
 ): BarDatum[] {
     if (pxSeries.length === 0) return []
 
-    const positions = computeXPositions(pxSeries, scaleType)
-    const groupWidth = computeGroupWidth(pxSeries, scaleType)
     const totals = new Map<number, number>()
     const bars: BarDatum[] = []
 
     for (const series of pxSeries) {
         for (const pixelPoint of series.pixelPoints) {
-            const key = xNumericFor(scaleType, pixelPoint.point.x)
+            const key = xNumericFor(
+                'time',
+                pixelPoint.point.x,
+            )
+
             const current = totals.get(key) ?? 0
             const next = current + pixelPoint.point.y
+
             totals.set(key, next)
 
-            const center = positions.get(key)
-            if (center === undefined) continue
+            const start = pixelPoint.point.x as Date
+            const end = addTimeUnit(start, xTimeUnit)
+
+            const x = xScale(start)
+            const width = Math.max(
+                1,
+                xScale(end) - x,
+            )
 
             const startY = yScale(current)
             const endY = yScale(next)
+
             bars.push({
                 series,
                 pixelPoint,
-                x: center - groupWidth / 2,
+                x,
                 y: Math.min(startY, endY),
-                width: groupWidth,
+                width,
                 height: Math.abs(startY - endY),
             })
         }
@@ -111,13 +154,25 @@ export function buildStackedBars(
 export function buildBars(
     pxSeries: PixelSeries[],
     yScale: (value: number) => number,
-    scaleType: ScaleType,
+    xScale: (x: XValue) => number,
     mode: BarChartMode,
     barGap: number,
+    xTimeUnit: TimeUnit,
 ): BarDatum[] {
     return mode === 'stacked'
-        ? buildStackedBars(pxSeries, yScale, scaleType)
-        : buildGroupedBars(pxSeries, yScale, scaleType, barGap)
+        ? buildStackedBars(
+            pxSeries,
+            yScale,
+            xScale,
+            xTimeUnit,
+        )
+        : buildGroupedBars(
+            pxSeries,
+            yScale,
+            xScale,
+            xTimeUnit,
+            barGap,
+        )
 }
 
 export function isBarActive(bar: BarDatum, activeItems: ActiveItem[], scaleType: ScaleType): boolean {

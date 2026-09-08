@@ -69,6 +69,8 @@ const handleGranularityChange = async (value: Granularity) => {
               :show-legend="true"
               :margin="{top: 20, right: 20, bottom: 50, left: 50}"
               :zoomable="true"
+              :xTimeUnit="selectedGranularity"
+              extendXDomain="time-unit"
     />
   </div>
 </template>
