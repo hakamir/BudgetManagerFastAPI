@@ -5,6 +5,7 @@ import {
     userCategoryAnalyticsRequest
 } from "@api/analytics.ts";
 import {getLocale} from "@utils/locale.ts";
+import {convertDateForGranularity} from "@utils/dateConversion.ts";
 
 export const useAnalyticsStore = defineStore("analytics", () => {
     const groups = ref<CategoryAnalyticsResponse[]>()
@@ -37,6 +38,9 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     }
 
     const setGranularity = async (value: Granularity) => {
+        bookedFrom.value = convertDateForGranularity(bookedFrom.value, value, "from")
+        bookedTo.value = convertDateForGranularity(bookedTo.value, value, "to")
+
         granularity.value = value
         await fetchCategoryAnalytics()
     }
@@ -60,6 +64,8 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     return {
         groups,
         granularity,
+        bookedFrom,
+        bookedTo,
         fetchCategoryAnalytics,
         setGranularity,
         setDateFilter,

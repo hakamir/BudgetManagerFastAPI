@@ -3,6 +3,7 @@ import {computed} from 'vue'
 import BaseChart from './BaseChart.vue'
 import {linePath, areaPath, stepLinePath} from '@utils/charts/paths'
 import type {ChartSeries, Margin, ScaleType, XValue, PixelSeries} from '@utils/charts/types'
+import type {TimeUnit} from "@utils/charts";
 
 const props = withDefaults(
     defineProps<{
@@ -10,6 +11,7 @@ const props = withDefaults(
       height?: number
       margin?: Partial<Margin>
       xScaleType?: ScaleType
+      xTimeUnit?: TimeUnit
       curve?: 'linear' | 'smooth' | 'step'
       showArea?: boolean
       areaOpacity?: number
@@ -44,27 +46,62 @@ const emit = defineEmits<{
   (e: 'pointLeave'): void
 }>()
 
-const linePathFor = (s: PixelSeries) => {
-    const points = s.pixelPoints.map((pp) => ({
-        x: pp.px,
-        y: pp.py,
-    }))
+const linePathFor = (
+    s: PixelSeries,
+    xBucketEndPx: (x: XValue) => number | null,
+) => {
+  const points = s.pixelPoints.map((pp) => ({
+    x: pp.px,
+    y: pp.py,
+  }))
 
-    if (props.curve === 'step') {
-        return stepLinePath(points)
+  // A single point represents the value for the whole time bucket.
+  if (points.length === 1) {
+    const xEnd = xBucketEndPx(s.pixelPoints[0].point.x)
+
+    if (xEnd !== null) {
+      return `M ${points[0].x} ${points[0].y} H ${xEnd}`
     }
+  }
 
-    return linePath(points, {
-        smooth: props.curve === 'smooth',
-    })
+  if (props.curve === 'step') {
+    return stepLinePath(points)
+  }
+
+  return linePath(points, {
+    smooth: props.curve === 'smooth',
+  })
 }
 
-const areaPathFor = (s: PixelSeries, innerHeight: number) =>
-    areaPath(
-        s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
-        innerHeight,
-        {curve: props.curve},
-    )
+const areaPathFor = (
+    s: PixelSeries,
+    innerHeight: number,
+    xBucketEndPx: (x: XValue) => number | null,
+) => {
+  const points = s.pixelPoints.map((pp) => ({
+    x: pp.px,
+    y: pp.py,
+  }))
+
+  // A single point represents the value for the whole time bucket.
+  if (points.length === 1) {
+    const xEnd = xBucketEndPx(s.pixelPoints[0].point.x)
+
+    if (xEnd !== null) {
+      return [
+        `M ${points[0].x} ${points[0].y}`,
+        `H ${xEnd}`,
+        `V ${innerHeight}`,
+        `H ${points[0].x}`,
+        'Z',
+      ].join(' ')
+    }
+  }
+
+  return areaPath(points, innerHeight, {
+    curve: props.curve,
+  })
+}
 
 // BaseChart's x-format accepts any XValue (number | string | Date) since it's
 // scale-agnostic. LineChart is always time-scaled, so its own xFormat prop is
@@ -78,6 +115,7 @@ const xFormatForBase = computed(() => (props.xFormat ? (v: XValue) => props.xFor
       :height="height"
       :margin="margin"
       :x-scale-type="xScaleType"
+      :x-time-unit="xTimeUnit"
       :include-zero="includeZero"
       :y-domain="yDomain"
       :x-ticks-count="xTicksCount"
@@ -92,17 +130,17 @@ const xFormatForBase = computed(() => (props.xFormat ? (v: XValue) => props.xFor
       @point-hover="(p) => emit('pointHover', p)"
       @point-leave="() => emit('pointLeave')"
   >
-    <template #default="{ series: pxSeries, innerHeight, activeItems }">
+    <template #default="{ series: pxSeries, innerHeight, activeItems, xBucketEndPx }">
       <g v-for="s in pxSeries" :key="s.id">
         <path
             v-if="showArea"
-            :d="areaPathFor(s, innerHeight)"
+            :d="areaPathFor(s, innerHeight, xBucketEndPx)"
             :fill="s.color"
             :fill-opacity="areaOpacity"
             stroke="none"
         />
         <path
-            :d="linePathFor(s)"
+            :d="linePathFor(s, xBucketEndPx)"
             fill="none"
             :stroke="s.color"
             :stroke-width="strokeWidth"

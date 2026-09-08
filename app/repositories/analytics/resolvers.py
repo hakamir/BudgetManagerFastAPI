@@ -1,3 +1,5 @@
+from calendar import monthrange
+from datetime import date
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -7,6 +9,7 @@ from starlette import status
 
 from app.models import Account, AccountHolder, Category
 from app.repositories.filters import accessible_category
+from app.schemas.analytics import AnalyticsGranularity
 
 
 def _resolve_account_filter(db: Session, user_id: int, account_public_id: UUID | None) -> int | None:
@@ -49,3 +52,40 @@ def _resolve_requested_categories(db: Session, user_id: int, category_public_ids
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
     return list(categories)
+
+
+def parse_analytics_date(
+        value: str | None,
+        granularity: AnalyticsGranularity,
+        *,
+        is_end: bool = False,
+) -> date | None:
+    if value is None:
+        return None
+
+    try:
+        match granularity:
+            case AnalyticsGranularity.DAY | AnalyticsGranularity.WEEK:
+                return date.fromisoformat(value)
+
+            case AnalyticsGranularity.MONTH:
+                year, month = map(int, value.split("-"))
+
+                if is_end:
+                    return date(year, month, monthrange(year, month)[1])
+
+                return date(year, month, 1)
+
+            case AnalyticsGranularity.YEAR:
+                year = int(value)
+
+                if is_end:
+                    return date(year, 12, 31)
+
+                return date(year, 1, 1)
+
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid date '{value}' for granularity '{granularity.value}'",
+        )

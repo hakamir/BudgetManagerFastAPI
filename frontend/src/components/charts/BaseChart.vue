@@ -4,6 +4,7 @@ import {useElementSize} from '@composables/useElementSize'
 import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel, addTimeUnit} from '@utils/charts/scales'
 import type {TimeUnit} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
+import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 
 const props = withDefaults(
     defineProps<{
@@ -109,15 +110,12 @@ const fullXDomain = computed<[number, number]>(() => {
   // A single point needs a symmetric domain so that it appears centered.
   if (min === max) {
     if (props.xScaleType === 'time' && props.xTimeUnit) {
-      const start = new Date(min)
-      const end = addTimeUnit(start, props.xTimeUnit)
+      const end = addTimeUnit(
+          new Date(min),
+          props.xTimeUnit,
+      ).getTime()
 
-      const span = end.getTime() - start.getTime()
-
-      return [
-        min - span / 2,
-        min + span / 2,
-      ]
+      return [min, end]
     }
 
     return [min - 1, max + 1]
@@ -241,6 +239,19 @@ const xScaleFn = computed(() => {
   const scale = linearScale([d0, d1], [0, innerWidth.value])
   return (x: XValue) => scale(xNumeric(x))
 })
+
+const xBucketEndPx = (x: XValue): number | null => {
+  if (props.xScaleType !== 'time' || !props.xTimeUnit) {
+    return null
+  }
+
+  const end = addTimeUnit(
+      new Date(xNumeric(x)),
+      props.xTimeUnit,
+  )
+
+  return xScaleFn.value(end)
+}
 
 // Ideal number of x ticks: explicit prop wins, otherwise derived from available width
 // (~84px per label) so density adapts on resize and, more importantly, on zoom.
@@ -504,6 +515,7 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
                 :series="seriesWithPixels"
                 :active-index="activeIndex"
                 :active-items="activeItems"
+                :xBucketEndPx="xBucketEndPx"
             />
           </g>
 
@@ -601,7 +613,8 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
             class="absolute top-2 right-2 z-10 flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full
                    bg-zinc-900 text-white hover:opacity-80 transition"
         >
-          Réinitialiser le zoom
+          <LucideDynamicIcon name="fullscreen" :size="16"/>
+          Reset zoom
         </button>
       </Transition>
     </div>
