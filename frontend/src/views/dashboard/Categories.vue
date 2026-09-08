@@ -5,11 +5,8 @@ import {type CategoryAnalyticsChart, normalizeCategorySeries} from "@utils/chart
 import {useAnalyticsStore} from "@stores/analytics.ts";
 import SlidingTabs from "@components/SlidingTabs.vue";
 import type {Granularity} from "@api/analytics.ts";
-import DayCalendar from "@components/calendar/DayCalendar.vue";
 import type {CalendarRangeChangePayload} from "@composables/calendar/useCalendarRange.ts";
-import MonthCalendar from "@components/calendar/MonthCalendar.vue";
-import YearCalendar from "@components/calendar/YearCalendar.vue";
-import WeekCalendar from "@components/calendar/WeekCalendar.vue";
+import GranularityCalendar from "@components/calendar/GranularityCalendar.vue";
 
 const analyticsStore = useAnalyticsStore();
 
@@ -81,41 +78,13 @@ const toggleChart = (id: string) => {
       />
     </div>
 
-    <DayCalendar v-if="selectedGranularity === 'day'"
-                 :range="true"
-                 v-model:booked-from="analyticsStore.bookedFrom"
-                 v-model:booked-to="analyticsStore.bookedTo"
-                 @change="onDateRangeChange"
-                 :close-on-select="false"
-                 width="12rem"
-    />
-
-    <WeekCalendar v-else-if="selectedGranularity === 'week'"
-                  :range="true"
-                  v-model:booked-from="analyticsStore.bookedFrom"
-                  v-model:booked-to="analyticsStore.bookedTo"
-                  @change="onDateRangeChange"
-                  :close-on-select="false"
-                  width="12rem"
-    />
-
-
-    <MonthCalendar v-else-if="selectedGranularity === 'month'"
-                   :range="true"
-                   v-model:booked-from="analyticsStore.bookedFrom"
-                   v-model:booked-to="analyticsStore.bookedTo"
-                   @change="onDateRangeChange"
-                   :close-on-select="false"
-                   width="12rem"
-    />
-
-    <YearCalendar v-else-if="selectedGranularity === 'year'"
-                  :range="true"
-                  v-model:booked-from="analyticsStore.bookedFrom"
-                  v-model:booked-to="analyticsStore.bookedTo"
-                  @change="onDateRangeChange"
-                  :close-on-select="false"
-                  width="12rem"
+    <GranularityCalendar :granularity="selectedGranularity"
+                         :range="true"
+                         v-model:booked-from="analyticsStore.bookedFrom"
+                         v-model:booked-to="analyticsStore.bookedTo"
+                         @change="onDateRangeChange"
+                         :close-on-select="false"
+                         width="12rem"
     />
 
     <div
