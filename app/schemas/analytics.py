@@ -18,6 +18,11 @@ class CategoryRef(BaseModel):
     name: str
 
 
+class CategoryGroupRef(BaseModel):
+    public_id: UUID
+    name: str
+
+
 class AnalyticsSeriesPoint(BaseModel):
     date: date
     amount: Decimal
@@ -29,5 +34,7 @@ class CategoryAnalytics(BaseModel):
     series: list[AnalyticsSeriesPoint]
 
 
-class CategoryAnalyticsResponse(BaseModel):
+class CategoryGroupAnalytics(BaseModel):
+    public_id: UUID
+    name: str
     categories: list[CategoryAnalytics]

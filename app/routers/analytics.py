@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
 from app.models import User
 from app.repositories.analytics import get_category_analytics
-from app.schemas.analytics import CategoryAnalyticsResponse, AnalyticsGranularity
+from app.schemas.analytics import AnalyticsGranularity, CategoryGroupAnalytics
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
 
-@router.get("/categories", response_model=CategoryAnalyticsResponse)
+@router.get("/categories", response_model=list[CategoryGroupAnalytics])
 def category_analytics(
         booked_from: date | None = Query(default=None),
         booked_to: date | None = Query(default=None),
