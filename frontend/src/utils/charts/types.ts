@@ -46,3 +46,16 @@ export interface ActiveItem {
     py: number
     point: ChartPoint
 }
+
+// --- BarChart ---------------------------------------------------------------
+
+export type BarChartMode = 'grouped' | 'stacked'
+
+export interface BarDatum {
+    series: PixelSeries
+    pixelPoint: PixelPoint
+    x: number
+    y: number
+    width: number
+    height: number
+}

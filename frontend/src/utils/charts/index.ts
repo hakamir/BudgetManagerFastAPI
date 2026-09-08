@@ -1,4 +1,5 @@
 export * from './types'
 export * from './scales'
 export * from './paths'
+export * from './bars'
 export * from './normalize'

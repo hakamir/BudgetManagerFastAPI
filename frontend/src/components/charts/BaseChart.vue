@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed, ref, useId} from 'vue'
 import {useElementSize} from '@composables/useElementSize'
-import {linearScale, niceTicks, niceTimeTicks} from '@utils/charts/scales'
+import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel} from '@utils/charts/scales'
+import type {TimeUnit} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
 
 const props = withDefaults(
@@ -34,7 +35,7 @@ const props = withDefaults(
       xScaleType: 'linear',
       includeZero: true,
       yDomain: undefined,
-      xTicksCount: 5,
+      xTicksCount: undefined,
       yTicksCount: 5,
       showGrid: true,
       showXAxis: true,
@@ -68,14 +69,12 @@ const innerHeight = computed(() => Math.max(props.height - margin.value.top - ma
 
 // --- series visibility (legend toggling) -----------------------------------
 const hiddenIds = ref<Set<string>>(new Set())
-
 const toggleSeries = (id: string) => {
   const next = new Set(hiddenIds.value)
   next.has(id) ? next.delete(id) : next.add(id)
   hiddenIds.value = next
   emit('update:hiddenSeries', Array.from(next))
 }
-
 const visibleSeries = computed(() => props.series.filter((s) => !hiddenIds.value.has(s.id)))
 
 const resolveColor = (id: string): string => {
@@ -85,9 +84,7 @@ const resolveColor = (id: string): string => {
 }
 
 // --- x domain / scale --------------------------------------------------------
-const xNumeric = (x: XValue): number => {
-  return props.xScaleType === 'time' ? (x as Date).getTime() : Number(x)
-}
+const xNumeric = (x: XValue): number => (props.xScaleType === 'time' ? (x as Date).getTime() : Number(x))
 
 const fullXDomain = computed<[number, number]>(() => {
   let min = Infinity
@@ -212,22 +209,46 @@ const xScaleFn = computed(() => {
   return (x: XValue) => scale(xNumeric(x))
 })
 
-const xTicksDisplay = computed(() => {
-  const [d0, d1] = xDomain.value
-  const raw =
-      props.xScaleType === 'time'
-          ? niceTimeTicks(d0, d1, props.xTicksCount)
-          : niceTicks(d0, d1, props.xTicksCount).filter((t) => t >= d0 && t <= d1)
-  return raw.map((v) => ({
-    px: xScaleFn.value(props.xScaleType === 'time' ? new Date(v) : v),
-    label: props.xFormat ? props.xFormat(props.xScaleType === 'time' ? new Date(v) : v) : formatDefault(v),
-  }))
-})
+// Ideal number of x ticks: explicit prop wins, otherwise derived from available width
+// (~84px per label) so density adapts on resize and, more importantly, on zoom.
+const idealXTickCount = computed(() => props.xTicksCount ?? Math.max(2, Math.floor(innerWidth.value / 84)))
 
-const formatDefault = (v: number | Date): string => {
-  if (v instanceof Date) return v.toLocaleDateString('fr-FR', {day: '2-digit', month: 'short'})
+const formatDefault = (v: number | Date, unit?: TimeUnit): string => {
+  if (v instanceof Date) {
+    switch (unit) {
+      case 'second':
+      case 'minute':
+      case 'hour':
+        return v.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})
+      case 'month':
+        return v.toLocaleDateString('fr-FR', {month: 'short', year: '2-digit'})
+      case 'year':
+        return v.toLocaleDateString('fr-FR', {year: 'numeric'})
+      default: // day / week
+        return v.toLocaleDateString('fr-FR', {day: '2-digit', month: 'short'})
+    }
+  }
   return String(Math.round(v * 100) / 100)
 }
+
+const xTicksDisplay = computed(() => {
+  const [d0, d1] = xDomain.value
+
+  if (props.xScaleType === 'time') {
+    const ticks = niceTimeTicks(d0, d1, idealXTickCount.value).map((tick) => ({
+      px: xScaleFn.value(new Date(tick.value)),
+      label: props.xFormat ? props.xFormat(new Date(tick.value)) : formatDefault(new Date(tick.value), tick.unit),
+    }))
+    // A label can repeat when the calendar step is finer than what the formatter
+    // actually shows (e.g. hourly ticks under a day-only xFormat, once zoomed
+    // in) — drop the repeats first, then thin out anything still visually close.
+    return dedupeByPixelGap(dedupeByLabel(ticks))
+  }
+
+  const raw = niceTicks(d0, d1, idealXTickCount.value).filter((t) => t >= d0 && t <= d1)
+  const ticks = raw.map((v) => ({px: xScaleFn.value(v), label: props.xFormat ? props.xFormat(v) : formatDefault(v)}))
+  return dedupeByPixelGap(dedupeByLabel(ticks))
+})
 
 // --- y domain / scale --------------------------------------------------------
 const yDomainResolved = computed<[number, number]>(() => {
@@ -322,7 +343,6 @@ const onMouseMove = (e: MouseEvent) => {
   }
   handlePointer(e.clientX)
 }
-
 const onTouchMove = (e: TouchEvent) => {
   if (e.touches.length === 2 && props.zoomable && pinchStartDist && pinchStartDomain) {
     e.preventDefault()
@@ -337,7 +357,6 @@ const onTouchMove = (e: TouchEvent) => {
   const touch = e.touches[0]
   if (touch) handlePointer(touch.clientX)
 }
-
 const onLeave = () => {
   if (isBrushing.value) {
     isBrushing.value = false
@@ -384,11 +403,21 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
           <g v-if="showGrid">
             <line
                 v-for="t in yTicksValues"
-                :key="`grid-${t}`"
+                :key="`grid-y-${t}`"
                 :x1="0"
                 :x2="innerWidth"
                 :y1="yScaleFn(t)"
                 :y2="yScaleFn(t)"
+                class="stroke-zinc-200 dark:stroke-white/5"
+                stroke-width="1"
+            />
+            <line
+                v-for="(tick, i) in xTicksDisplay"
+                :key="`grid-x-${i}`"
+                :x1="tick.px"
+                :x2="tick.px"
+                :y1="0"
+                :y2="innerHeight"
                 class="stroke-zinc-200 dark:stroke-white/5"
                 stroke-width="1"
             />

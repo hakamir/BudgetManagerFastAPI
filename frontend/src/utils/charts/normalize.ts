@@ -19,6 +19,7 @@ export const DEFAULT_PALETTE = [
 /**
  * Converts the `/analytics/categories`-style payload into one ChartSeries per category.
  * Each category's `series` entries become that series' points, sorted chronologically.
+ * Accepts `undefined` so it can be called directly on a store ref before the first fetch resolves.
  */
 export const normalizeCategorySeries = (
     response: CategoryAnalyticsResponse | undefined | null,
@@ -35,7 +36,6 @@ export const normalizeCategorySeries = (
             .sort((a, b) => (a.x as Date).getTime() - (b.x as Date).getTime()),
     }))
 }
-
 
 /**
  * Optional helper for when you want a single "Total" line instead of one line

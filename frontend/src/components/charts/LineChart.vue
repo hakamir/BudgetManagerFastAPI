@@ -44,20 +44,18 @@ const emit = defineEmits<{
   (e: 'pointLeave'): void
 }>()
 
-const linePathFor = (s: PixelSeries) => {
-  return linePath(
-      s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
-      {smooth: props.smooth},
-  )
-}
+const linePathFor = (s: PixelSeries) =>
+    linePath(
+        s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
+        {smooth: props.smooth},
+    )
 
-const areaPathFor = (s: PixelSeries, innerHeight: number) => {
-  return areaPath(
-      s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
-      innerHeight,
-      {smooth: props.smooth},
-  )
-}
+const areaPathFor = (s: PixelSeries, innerHeight: number) =>
+    areaPath(
+        s.pixelPoints.map((pp) => ({x: pp.px, y: pp.py})),
+        innerHeight,
+        {smooth: props.smooth},
+    )
 
 // BaseChart's x-format accepts any XValue (number | string | Date) since it's
 // scale-agnostic. LineChart is always time-scaled, so its own xFormat prop is
@@ -81,7 +79,7 @@ const xFormatForBase = computed(() => (props.xFormat ? (v: XValue) => props.xFor
       :y-format="yFormat"
       :empty-label="emptyLabel"
       :zoomable="zoomable"
-      :minZoomSpanRatio="minZoomSpanRatio"
+      :min-zoom-span-ratio="minZoomSpanRatio"
       @point-hover="(p) => emit('pointHover', p)"
       @point-leave="() => emit('pointLeave')"
   >

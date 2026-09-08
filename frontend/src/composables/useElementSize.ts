@@ -4,7 +4,7 @@ import {onBeforeUnmount, onMounted, ref, type Ref} from 'vue'
  * Tracks the content-box size of an element via ResizeObserver.
  * Used by BaseChart to make the SVG width responsive to its container.
  */
-export function useElementSize(target: Ref<HTMLElement | null>) {
+export const useElementSize = (target: Ref<HTMLElement | null>) => {
     const width = ref(0)
     const height = ref(0)
     let observer: ResizeObserver | null = null
