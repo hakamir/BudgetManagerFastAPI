@@ -28,14 +28,11 @@ export default {
                 transition: "fade"
             }
         },
-        {   
-            path: 'categories',
-            name: 'dashboard-categories',
-            component: () => import('@/views/dashboard/Categories.vue'),
-            meta: {
-                title: 'Categories',
-                transition: "fade"
-            }
+        {
+            path: "category-groups/:id",
+            name: "category-group-detail",
+            component: () => import("@views/dashboard/category-group/CategoryGroupDetail.vue"),
+            props: true,
         },
         {
             path: 'recurring',

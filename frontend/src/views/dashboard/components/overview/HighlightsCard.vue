@@ -12,6 +12,10 @@ defineProps<{
     highlights: AnalyticsHighlight[];
 }>();
 
+const emit = defineEmits<{
+    (e: "select-category-group", categoryGroupPublicId: string): void;
+}>();
+
 const getTitle = (type: AnalyticsHighlight["type"]) => {
     switch (type) {
         case "largest_category":
@@ -49,11 +53,15 @@ const getName = (highlight: AnalyticsHighlight) =>
         </div>
 
         <div v-if="highlights.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div
+            <component
+                :is="highlight.category_group ? 'button' : 'div'"
                 v-for="(highlight, index) in highlights"
                 :key="`${highlight.type}-${highlight.category_group?.public_id ?? 'unknown'}-${index}`"
-                class="rounded-xl border border-zinc-200/80 dark:border-white/10
-                       bg-zinc-50/70 dark:bg-white/2.5 p-4"
+                type="button"
+                class="text-left rounded-xl border border-zinc-200/80 dark:border-white/10
+                       bg-zinc-50/70 dark:bg-white/2.5 p-4 transition-colors"
+                :class="highlight.category_group ? 'hover:bg-zinc-100/70 dark:hover:bg-white/5 cursor-pointer' : ''"
+                @click="highlight.category_group && emit('select-category-group', highlight.category_group.public_id)"
             >
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-center gap-2">
@@ -100,7 +108,7 @@ const getName = (highlight: AnalyticsHighlight) =>
                         <span class="text-zinc-400 dark:text-zinc-500 font-sans">vs previous period</span>
                     </div>
                 </div>
-            </div>
+            </component>
         </div>
 
         <div v-else class="py-8 text-center text-sm text-zinc-400 dark:text-zinc-500">

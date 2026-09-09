@@ -2,39 +2,32 @@
 import {computed, ref} from "vue";
 import {ArrowRight, ReceiptText, TrendingUp} from "@lucide/vue";
 import type {DashboardCategoryBreakdown} from "@api/analytics.ts";
-import {formatMoney, formatPercentage, trendClass} from "../../../../utils/format";
+import {formatMoney, formatPercentage, trendClass} from "@utils/format";
 
 const props = defineProps<{
     expenses: DashboardCategoryBreakdown;
     income: DashboardCategoryBreakdown;
 }>();
 
+const emit = defineEmits<{
+    (e: "select-category-group", categoryGroupPublicId: string): void;
+}>();
+
 type Tab = "expenses" | "income";
 const activeTab = ref<Tab>("expenses");
 
-const source = computed(() =>
-    activeTab.value === "expenses" ? props.expenses : props.income
-);
+const source = computed(() => (activeTab.value === "expenses" ? props.expenses : props.income));
 
 const visibleItems = computed(() =>
-    [...source.value.items]
-        .sort((a, b) => b.total - a.total)
-        .slice(0, 5)
+    [...source.value.items].sort((a, b) => b.total - a.total).slice(0, 5)
 );
 
-const remainingCount = computed(() =>
-    Math.max(0, source.value.items.length - visibleItems.value.length)
-);
+const remainingCount = computed(() => Math.max(0, source.value.items.length - visibleItems.value.length));
 
-// Une hausse de dépense est "mauvaise" (rouge), une hausse de revenu est "bonne" (vert).
-const context = computed(() =>
-    activeTab.value === "expenses" ? "negative_is_good" : "positive_is_good"
-);
+const context = computed(() => (activeTab.value === "expenses" ? "negative_is_good" : "positive_is_good"));
 
 const barColor = computed(() =>
-    activeTab.value === "expenses"
-        ? "bg-royalblue-500 dark:bg-royalblue-400"
-        : "bg-emerald-500 dark:bg-emerald-400"
+    activeTab.value === "expenses" ? "bg-royalblue-500 dark:bg-royalblue-400" : "bg-emerald-500 dark:bg-emerald-400"
 );
 </script>
 
@@ -59,9 +52,7 @@ const barColor = computed(() =>
                     <span class="text-sm text-zinc-700 dark:text-zinc-200">
                         {{ activeTab === "expenses" ? "Spending" : "Income" }}
                     </span>
-                    <span class="text-xs text-zinc-400 dark:text-zinc-500">
-                        By category group
-                    </span>
+                    <span class="text-xs text-zinc-400 dark:text-zinc-500">By category group</span>
                 </div>
             </div>
 
@@ -70,7 +61,6 @@ const barColor = computed(() =>
             </span>
         </div>
 
-        <!-- Tabs -->
         <div class="flex gap-1 rounded-lg bg-zinc-100 dark:bg-white/5 p-1 text-xs font-medium">
             <button
                 class="flex-1 rounded-md py-1.5 transition-colors"
@@ -100,7 +90,9 @@ const barColor = computed(() =>
             <div
                 v-for="item in visibleItems"
                 :key="item.category_group.public_id"
-                class="flex flex-col gap-2"
+                class="flex flex-col gap-2 text-left rounded-lg -mx-1 px-1 py-0.5
+                       hover:bg-zinc-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                @click="emit('select-category-group', item.category_group.public_id)"
             >
                 <div class="flex items-center justify-between gap-3">
                     <span class="min-w-0 truncate text-sm text-zinc-700 dark:text-zinc-300">
@@ -142,14 +134,9 @@ const barColor = computed(() =>
             </span>
         </div>
 
-        <div
-            v-if="remainingCount > 0"
-            class="flex items-center gap-1 text-xs text-zinc-400 dark:text-zinc-500"
-        >
+        <div v-if="remainingCount > 0" class="flex items-center gap-1 text-xs text-zinc-400 dark:text-zinc-500">
             <span>+{{ remainingCount }} other categor{{ remainingCount === 1 ? "y" : "ies" }}</span>
             <ArrowRight :size="13"/>
         </div>
     </div>
 </template>
-
-<style scoped></style>

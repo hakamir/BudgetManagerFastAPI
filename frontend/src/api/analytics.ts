@@ -3,8 +3,6 @@ import type {AxiosResponse} from "axios";
 
 export type Granularity = 'day' | 'week' | 'month' | 'year'
 
-// Le backend sérialise decimal.Decimal en string JSON ("875.0000").
-// Tous les champs monétaires/pourcentages transitent donc en string.
 type DecimalString = string
 
 export interface Series {
@@ -25,7 +23,7 @@ export interface CategoryGroupRef {
 export type AnalyticsHighlightType = "largest_category" | "largest_increase" | "largest_decrease"
 
 /* ------------------------------------------------------------------ */
-/* Types "Raw" : reflètent EXACTEMENT la réponse JSON du backend       */
+/* Types "Raw"                                                        */
 /* ------------------------------------------------------------------ */
 
 export interface AnalyticsComparisonRaw {
@@ -82,8 +80,49 @@ export interface DashboardAnalyticsResponseRaw {
     highlights: AnalyticsHighlightRaw[]
 }
 
+
+export interface SeriesPointRaw {
+    date: string
+    amount: DecimalString
+}
+
+export interface PeriodStatsRaw {
+    average_period: DecimalString
+    median_period: DecimalString | null
+    minimum_period: DecimalString
+    maximum_period: DecimalString
+}
+
+export interface CategoryGroupSummaryRaw {
+    total: DecimalString
+    transaction_count: number
+    average_transaction: DecimalString
+    median_transaction: DecimalString | null
+    period_stats: PeriodStatsRaw
+}
+
+export interface CategoryDetailRaw {
+    category: CategoryRef
+    total: DecimalString
+    percentage: DecimalString
+    transaction_count: number
+    average_transaction: DecimalString
+    median_transaction: DecimalString | null
+    comparison: AnalyticsComparisonRaw | null
+    series: SeriesPointRaw[]
+}
+
+export interface CategoryGroupAnalyticsResponseRaw {
+    category_group: CategoryGroupRef
+    period: AnalyticsPeriod
+    summary: CategoryGroupSummaryRaw
+    comparison: AnalyticsComparisonRaw | null
+    series: SeriesPointRaw[]
+    categories: CategoryDetailRaw[]
+}
+
 /* ------------------------------------------------------------------ */
-/* Types "Parsed" : utilisés par les composants (numbers)              */
+/* Types "Parsed"                                                     */
 /* ------------------------------------------------------------------ */
 
 export interface AnalyticsComparison {
@@ -135,8 +174,48 @@ export interface DashboardAnalyticsResponse {
     highlights: AnalyticsHighlight[]
 }
 
+export interface SeriesPoint {
+    date: string
+    amount: number
+}
+
+export interface PeriodStats {
+    average_period: number
+    median_period: number | null
+    minimum_period: number
+    maximum_period: number
+}
+
+export interface CategoryGroupSummary {
+    total: number
+    transaction_count: number
+    average_transaction: number
+    median_transaction: number | null
+    period_stats: PeriodStats
+}
+
+export interface CategoryDetail {
+    category: CategoryRef
+    total: number
+    percentage: number
+    transaction_count: number
+    average_transaction: number
+    median_transaction: number | null
+    comparison: AnalyticsComparison | null
+    series: SeriesPoint[]
+}
+
+export interface CategoryGroupAnalyticsResponse {
+    category_group: CategoryGroupRef
+    period: AnalyticsPeriod
+    summary: CategoryGroupSummary
+    comparison: AnalyticsComparison | null
+    series: SeriesPoint[]
+    categories: CategoryDetail[]
+}
+
 /* ------------------------------------------------------------------ */
-/* Parsing Raw -> Parsed                                               */
+/* Parsing Raw -> Parsed                                              */
 /* ------------------------------------------------------------------ */
 
 const toNumber = (value: DecimalString): number => Number(value)
@@ -204,6 +283,50 @@ export const parseDashboardAnalytics = (
     highlights: raw.highlights.map(parseHighlight),
 })
 
+const parseSeriesPoint = (raw: SeriesPointRaw): SeriesPoint => ({
+    date: raw.date,
+    amount: toNumber(raw.amount),
+})
+
+const parsePeriodStats = (raw: PeriodStatsRaw): PeriodStats => ({
+    average_period: toNumber(raw.average_period),
+    median_period: toNumberOrNull(raw.median_period),
+    minimum_period: toNumber(raw.minimum_period),
+    maximum_period: toNumber(raw.maximum_period),
+})
+
+const parseCategoryGroupSummary = (
+    raw: CategoryGroupSummaryRaw
+): CategoryGroupSummary => ({
+    total: toNumber(raw.total),
+    transaction_count: raw.transaction_count,
+    average_transaction: toNumber(raw.average_transaction),
+    median_transaction: toNumberOrNull(raw.median_transaction),
+    period_stats: parsePeriodStats(raw.period_stats),
+})
+
+const parseCategoryDetail = (raw: CategoryDetailRaw): CategoryDetail => ({
+    category: raw.category,
+    total: toNumber(raw.total),
+    percentage: toNumber(raw.percentage),
+    transaction_count: raw.transaction_count,
+    average_transaction: toNumber(raw.average_transaction),
+    median_transaction: toNumberOrNull(raw.median_transaction),
+    comparison: parseComparisonOrNull(raw.comparison),
+    series: raw.series.map(parseSeriesPoint),
+})
+
+export const parseCategoryGroupAnalytics = (
+    raw: CategoryGroupAnalyticsResponseRaw
+): CategoryGroupAnalyticsResponse => ({
+    category_group: raw.category_group,
+    period: raw.period,
+    summary: parseCategoryGroupSummary(raw.summary),
+    comparison: parseComparisonOrNull(raw.comparison),
+    series: raw.series.map(parseSeriesPoint),
+    categories: raw.categories.map(parseCategoryDetail),
+})
+
 /* ------------------------------------------------------------------ */
 /* API REQUESTS                                                       */
 /* ------------------------------------------------------------------ */
@@ -227,6 +350,34 @@ export const userDashboardAnalyticsRequest = async ({
             booked_to,
             locale,
             account_public_id,
+        },
+        paramsSerializer: {
+            indexes: null,
+        }
+    })
+}
+
+export interface CategoryGroupAnalyticsRequestParams {
+    public_id: string
+    booked_from: string
+    booked_to: string
+    granularity?: Granularity
+    locale?: string
+}
+
+export const categoryGroupAnalyticsRequest = async ({
+    public_id,
+    booked_from,
+    booked_to,
+    granularity = "day",
+    locale = "en-US",
+}: CategoryGroupAnalyticsRequestParams): Promise<AxiosResponse<CategoryGroupAnalyticsResponseRaw>> => {
+    return api.get(`/api/analytics/category-groups/${public_id}`, {
+        params: {
+            booked_from,
+            booked_to,
+            granularity,
+            locale,
         },
         paramsSerializer: {
             indexes: null,

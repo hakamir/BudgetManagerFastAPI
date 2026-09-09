@@ -5,10 +5,9 @@ const emit = defineEmits<{ close: [] }>()
 const navItems = [
   { label: 'Overview', to: '/dashboard/overview', color: 'bg-royalblue-500' },
   { label: 'Accounts', to: '/dashboard/accounts', color: 'bg-mediumpurple-400' },
-  { label: 'Categories', to: '/dashboard/categories', color: 'bg-emerald-400' },
-  { label: 'Recurring', to: '/dashboard/recurring', color: 'bg-dodgerblue-400' },
-  { label: 'Shared budgets', to: '/dashboard/shared', color: 'bg-rose-400' },
-  { label: 'Settings', to: '/dashboard/settings', color: 'bg-zinc-400' },
+  { label: 'Recurring', to: '/dashboard/recurring', color: 'bg-emerald-400' },
+  { label: 'Shared budgets', to: '/dashboard/shared', color: 'bg-dodgerblue-400' },
+  { label: 'Settings', to: '/dashboard/settings', color: 'bg-rose-400' },
 ]
 </script>
 
