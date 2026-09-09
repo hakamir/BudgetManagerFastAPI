@@ -5,6 +5,7 @@ import {
     parseDashboardAnalytics,
     userDashboardAnalyticsRequest,
 } from "@api/analytics.ts";
+import {getLocale} from "@utils/locale.ts";
 
 export const useAnalyticsStore = defineStore("analytics", () => {
     const dashboardAnalytics = ref<DashboardAnalyticsResponse | null>(null)
@@ -20,7 +21,8 @@ export const useAnalyticsStore = defineStore("analytics", () => {
 
         const res = await userDashboardAnalyticsRequest({
             booked_from: bookedFrom.value,
-            booked_to: bookedTo.value
+            booked_to: bookedTo.value,
+            locale: getLocale()
         })
 
         dashboardAnalytics.value = parseDashboardAnalytics(res.data)

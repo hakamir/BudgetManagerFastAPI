@@ -7,6 +7,7 @@ import {
     parseCategoryGroupAnalytics,
 } from "@api/analytics.ts";
 import {convertDateForGranularity} from "@utils/dateConversion.ts";
+import {getLocale} from "@utils/locale.ts";
 
 export const useCategoryGroupAnalyticsStore = defineStore("categoryGroupAnalytics", () => {
     const data = ref<CategoryGroupAnalyticsResponse | null>(null)
@@ -63,6 +64,7 @@ export const useCategoryGroupAnalyticsStore = defineStore("categoryGroupAnalytic
                 booked_from: bookedFrom.value!,
                 booked_to: bookedTo.value!,
                 granularity: granularity.value,
+                locale: getLocale()
             })
 
             data.value = parseCategoryGroupAnalytics(res.data)
