@@ -1,21 +1,41 @@
 <script setup lang="ts">
-import BalanceCard from "@views/dashboard/components/BalanceCard.vue";
-import QuickAddCard from "@views/dashboard/components/QuickAddCard.vue";
-import CategoryBreakdown from "@views/dashboard/components/CategoryBreakdown.vue";
-import SharedBudgetCard from "@views/dashboard/components/SharedBudgetCard.vue";
-import UpcomingBills from "@views/dashboard/components/UpcomingBills.vue";
-import RecentTransactions from "@views/dashboard/components/RecentTransactions.vue";
+import {computed, onMounted} from "vue";
+import {useAnalyticsStore} from "@stores/analytics.ts";
+
+import BalanceCard from "@views/dashboard/components/overview/BalanceCard.vue";
+import QuickAddCard from "@views/dashboard/components/overview/QuickAddCard.vue";
+import CategoryBreakdown from "@views/dashboard/components/overview/CategoryBreakdown.vue";
+import HighlightsCard from "@views/dashboard/components/overview/HighlightsCard.vue";
+
+const analyticsStore = useAnalyticsStore();
+
+const analytics = computed(() => analyticsStore.dashboardAnalytics);
+
+onMounted(() => {
+    analyticsStore.fetchDashboardAnalytics();
+});
 </script>
 
 <template>
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <BalanceCard />
-    <QuickAddCard />
-    <CategoryBreakdown />
-    <SharedBudgetCard />
-    <UpcomingBills />
-    <RecentTransactions />
-  </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <template v-if="analytics">
+            <BalanceCard
+                :overview="analytics.overview"
+                :period="analytics.period"
+            />
+
+            <QuickAddCard />
+
+            <CategoryBreakdown
+                :expenses="analytics.expenses"
+                :income="analytics.income"
+            />
+
+            <HighlightsCard
+                :highlights="analytics.highlights"
+            />
+        </template>
+    </div>
 </template>
 
 <style scoped></style>
