@@ -78,17 +78,24 @@ export const convertDateForGranularity = (value: string | null, target: Granular
                     : getWeekStart(date),
             )
         }
-        case "month":
-            // YYYY → YYYY-MM
+        case "month": {
+            let year: number, month: number
             if (value.length === 4) {
-                return isEnd
-                    ? `${value}-12`
-                    : `${value}-01`
+                year = Number(value)
+                month = isEnd ? 12 : 1
+            } else {
+                [year, month] = value.split("-").map(Number)
             }
+            if (isEnd) {
+                const lastDay = new Date(year, month, 0).getDate()
+                return `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`
+            }
+            return `${year}-${String(month).padStart(2, "0")}-01`
+        }
 
-            return value.slice(0, 7)
-
-        case "year":
-            return value.slice(0, 4)
+        case "year": {
+            const year = value.slice(0, 4)
+            return isEnd ? `${year}-12-31` : `${year}-01-01`
+        }
     }
 }

@@ -24,181 +24,191 @@ const context = computed<"expenses" | "income">(() => "expenses");
 const selectedCategoryIds = ref<Set<string>>(new Set());
 
 const toggleCategory = (id: string) => {
-    const next = new Set(selectedCategoryIds.value);
-    if (next.has(id)) {
-        next.delete(id);
-    } else {
-        next.add(id);
-    }
-    selectedCategoryIds.value = next;
+  const next = new Set(selectedCategoryIds.value);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  selectedCategoryIds.value = next;
 };
 
 const granularityOptions: SlidingTabItem<Granularity>[] = [
-    {id: "day", label: "Day"},
-    {id: "week", label: "Week"},
-    {id: "month", label: "Month"},
-    {id: "year", label: "Year"},
+  {id: "day", label: "Day"},
+  {id: "week", label: "Week"},
+  {id: "month", label: "Month"},
+  {id: "year", label: "Year"},
 ];
 
 const handleGranularityChange = async (value: Granularity) => {
-    selectedCategoryIds.value = new Set();
-    await store.setGranularity(value);
+  selectedCategoryIds.value = new Set();
+  await store.setGranularity(value);
 };
 
 const onRangeChange = async (payload: CalendarRangeChangePayload) => {
-    selectedCategoryIds.value = new Set();
-    await store.setRange(payload.bookedFrom, payload.bookedTo);
+  console.log('payload reçu:', payload);
+  selectedCategoryIds.value = new Set();
+  await store.setRange(payload.bookedFrom, payload.bookedTo);
 };
 
 const load = async () => {
-    await store.fetchCategoryGroupAnalytics({
-        publicId: publicId.value,
-        bookedFrom: (route.query.booked_from as string) ?? undefined,
-        bookedTo: (route.query.booked_to as string) ?? undefined,
-    });
+  await store.fetchCategoryGroupAnalytics({
+    publicId: publicId.value,
+    bookedFrom: (route.query.booked_from as string) ?? undefined,
+    bookedTo: (route.query.booked_to as string) ?? undefined,
+  });
 };
 
 onMounted(load);
 
 watch(publicId, () => {
-    selectedCategoryIds.value = new Set();
-    load();
+  selectedCategoryIds.value = new Set();
+  load();
 });
 
 const goBack = () => router.push({name: "dashboard-overview"});
 
 const formatPeriod = (date: string) =>
     new Date(`${date}T00:00:00`).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
     });
 
 const periodStatsLabel = computed(() => {
-    switch (store.granularity) {
-        case "week":
-            return "per week";
-        case "month":
-            return "per month";
-        case "year":
-            return "per year";
-        default:
-            return "per day";
-    }
+  switch (store.granularity) {
+    case "week":
+      return "per week";
+    case "month":
+      return "per month";
+    case "year":
+      return "per year";
+    default:
+      return "per day";
+  }
+});
+
+const calendarBookedFrom = ref<string | null>(store.bookedFrom);
+const calendarBookedTo = ref<string | null>(store.bookedTo);
+
+watch(() => store.bookedFrom, (v) => {
+  console.log('store.bookedFrom changé →', v);
+  calendarBookedFrom.value = v
+});
+watch(() => store.bookedTo, (v) => {
+  calendarBookedTo.value = v
 });
 </script>
 
 <template>
-    <div class="flex flex-col gap-6">
-        <!-- Header -->
-        <div class="flex flex-col gap-12 sm:flex-row sm:items-center sm:justify-start">
-            <div class="flex items-center gap-3">
-                <button
-                    type="button"
-                    class="flex size-9 items-center justify-center rounded-xl border border-zinc-200
+  <div class="flex flex-col gap-6">
+    <!-- Header -->
+    <div class="flex flex-col gap-12 sm:flex-row sm:items-center sm:justify-start">
+      <div class="flex items-center gap-3">
+        <button
+            type="button"
+            class="flex size-9 items-center justify-center rounded-xl border border-zinc-200
                            dark:border-white/10 text-zinc-500 dark:text-zinc-400
                            hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
-                    @click="goBack"
-                >
-                    <ArrowLeft :size="16"/>
-                </button>
+            @click="goBack"
+        >
+          <ArrowLeft :size="16"/>
+        </button>
 
-                <div v-if="store.data" class="flex flex-col">
-                    <span class="text-lg font-medium text-zinc-900 dark:text-white">
-                        {{ store.data.category_group.name }}
-                    </span>
-                    <span class="text-xs text-zinc-400 dark:text-zinc-500">
-                        {{ formatPeriod(store.data.period.start) }} – {{ formatPeriod(store.data.period.end) }}
-                    </span>
-                </div>
-            </div>
+        <div v-if="store.data" class="flex flex-col">
+          <span class="text-lg font-medium text-zinc-900 dark:text-white">{{ store.data.category_group.name }}</span>
+          <span class="text-xs text-zinc-400 dark:text-zinc-500">
+            {{ formatPeriod(store.data.period.start) }} – {{ formatPeriod(store.data.period.end) }}</span>
+        </div>
+      </div>
 
-            <div class="flex items-center gap-3">
-                <SlidingTabs
-                    :items="granularityOptions"
-                    :model-value="store.granularity"
-                    :empty-label="''"
-                    @update:model-value="handleGranularityChange"
-                />
+      <div class="flex items-center gap-3">
+        <SlidingTabs
+            :items="granularityOptions"
+            :model-value="store.granularity"
+            :empty-label="''"
+            @update:model-value="handleGranularityChange"
+        />
 
-                <GranularityCalendar
-                    :granularity="store.granularity"
-                    v-model:booked-from="store.bookedFrom"
-                    v-model:booked-to="store.bookedTo"
-                    :close-on-select="true"
-                    @change="onRangeChange"
-                />
-            </div>
+        <GranularityCalendar
+            :granularity="store.granularity"
+            v-model:booked-from="calendarBookedFrom"
+            v-model:booked-to="calendarBookedTo"
+            :close-on-select="true"
+            @change="onRangeChange"
+            width="16rem"
+        />
+      </div>
+    </div>
+
+    <template v-if="store.data">
+      <!-- KPIs -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiStat
+            label="Total"
+            :value="formatMoney(store.data.summary.total)"
+            :hint="`${store.data.summary.transaction_count} transaction${store.data.summary.transaction_count > 1 ? 's' : ''}`"
+            :trend="store.data.comparison ? formatPercentage(store.data.comparison.percentage_change) : undefined"
+            :trend-class="store.data.comparison ? trendClass(store.data.comparison.percentage_change, context === 'expenses' ? 'negative_is_good' : 'positive_is_good') : undefined"
+        />
+
+        <KpiStat
+            label="Avg / transaction"
+            :value="formatMoney(store.data.summary.average_transaction)"
+            :hint="store.data.summary.median_transaction !== null ? `Median ${formatMoney(store.data.summary.median_transaction)}` : undefined"
+        />
+
+        <KpiStat
+            :label="`Avg ${periodStatsLabel}`"
+            :value="formatMoney(store.data.summary.period_stats.average_period)"
+            :hint="store.data.summary.period_stats.median_period !== null ? `Median ${formatMoney(store.data.summary.period_stats.median_period)}` : undefined"
+        />
+
+        <KpiStat
+            :label="`Range ${periodStatsLabel}`"
+            :value="`${formatMoney(store.data.summary.period_stats.minimum_period)} – ${formatMoney(store.data.summary.period_stats.maximum_period)}`"
+        />
+      </div>
+
+      <!-- Chart + breakdown -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div
+            class="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-white/10
+                           bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6"
+        >
+          <CategoryGroupChart
+              :data="store.data"
+              :selected-category-ids="selectedCategoryIds"
+          />
         </div>
 
-        <template v-if="store.data">
-            <!-- KPIs -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <KpiStat
-                    label="Total"
-                    :value="formatMoney(store.data.summary.total)"
-                    :hint="`${store.data.summary.transaction_count} transaction${store.data.summary.transaction_count > 1 ? 's' : ''}`"
-                    :trend="store.data.comparison ? formatPercentage(store.data.comparison.percentage_change) : undefined"
-                    :trend-class="store.data.comparison ? trendClass(store.data.comparison.percentage_change, context === 'expenses' ? 'negative_is_good' : 'positive_is_good') : undefined"
-                />
-
-                <KpiStat
-                    label="Avg / transaction"
-                    :value="formatMoney(store.data.summary.average_transaction)"
-                    :hint="store.data.summary.median_transaction !== null ? `Median ${formatMoney(store.data.summary.median_transaction)}` : undefined"
-                />
-
-                <KpiStat
-                    :label="`Avg ${periodStatsLabel}`"
-                    :value="formatMoney(store.data.summary.period_stats.average_period)"
-                    :hint="store.data.summary.period_stats.median_period !== null ? `Median ${formatMoney(store.data.summary.period_stats.median_period)}` : undefined"
-                />
-
-                <KpiStat
-                    :label="`Range ${periodStatsLabel}`"
-                    :value="`${formatMoney(store.data.summary.period_stats.minimum_period)} – ${formatMoney(store.data.summary.period_stats.maximum_period)}`"
-                />
-            </div>
-
-            <!-- Chart + breakdown -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div
-                    class="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-white/10
-                           bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6"
-                >
-                    <CategoryGroupChart
-                        :data="store.data"
-                        :selected-category-ids="selectedCategoryIds"
-                    />
-                </div>
-
-                <div
-                    class="lg:col-span-1 rounded-2xl border border-zinc-200 dark:border-white/10
+        <div
+            class="lg:col-span-1 rounded-2xl border border-zinc-200 dark:border-white/10
                            bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-4"
-                >
-                    <div class="flex flex-col">
-                        <span class="text-sm text-zinc-700 dark:text-zinc-200">Categories</span>
-                        <span class="text-xs text-zinc-400 dark:text-zinc-500">
+        >
+          <div class="flex flex-col">
+            <span class="text-sm text-zinc-700 dark:text-zinc-200">Categories</span>
+            <span class="text-xs text-zinc-400 dark:text-zinc-500">
                             Tap a category to overlay its trend
                         </span>
-                    </div>
+          </div>
 
-                    <CategoryDetailList
-                        :categories="store.data.categories"
-                        :selected-category-ids="selectedCategoryIds"
-                        :context="context"
-                        @toggle="toggleCategory"
-                    />
-                </div>
-            </div>
-        </template>
-
-        <div v-else-if="store.loading" class="py-16 text-center text-sm text-zinc-400 dark:text-zinc-500">
-            Loading…
+          <CategoryDetailList
+              :categories="store.data.categories"
+              :selected-category-ids="selectedCategoryIds"
+              :context="context"
+              @toggle="toggleCategory"
+          />
         </div>
+      </div>
+    </template>
 
-        <div v-else-if="store.error" class="py-16 text-center text-sm text-rose-500 dark:text-rose-400">
-            {{ store.error }}
-        </div>
+    <div v-else-if="store.loading" class="py-16 text-center text-sm text-zinc-400 dark:text-zinc-500">
+      Loading…
     </div>
+
+    <div v-else-if="store.error" class="py-16 text-center text-sm text-rose-500 dark:text-rose-400">
+      {{ store.error }}
+    </div>
+  </div>
 </template>

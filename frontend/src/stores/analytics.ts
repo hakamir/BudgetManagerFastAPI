@@ -13,9 +13,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
 
     const fetchDashboardAnalytics = async () => {
         if (!bookedFrom.value || !bookedTo.value) {
-            // Sélectionne le mois courant par défaut.
             const now = new Date()
-
             bookedFrom.value = formatDate(new Date(now.getFullYear(), now.getMonth(), 1));
             bookedTo.value = formatDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
         }
