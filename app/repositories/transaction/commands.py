@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from starlette import status
 
-from app.models import Transaction, Posting
+from app.models import Transaction, Posting, TransactionKind
 from app.repositories.transaction.postings import _build_transfer_postings, _build_entry_postings, _signed_amounts, \
     _rebuild_postings
 from app.repositories.transaction.queries import _get_owned
@@ -50,38 +50,65 @@ def create_transaction(db: Session, user_id: int, payload: list[TransactionCreat
     transactions = []
 
     for item in payload:
-        category = _resolve_category(db, user_id, item.category_public_id, item.kind)
-        account = _resolve_account(db, user_id, item.account_public_id)
+        if item.kind == TransactionKind.TRANSFER:
+            from_account = _resolve_account(db, user_id, item.from_account_public_id)
+            to_account = _resolve_account(db, user_id, item.to_account_public_id)
 
-        account_amount, category_amount = _signed_amounts(item.kind, item.amount)
+            transaction = Transaction(
+                created_by_id=user_id,
+                kind=item.kind,
+                currency=item.currency,
+                label=item.label,
+                description=item.description,
+                booked_on=item.booked_on,
+                postings=[
+                    Posting(
+                        account_id=from_account.id,
+                        amount=-item.amount,
+                        currency=item.currency
+                    ),
+                    Posting(
+                        account_id=to_account.id,
+                        amount=item.amount,
+                        currency=item.currency
+                    )
+                ]
 
-        transaction = Transaction(
-            created_by_id=user_id,
-            kind=item.kind,
-            currency=item.currency,
-            label=item.label,
-            description=item.description,
-            booked_on=item.booked_on,
-            postings=[
-                Posting(
-                    category_id=category.id,
-                    amount=category_amount,
-                    currency=item.currency
-                ),
-                Posting(
-                    account_id=account.id,
-                    amount=account_amount,
-                    currency=item.currency
-                ),
-            ],
-        )
+            )
+        else:
+            category = _resolve_category(db, user_id, item.category_public_id, item.kind)
+            account = _resolve_account(db, user_id, item.account_public_id)
+
+            account_amount, category_amount = _signed_amounts(item.kind, item.amount)
+
+            transaction = Transaction(
+                created_by_id=user_id,
+                kind=item.kind,
+                currency=item.currency,
+                label=item.label,
+                description=item.description,
+                booked_on=item.booked_on,
+                postings=[
+                    Posting(
+                        category_id=category.id,
+                        amount=category_amount,
+                        currency=item.currency
+                    ),
+                    Posting(
+                        account_id=account.id,
+                        amount=account_amount,
+                        currency=item.currency
+                    ),
+                ],
+            )
+
         transactions.append(transaction)
 
-        db.add_all(transactions)
-        db.commit()
+    db.add_all(transactions)
+    db.commit()
 
-        for transaction in transactions:
-            db.refresh(transaction)
+    for transaction in transactions:
+        db.refresh(transaction)
 
     return [_serialize(transaction, locale) for transaction in transactions]
 

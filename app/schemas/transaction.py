@@ -50,6 +50,7 @@ class TransactionTransferWrite(_TransactionWriteBase):
     """
 
     kind: Literal[TransactionKind.TRANSFER]
+    currency: str
     from_account_public_id: UUID
     to_account_public_id: UUID
 
