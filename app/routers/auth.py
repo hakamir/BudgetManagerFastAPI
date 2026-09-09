@@ -20,6 +20,7 @@ from app.utils.security import (
     dummy_verify,
     verify_password,
 )
+from app.config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -32,9 +33,9 @@ def _set_refresh_cookie(response: Response,
         key=REFRESH_COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=True,
-        samesite="strict",
-        max_age=60 * 60 * 24 * 7,
+        secure=settings.refresh_cookie_secure,
+        samesite=settings.refresh_cookie_samesite,
+        max_age=settings.refresh_cookie_max_age,
         path="/api/auth",
     )
 

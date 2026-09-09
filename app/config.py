@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +20,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "RS256"
     access_token_expires_minutes: int = 15
     refresh_token_expires_days: int = 7
+
+    refresh_cookie_secure: bool = False
+    refresh_cookie_samesite: Literal["lax", "strict", "none"] = "strict"
+    refresh_cookie_max_age: int = 60 * 60 * 24 * 7
 
     cors_origins: str = "http://localhost"
 
