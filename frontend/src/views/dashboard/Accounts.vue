@@ -264,6 +264,72 @@ const selectAccount = async (publicId: string) => {
   await transactionStore.setAccountFilter(publicId)
 }
 
+const getDateKey = (date: Date | string): string => {
+  const value = date instanceof Date ? date : new Date(date)
+
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, '0'),
+    String(value.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+/**
+ * Transactions grouped by booking date.
+ *
+ * The transaction store remains the source of truth. This computed
+ * property only changes the way transactions are presented.
+ */
+const groupedTransactions = computed(() => {
+  const groups = new Map<string, Transaction[]>()
+
+  for (const transaction of transactions.value) {
+    const date = getDateKey(transaction.booked_on)
+
+    if (!groups.has(date)) {
+      groups.set(date, [])
+    }
+
+    groups.get(date)!.push(transaction)
+  }
+
+  return Array.from(groups, ([date, transactions]) => ({
+    date,
+    transactions,
+  }))
+})
+
+/**
+ * Formats a transaction date for the date group header.
+ *
+ * Uses the date portion directly to avoid timezone-related shifts.
+ */
+const formatTransactionGroupDate = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number)
+
+  const value = new Date(year, month - 1, day)
+  const today = new Date()
+  const yesterday = new Date()
+
+  today.setHours(0, 0, 0, 0)
+  yesterday.setDate(yesterday.getDate() - 1)
+  yesterday.setHours(0, 0, 0, 0)
+  value.setHours(0, 0, 0, 0)
+
+  if (value.getTime() === today.getTime()) {
+    return "Today"
+  }
+
+  if (value.getTime() === yesterday.getTime()) {
+    return "Yesterday"
+  }
+
+  return value.toLocaleDateString('en-US', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
 </script>
 
 <template>
@@ -403,42 +469,59 @@ const selectAccount = async (publicId: string) => {
     <!-- Transactions -->
     <div
         ref="scrollContainer"
-        class="flex-1 min-h-0 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200 dark:border-white/10
-             bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-1"
-    >
-      <div
-          v-for="tx in transactions"
-          :key="tx.public_id"
-          @click="selectTransaction(tx)"
-          class="flex items-center justify-between py-3 px-6 duration-100 transition border-b border-zinc-100
-          dark:border-white/5 last:border-0 cursor-pointer bg-linear-to-r"
-          :class="tx.kind === 'income'
-          ? 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-emerald-50)_5%,var(--color-emerald-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_95%,transparent_100%)]'
-          : 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-orange-50)_5%,var(--color-orange-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_95%,transparent_100%)]'"
-      >
-        <div class="flex items-center gap-3">
-          <LucideDynamicIcon
-              :name="tx.category?.icon?.src"
-              :size="24"
-              :class-name="tx.kind === 'income' ? 'text-emerald-500' : 'text-orange-700'"
-          />
-
-          <div class="flex flex-col">
-            <span class="text-sm text-zinc-900 dark:text-white">{{ tx.label }}</span>
-            <span class="text-xs text-zinc-500 dark:text-zinc-500">
-              {{ tx.category?.name }} · {{ `${new Date(tx.booked_on).toDateString()}` }} ·
-            </span>
-          </div>
+        class="flex-1 min-h-0 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
+           dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6">
+      <template v-for="group in groupedTransactions"
+                :key="group.date">
+        <!-- Date group -->
+        <div class="flex items-center gap-4 px-2 pt-4 pb-2 first:pt-0">
+          <span
+              class="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
+            {{ formatTransactionGroupDate(group.date) }}
+          </span>
+          <div class="h-px flex-1 bg-zinc-100 dark:bg-white/5"/>
         </div>
 
-        <span class="font-mono text-sm tabular-nums"
-              :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
-        >
+        <!-- Transactions -->
+        <div class="flex flex-col">
+          <div
+              v-for="tx in group.transactions"
+              :key="tx.public_id"
+              @click="selectTransaction(tx)"
+              class="flex items-center justify-between py-3 px-6 duration-100 transition
+                 border-b border-zinc-100 dark:border-white/5 last:border-0
+                 cursor-pointer bg-linear-to-r"
+              :class="tx.kind === 'income'
+              ? 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-emerald-50)_5%,var(--color-emerald-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-emerald-900)_20%,transparent)_95%,transparent_100%)]'
+            : 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-orange-50)_5%,var(--color-orange-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_95%,transparent_100%)]'"
+          >
+            <div class="flex items-center gap-3">
+              <LucideDynamicIcon
+                  :name="tx.category?.icon?.src"
+                  :size="24"
+                  :class-name="
+                tx.kind === 'income'
+                  ? 'text-emerald-500'
+                  : 'text-orange-700'
+              "
+              />
+              <div class="flex flex-col">
+                <span class="text-sm text-zinc-900 dark:text-white">{{ tx.label }}</span>
+
+                <span class="text-xs text-zinc-500 dark:text-zinc-500">{{ tx.category?.name }}</span>
+              </div>
+            </div>
+
+            <span class="font-mono text-sm tabular-nums"
+                  :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
+            >
           {{ tx.kind === 'income' ? '+' : '-' }}{{
-            Math.abs(tx.amount).toLocaleString('en-US', {style: 'currency', currency: tx.currency})
-          }}
+                Math.abs(tx.amount).toLocaleString('en-US', {style: 'currency', currency: tx.currency})
+              }}
         </span>
-      </div>
+          </div>
+        </div>
+      </template>
 
       <div ref="loadMoreTrigger" class="h-1" aria-hidden="true"/>
 
