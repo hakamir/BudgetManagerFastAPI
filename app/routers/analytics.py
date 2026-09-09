@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -5,33 +6,47 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user
 from app.models import User
-from app.repositories.analytics import get_category_analytics, parse_analytics_date
-from app.schemas.analytics import AnalyticsGranularity, CategoryGroupAnalytics
+from app.schemas.analytics import DashboardAnalyticsResponse, AnalyticsGranularity, CategoryGroupAnalyticsResponse
+from app.repositories.analytics import get_dashboard_analytics, get_category_group_analytics
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
 
-@router.get("/categories", response_model=list[CategoryGroupAnalytics])
-def category_analytics(
-        booked_from: str | None = Query(default=None),
-        booked_to: str | None = Query(default=None),
+
+@router.get("/dashboard", response_model=DashboardAnalyticsResponse)
+def dashboard_analytics(
+        booked_from: date,
+        booked_to: date,
         locale: str = Query(default="fr-FR", min_length=2, max_length=5),
-        granularity: AnalyticsGranularity = AnalyticsGranularity.DAY,
         account_public_id: UUID | None = Query(default=None, alias="account"),
-        category_group_public_ids: list[UUID] | None = Query(default=None),
-        category_public_ids: list[UUID] | None = Query(default=None),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    booked_from_date = parse_analytics_date(booked_from, granularity)
-    booked_to_date = parse_analytics_date(booked_to, granularity, is_end=True)
-    return get_category_analytics(
+    return get_dashboard_analytics(
         db=db,
         user_id=current_user.id,
         locale=locale,
-        booked_from=booked_from_date,
-        booked_to=booked_to_date,
-        granularity=granularity,
+        booked_from=booked_from,
+        booked_to=booked_to,
         account_public_id=account_public_id,
-        category_group_public_ids=category_group_public_ids,
-        category_public_ids=category_public_ids,
+    )
+
+
+@router.get("/category-groups/{public_id}", response_model=CategoryGroupAnalyticsResponse)
+def category_groups(
+        public_id: UUID,
+        booked_from: date,
+        booked_to: date,
+        granularity: AnalyticsGranularity = AnalyticsGranularity.DAY,
+        locale: str = Query(default="fr-FR", min_length=2, max_length=5),
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    return get_category_group_analytics(
+        db=db,
+        user_id=current_user.id,
+        locale=locale,
+        category_group_public_id=public_id,
+        booked_from=booked_from,
+        booked_to=booked_to,
+        granularity=granularity,
     )
