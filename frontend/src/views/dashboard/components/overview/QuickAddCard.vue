@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import {Plus} from "@lucide/vue";
+
+const emit = defineEmits(['click']);
+
+const onClick = () => emit('click');
 </script>
 
+
 <template>
-    <button
+    <button @click="onClick"
         class="lg:col-span-1 rounded-2xl border border-dashed border-zinc-300 dark:border-white/15
                hover:border-royalblue-400 dark:hover:border-royalblue-500 bg-white/40 dark:bg-white/2
                hover:bg-royalblue-50/50 dark:hover:bg-royalblue-500/5 transition-colors duration-200 flex
