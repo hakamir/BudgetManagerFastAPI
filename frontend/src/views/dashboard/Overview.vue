@@ -66,7 +66,7 @@ const createTransactions = (transactions: TransactionCreate[]) => {
 </script>
 
 <template>
-  <div>
+  <div class="custom-scrollbar">
     <div class="flex mb-8">
       <PeriodSelector
           :bookedFrom="analyticsStore.bookedFrom"

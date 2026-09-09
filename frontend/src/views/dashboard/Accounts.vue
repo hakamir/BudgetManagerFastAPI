@@ -9,6 +9,7 @@ import TransactionDetailModal from "@views/dashboard/components/transactions/Tra
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
 import SlidingTabs from "@components/SlidingTabs.vue";
+import MobileCategoryFilter from "@components/inputs/MobileCategoryFilter.vue";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
@@ -336,10 +337,10 @@ const formatTransactionGroupDate = (date: string) => {
   <div class="flex flex-col h-full min-h-0 gap-4">
 
     <!-- Header -->
-    <div class="flex items-start flex-wrap gap-4 pb-8">
+    <div class="flex items-start justify-center lg:justify-start flex-wrap gap-4 pb-8">
 
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-col sm:flex-row items-center gap-2">
         <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
           Accounts
         </h1>
@@ -359,24 +360,36 @@ const formatTransactionGroupDate = (date: string) => {
             leave-from-class="opacity-100 scale-100"
             leave-to-class="opacity-0 scale-95"
         >
-          <button
-              v-if="activeFilterCount > 0"
-              type="button"
-              @click="clearFilters"
-              class="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full
+          <div class="hidden lg:flex items-center">
+            <button
+                v-if="activeFilterCount > 0"
+                type="button"
+                @click="clearFilters"
+                class="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full
                    bg-zinc-900  text-white
                    hover:opacity-80 transition"
-          >
-            {{ activeFilterCount }} active{{ activeFilterCount > 1 ? 's' : '' }}
-            <LucideDynamicIcon name="x" :size="12"/>
-          </button>
+            >
+              {{ activeFilterCount }} active{{ activeFilterCount > 1 ? 's' : '' }}
+              <LucideDynamicIcon name="x" :size="12"/>
+            </button>
+          </div>
         </Transition>
       </div>
     </div>
 
 
+    <div class="lg:hidden">
+      <MobileCategoryFilter
+          :expense="visibleExpense"
+          :income="visibleIncome"
+          :model-value="categoryFilter"
+          @toggle="toggleCategoryFilter"
+          @clear="clearFilters"
+      />
+    </div>
+
     <!-- Category chips: single fluid row -->
-    <div class="flex flex-col relative group gap-1">
+    <div class="hidden lg:flex flex-col relative group gap-1">
       <div v-if="visibleExpense.length" class="group relative flex items-center gap-2 flex-wrap">
         <button
             @click="toggleCategoryFilter('expense')"
@@ -469,7 +482,7 @@ const formatTransactionGroupDate = (date: string) => {
     <!-- Transactions -->
     <div
         ref="scrollContainer"
-        class="flex-1 min-h-0 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
+        class="flex-1 min-h-196 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
            dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6">
       <template v-for="group in groupedTransactions"
                 :key="group.date">

@@ -8,7 +8,7 @@ const sidebarOpen = ref(false)
 </script>
 
 <template>
-  <div class="h-dvh overflow-hidden bg-white dark:bg-zinc-950 transition-colors duration-300">
+  <div class="h-dvh bg-white dark:bg-zinc-950 transition-colors duration-300">
     <Sidebar :open="sidebarOpen" @close="sidebarOpen = false"/>
     <div class="lg:pl-64 h-full flex flex-col">
       <Topbar @toggle-sidebar="sidebarOpen = !sidebarOpen"/>
