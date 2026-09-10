@@ -69,7 +69,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
             </div>
 
             <span
-                class="text-xs font-medium px-2.5 py-1 rounded-full"
+                class="hidden sm:block text-xs font-medium px-2.5 py-1 rounded-full"
                 :class="
                     overview.balance > 0
                         ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'

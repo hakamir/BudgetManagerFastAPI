@@ -103,7 +103,7 @@ watch(() => store.bookedTo, (v) => {
 <template>
   <div class="flex flex-col gap-6">
     <!-- Header -->
-    <div class="flex flex-col gap-12 sm:flex-row sm:items-center sm:justify-start">
+    <div class="flex flex-col lg:flex-row gap-12 sm:flex-row sm:items-center sm:justify-start">
       <div class="flex items-center gap-3">
         <button
             type="button"
@@ -122,7 +122,7 @@ watch(() => store.bookedTo, (v) => {
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
+      <div class="flex flex-col xl:flex-row items-start gap-3">
         <SlidingTabs
             :items="granularityOptions"
             :model-value="store.granularity"

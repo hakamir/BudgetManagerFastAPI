@@ -12,7 +12,7 @@ const sidebarOpen = ref(false)
     <Sidebar :open="sidebarOpen" @close="sidebarOpen = false"/>
     <div class="lg:pl-64 h-full flex flex-col">
       <Topbar @toggle-sidebar="sidebarOpen = !sidebarOpen"/>
-      <main class="flex-1 min-h-0 p-6 lg:p-10">
+      <main class="flex-1 min-h-0 p-6 lg:p-8">
         <RouterView v-slot="{ Component, route }">
           <Transition :name="route.meta.transition || 'none'" mode="out-in">
             <component :is="Component"/>

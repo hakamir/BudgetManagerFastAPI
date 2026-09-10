@@ -483,7 +483,7 @@ const formatTransactionGroupDate = (date: string) => {
     <div
         ref="scrollContainer"
         class="flex-1 min-h-196 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
-           dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6">
+           dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-3 lg:p-6">
       <template v-for="group in groupedTransactions"
                 :key="group.date">
         <!-- Date group -->
