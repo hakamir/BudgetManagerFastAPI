@@ -8,6 +8,7 @@ export default {
     children: [
         {
             path: '',
+            name: 'onboarding-home',
             redirect: {name: 'onboarding-profile'},
         },
         {

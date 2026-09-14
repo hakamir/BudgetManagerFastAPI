@@ -322,7 +322,7 @@ const isInRange = (key: string) => {
 };
 
 const triggerLabel = computed(() => {
-  if (activePresetId.value) return presets.find( (preset) => preset.id === activePresetId.value)!.label;
+  if (activePresetId.value) return presets.find((preset) => preset.id === activePresetId.value)!.label;
 
   const from = parseDateKey(props.bookedFrom);
   if (!from) return "Select a period";
@@ -439,10 +439,6 @@ defineExpose({close});
             </div>
           </div>
 
-          <p v-if="pendingStart" class="mb-2 text-[11px] text-orange-600 dark:text-orange-400">
-            Choose end month
-          </p>
-
           <div class="grid grid-cols-3 gap-2">
             <button
                 v-for="month in months"
@@ -467,6 +463,9 @@ defineExpose({close});
               {{ month.label }}
             </button>
           </div>
+          <p v-if="pendingStart" class="mb-2 text-[11px] text-orange-600 dark:text-orange-400">
+            Choose end month
+          </p>
         </div>
       </div>
     </Transition>

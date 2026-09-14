@@ -8,6 +8,7 @@ export default {
     children: [
         {
             path: '',
+            name: 'dashboard-home',
             redirect: {name: 'dashboard-overview'},
         },
         {
