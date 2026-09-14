@@ -1,6 +1,13 @@
+from datetime import date
+
+from sqlalchemy.orm import Session
+
 from app.models.category import Category
-from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead
+from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
+from app.models.recurring import RecurringPosting, RecurringTransaction
+from app.models.transaction import TransactionKind, Transaction, Posting
+from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
 
 
 def resolve_category_name(category: Category | None, locale: str) -> str | None:
@@ -52,4 +59,69 @@ def to_recurring_read(recurring: RecurringTransaction, locale: str) -> Recurring
         last_generated_on=recurring.last_generated_on,
         is_active=recurring.is_active,
         postings=[to_posting_read(p, locale) for p in recurring.postings],
+    )
+
+
+def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -> Transaction:
+    return Transaction(
+        created_by_id=recurring.created_by_id,
+        kind=recurring.kind,
+        currency=recurring.currency,
+        label=recurring.label,
+        description=recurring.description,
+        booked_on=booked_on,
+        recurring_transaction_id=recurring.id,
+        postings=[
+            Posting(
+                account_id=rp.account_id,
+                category_id=rp.category_id,
+                attributed_to_id=rp.attributed_to_id,
+                amount=rp.amount,
+                currency=rp.currency,
+            )
+            for rp in recurring.postings
+        ],
+    )
+
+
+def build_recurring_transaction(
+        db: Session,
+        user_id: int,
+        payload: RecurringEntryWrite | RecurringTransferWrite,
+) -> RecurringTransaction:
+    if payload.kind == TransactionKind.TRANSFER:
+        from_account = _resolve_account(db, user_id, payload.from_account_public_id)
+        to_account = _resolve_account(db, user_id, payload.to_account_public_id)
+
+        postings = [
+            RecurringPosting(account_id=from_account.id, amount=-payload.amount, currency=payload.currency),
+            RecurringPosting(account_id=to_account.id, amount=payload.amount, currency=payload.currency),
+        ]
+    else:
+        category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
+        account = _resolve_account(db, user_id, payload.account_public_id)
+        account_amount, category_amount = _signed_amounts(payload.kind, payload.amount)
+
+        postings = [
+            RecurringPosting(category_id=category.id, amount=category_amount, currency=payload.currency),
+            RecurringPosting(account_id=account.id, amount=account_amount, currency=payload.currency),
+        ]
+
+    return RecurringTransaction(
+        created_by_id=user_id,
+        kind=payload.kind,
+        currency=payload.currency,
+        label=payload.label,
+        description=payload.description,
+        interval_unit=payload.interval_unit,
+        interval_count=payload.interval_count,
+        anchor_to_month_end=payload.anchor_to_month_end,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        max_occurrences=payload.max_occurrences,
+        occurrences_generated=0,
+        next_run_on=payload.start_date,
+        last_generated_on=None,
+        is_active=True,
+        postings=postings,
     )

@@ -6,16 +6,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models import Posting, Transaction, TransactionKind
-from app.repositories.transaction.resolvers import _resolve_account, _resolve_category
-
-
-def _signed_amounts(kind: TransactionKind, amount: Decimal) -> tuple[Decimal, Decimal]:
-    """Return account_amount, category_amount"""
-    if kind == TransactionKind.INCOME:
-        return amount, -amount
-    if kind == TransactionKind.EXPENSE:
-        return -amount, amount
-    raise ValueError(f"Unsupported kind for category posting: {kind}")
+from app.repositories.common import _resolve_account, _resolve_category
 
 
 def _build_entry_postings(

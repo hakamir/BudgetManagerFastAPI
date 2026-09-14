@@ -3,11 +3,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Depends
 from sqlalchemy.orm import Session
+from starlette import status
 
 from app.api.deps import get_db, get_current_user
 from app.models import TransactionKind, User
-from app.schemas.recurring import RecurringTransactionListResponse
-from app.repositories.recurring import list_recurring
+from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, RecurringTransactionCreate
+from app.repositories.recurring import list_recurring, create_recurring
 
 router = APIRouter(prefix="/api/recurrings", tags=["recurrings"])
 
@@ -39,3 +40,17 @@ def list_user_recurring(
         next_run_from=next_run_from,
         next_run_to=next_run_to,
     )
+
+
+@router.post("", response_model=RecurringTransactionRead, status_code=status.HTTP_201_CREATED)
+def add_user_recurring(
+        payload: RecurringTransactionCreate,
+        locale: str = Query(default="en-US", min_length=2, max_length=5),
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    return create_recurring(
+        db=db,
+        user_id=current_user.id,
+        payload=payload,
+        locale=locale)

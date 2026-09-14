@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.category import Category
 from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind
-from app.repositories.recurring.queries import build_filters
-from app.repositories.recurring.resolvers import to_recurring_read
-from app.schemas.recurring import RecurringTransactionListResponse
+from app.repositories.recurring.queries import build_filters, compute_due_occurrences
+from app.repositories.recurring.resolvers import to_recurring_read, build_recurring_transaction, \
+    _instantiate_transaction
+from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionCreate, RecurringTransactionRead
 
 
 def list_recurring(
@@ -53,3 +54,42 @@ def list_recurring(
         limit=limit,
         offset=offset,
     )
+
+
+def create_recurring(
+        db: Session,
+        user_id: int,
+        payload: RecurringTransactionCreate,
+        locale: str,
+) -> RecurringTransactionRead:
+    recurring = build_recurring_transaction(db, user_id, payload)
+    db.add(recurring)
+    db.flush()  # recurring.id needed before instantiating linked Transactions
+
+    today = date.today()
+    due_occurrences, next_run = compute_due_occurrences(
+        payload.start_date,
+        payload.interval_unit,
+        payload.interval_count,
+        payload.anchor_to_month_end,
+        today,
+        payload.max_occurrences,
+        payload.end_date,
+    )
+
+    if payload.generate_previous_transactions and due_occurrences:
+        for booked_on in due_occurrences:
+            db.add(_instantiate_transaction(recurring, booked_on))
+        recurring.occurrences_generated = len(due_occurrences)
+        recurring.last_generated_on = due_occurrences[-1]
+
+    recurring.next_run_on = next_run
+
+    if payload.max_occurrences is not None and recurring.occurrences_generated >= payload.max_occurrences:
+        recurring.is_active = False
+    if payload.end_date is not None and next_run > payload.end_date:
+        recurring.is_active = False
+
+    db.commit()
+    db.refresh(recurring)
+    return to_recurring_read(recurring, locale)
