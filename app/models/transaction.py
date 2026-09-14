@@ -57,6 +57,7 @@ class Transaction(Base):
             postgresql_using="gin",
             postgresql_ops={"description": "gin_trgm_ops"},
         ),
+        Index("ix_transactions_recurring_transaction_id", "recurring_transaction_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -80,12 +81,15 @@ class Transaction(Base):
     # to the previous month and throw off a monthly budget.
     booked_on: Mapped[date] = mapped_column(Date, nullable=False)
 
+    recurring_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("recurring_transactions.id", ondelete="SET NULL"), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now(), nullable=False)
 
     created_by: Mapped["User | None"] = relationship(back_populates="created_transactions")
     postings: Mapped[list["Posting"]] = relationship(back_populates="transaction", cascade="all, delete-orphan")
+    recurring_transaction: Mapped["RecurringTransaction | None"] = relationship(back_populates="transactions")
 
 
 class Posting(Base):

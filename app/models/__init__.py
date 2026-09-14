@@ -10,3 +10,4 @@ from .transaction import Transaction, Posting, TransactionKind
 from .profile import UserProfile
 from .account import Account
 from .account_holder import AccountHolder
+from .recurring import RecurringTransaction, RecurringPosting, RecurrenceUnit
