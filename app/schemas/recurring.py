@@ -8,6 +8,7 @@ from pydantic import BaseModel, model_validator, Field
 from app.models.recurring import RecurrenceUnit
 from app.models.transaction import TransactionKind
 from app.schemas.transaction import Amount
+from app.schemas.icon import IconOut
 
 
 class RecurringPostingRead(BaseModel):
@@ -17,6 +18,7 @@ class RecurringPostingRead(BaseModel):
     attributed_to_public_id: UUID | None
     amount: Decimal
     currency: str
+    icon: IconOut | None
 
 
 class RecurringTransactionRead(BaseModel):

@@ -38,6 +38,7 @@ def to_posting_read(posting: RecurringPosting, locale: str) -> RecurringPostingR
         attributed_to_public_id=posting.attributed_to.public_id if posting.attributed_to else None,
         amount=posting.amount,
         currency=posting.currency,
+        icon=posting.category.icon if posting.category else None,
     )
 
 

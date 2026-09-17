@@ -10,7 +10,7 @@ from app.models import TransactionKind, User
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, RecurringTransactionCreate
 from app.repositories.recurring import list_recurring, create_recurring
 
-router = APIRouter(prefix="/api/recurrings", tags=["recurrings"])
+router = APIRouter(prefix="/api/recurring", tags=["recurring"])
 
 
 @router.get("", response_model=RecurringTransactionListResponse)

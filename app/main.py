@@ -7,7 +7,7 @@ from app.routers import categories
 from app.routers import transactions
 from app.routers import users
 from app.routers import analytics
-from app.routers import recurrings
+from app.routers import recurring
 
 app = FastAPI(debug=settings.debug)
 
@@ -25,4 +25,4 @@ app.include_router(categories.router)
 app.include_router(transactions.router)
 app.include_router(users.router)
 app.include_router(analytics.router)
-app.include_router(recurrings.router)
+app.include_router(recurring.router)

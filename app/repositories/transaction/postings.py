@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models import Posting, Transaction, TransactionKind
-from app.repositories.common import _resolve_account, _resolve_category
+from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
 
 
 def _build_entry_postings(

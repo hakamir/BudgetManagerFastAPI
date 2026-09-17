@@ -331,6 +331,17 @@ const formatTransactionGroupDate = (date: string) => {
     year: 'numeric',
   })
 }
+
+const getTransactionSign = (tx: Transaction): '+' | '-' | '' => {
+  if (tx.kind === 'income') return '+'
+  if (tx.kind === 'expense') return '-'
+
+  if (tx.kind === 'transfer') {
+    return tx.counterparty_account?.public_id !== selectedAccountId.value ? '-' : '+'
+  }
+
+  return ''
+}
 </script>
 
 <template>
@@ -510,28 +521,29 @@ const formatTransactionGroupDate = (date: string) => {
           >
             <div class="flex items-center gap-3">
               <LucideDynamicIcon
-                  :name="tx.category?.icon?.src"
+                  :name="`${tx.kind !== 'transfer' ? tx.category?.icon?.src : 'arrow-right-left'}`"
                   :size="24"
                   :class-name="
-                tx.kind === 'income'
-                  ? 'text-emerald-500'
-                  : 'text-orange-700'
+                tx.kind === 'income' ? 'text-emerald-500'
+                  : tx.kind === 'expense' ? 'text-orange-700' : 'text-sky-600'
               "
               />
               <div class="flex flex-col">
                 <span class="text-sm text-zinc-900 dark:text-white">{{ tx.label }}</span>
 
-                <span class="text-xs text-zinc-500 dark:text-zinc-500">{{ tx.category?.name }}</span>
+                <span v-if="tx.category" class="text-xs text-zinc-500 dark:text-zinc-500">{{ tx.category.name }}</span>
+                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id !== selectedAccountId" class="text-xs text-zinc-500 dark:text-zinc-500">Transferred to  {{ tx.counterparty_account?.label }}</span>
+                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id === selectedAccountId" class="text-xs text-zinc-500 dark:text-zinc-500">Transferred from {{ tx.account?.label }}</span>
               </div>
             </div>
 
             <span class="font-mono text-sm tabular-nums"
                   :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
             >
-          {{ tx.kind === 'income' ? '+' : '-' }}{{
+              {{ getTransactionSign(tx) }}{{
                 Math.abs(tx.amount).toLocaleString('en-US', {style: 'currency', currency: tx.currency})
               }}
-        </span>
+            </span>
           </div>
         </div>
       </template>

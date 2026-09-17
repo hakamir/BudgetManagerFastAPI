@@ -11,8 +11,8 @@ import {useAccountStore} from "@stores/account.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
     const transactions = ref<Transaction[]>([])
-    const transactionOffset = ref(0)
     const transactionLimit = 20
+    const transactionOffset = ref(0)
     const transactionTotal = ref(0)
     const transactionsLoaded = ref(false)
     const isLoadingTransactions = ref(false)
