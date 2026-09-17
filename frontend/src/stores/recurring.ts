@@ -1,6 +1,11 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
-import {type RecurringTransaction, userRecurringTransactionRequest} from "@api/recurring.ts";
+import {
+  type RecurringTransaction,
+  type RecurringTransactionCreate,
+  userRecurringTransactionRequest,
+  createUserRecurringTransactionRequest,
+} from "@api/recurring.ts";
 import {getLocale} from "@utils/locale.ts";
 import type {TransactionKind} from "@api/transaction.ts";
 import type {Icon} from "@api/category.ts";
@@ -33,6 +38,7 @@ const useRecurringStore = defineStore("recurring", () => {
   const nextRunTo = ref<string | null>(null)
   const recurringLoaded = ref(false)
   const isLoadingRecurring = ref(false)
+  const isCreatingRecurring = ref(false)
 
   const fetchRecurringList = async (reset: boolean = false) => {
     if (isLoadingRecurring.value) return
@@ -121,16 +127,31 @@ const useRecurringStore = defineStore("recurring", () => {
     await fetchRecurringList(true)
   }
 
+  const createRecurring = async (payload: RecurringTransactionCreate) => {
+    isCreatingRecurring.value = true
+    try {
+      const res = await createUserRecurringTransactionRequest(payload, getLocale())
+      const mapped = mapRecurringTransaction(res.data)
+      recurring.value.unshift(mapped)
+      recurringTotal.value += 1
+      return mapped
+    } finally {
+      isCreatingRecurring.value = false
+    }
+  }
+
   return {
     // Refs
     recurring,
     recurringTotal,
     isLoadingRecurring,
+    isCreatingRecurring,
     nextRunFrom,
     nextRunTo,
     accountPublicId,
     // CRUD
     fetchRecurringList,
+    createRecurring,
     // Filters
     setCategoryGroupFilter,
     setAccountFilter,

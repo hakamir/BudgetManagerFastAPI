@@ -38,7 +38,7 @@ export interface RecurringTransaction {
   postings: RecurringPosting[]
 }
 
-export interface RecurringTransactionListResponse  {
+export interface RecurringTransactionListResponse {
   total: number
   limit: number
   offset: number
@@ -67,8 +67,8 @@ export const userRecurringTransactionRequest = async ({
                                                         categoryGroupPublicIds = null,
                                                         nextRunFrom = null,
                                                         nextRunTo = null
-                                                      }: RecurringTransactionListParams): Promise<AxiosResponse<RecurringTransactionListResponse >> => {
-  return api.get<RecurringTransactionListResponse >("/api/recurring", {
+                                                      }: RecurringTransactionListParams): Promise<AxiosResponse<RecurringTransactionListResponse>> => {
+  return api.get<RecurringTransactionListResponse>("/api/recurring", {
     params: {
       locale,
       limit,
@@ -85,3 +85,44 @@ export const userRecurringTransactionRequest = async ({
     }
   });
 }
+
+export interface RecurringWriteBase {
+  amount: number
+  label: string
+  description?: string | null
+  currency: string
+
+  interval_unit: RecurrenceUnit
+  interval_count: number
+  anchor_to_month_end: boolean
+
+  start_date: string
+  end_date?: string | null
+  max_occurrences?: number | null
+
+  generate_previous_transactions: boolean
+}
+
+export interface RecurringEntryWrite extends RecurringWriteBase {
+  kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME
+  account_public_id: string
+  category_public_id: string
+}
+
+export interface RecurringTransferWrite extends RecurringWriteBase {
+  kind: typeof TransactionKind.TRANSFER
+  from_account_public_id: string
+  to_account_public_id: string
+}
+
+export type RecurringTransactionCreate = RecurringEntryWrite | RecurringTransferWrite
+
+export const createUserRecurringTransactionRequest = async (
+  payload: RecurringTransactionCreate,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.post<RecurringTransaction>("/api/recurring", payload, {
+    params: {locale},
+  });
+}
+

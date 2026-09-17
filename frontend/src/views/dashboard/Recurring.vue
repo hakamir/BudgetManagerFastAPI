@@ -4,12 +4,22 @@ import {computed, onMounted, onUnmounted, ref} from "vue";
 import {useAccountStore} from "@stores/account.ts";
 import {useCategoryStore} from "@stores/category.ts";
 import {getLocale} from "@utils/locale.ts";
-import type {RecurrenceUnit} from "@api/recurring.ts";
+import type {RecurrenceUnit, RecurringTransactionCreate} from "@api/recurring.ts";
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import RecurringCreateModal from "@views/dashboard/components/recurring/RecurringCreateModal.vue";
+import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 
 const accountStore = useAccountStore()
 const recurringStore = useRecurringStore()
 const categoryStore = useCategoryStore()
+
+const isAddModalOpen = ref(false)
+
+const onRecurringSubmit = async (payload: RecurringTransactionCreate) => {
+  await recurringStore.createRecurring(payload)
+}
+
+const categories = computed(() => categoryStore.getAllCategories() as CategoryGroupsWithCategoriesByTransactionType)
 
 // --- INFINITE SCROLL ----------------------------------------------------------------- //
 
@@ -79,10 +89,6 @@ onUnmounted(() => {
 
 const recurring = computed(() => recurringStore.recurring ?? [])
 
-const addRecurring = () => {
-  recurringStore.fetchRecurringList()
-}
-
 const formatInterval = (count: number, unit: RecurrenceUnit): string => {
   const units: Record<RecurrenceUnit, string> = {
     day: 'day',
@@ -139,7 +145,7 @@ const formatGroupDate = (date: string) => {
         </p>
       </div>
 
-      <button @click="addRecurring"
+      <button @click="isAddModalOpen = true"
               class="rounded-full bg-royalblue-500 px-4 py-2 text-sm font-medium text-white
                transition-colors duration-200 hover:bg-royalblue-600"
       >
@@ -260,6 +266,12 @@ const formatGroupDate = (date: string) => {
         </p>
       </div>
     </div>
+
+    <RecurringCreateModal
+        v-model="isAddModalOpen"
+        :categories="categories"
+        @submit="onRecurringSubmit"
+    />
   </div>
 </template>
 
