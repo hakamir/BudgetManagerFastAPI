@@ -1,6 +1,10 @@
 from datetime import date
+from uuid import UUID
 
+from fastapi import HTTPException
+from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
+from starlette import status
 
 from app.models.category import Category
 from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead
@@ -8,6 +12,7 @@ from app.repositories.common import _resolve_account, _resolve_category, _signed
 from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
+from app.repositories.recurring.queries import visible_to_user
 
 
 def resolve_category_name(category: Category | None, locale: str) -> str | None:
@@ -125,4 +130,28 @@ def build_recurring_transaction(
         last_generated_on=None,
         is_active=True,
         postings=postings,
+    )
+
+
+def get_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
+    stmt = (
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.public_id == public_id,
+            visible_to_user(user_id)
+        )
+    )
+
+    recurring = db.scalar(stmt)
+
+    if recurring is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurring transaction not found")
+
+    return recurring
+
+
+def delete_transactions_for_recurring(db: Session, recurring: RecurringTransaction):
+    db.execute(
+        delete(Transaction)
+        .where(Transaction.recurring_transaction_id == recurring.id)
     )

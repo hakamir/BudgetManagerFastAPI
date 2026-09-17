@@ -9,7 +9,7 @@ from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind
 from app.repositories.recurring.queries import build_filters, compute_due_occurrences
 from app.repositories.recurring.resolvers import to_recurring_read, build_recurring_transaction, \
-    _instantiate_transaction
+    _instantiate_transaction, get_recurring, delete_transactions_for_recurring
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionCreate, RecurringTransactionRead
 
 
@@ -93,3 +93,16 @@ def create_recurring(
     db.commit()
     db.refresh(recurring)
     return to_recurring_read(recurring, locale)
+
+
+def delete_recurring(
+        db: Session,
+        user_id: int,
+        delete_transactions: bool,
+        public_id: UUID,
+) -> None:
+    recurring = get_recurring(db, user_id, public_id)
+    if delete_transactions:
+        delete_transactions_for_recurring(db, recurring)
+    db.delete(recurring)
+    db.commit()

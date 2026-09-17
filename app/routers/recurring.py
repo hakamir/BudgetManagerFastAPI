@@ -8,7 +8,7 @@ from starlette import status
 from app.api.deps import get_db, get_current_user
 from app.models import TransactionKind, User
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, RecurringTransactionCreate
-from app.repositories.recurring import list_recurring, create_recurring
+from app.repositories.recurring import list_recurring, create_recurring, delete_recurring
 
 router = APIRouter(prefix="/api/recurring", tags=["recurring"])
 
@@ -54,3 +54,18 @@ def add_user_recurring(
         user_id=current_user.id,
         payload=payload,
         locale=locale)
+
+
+@router.delete("/{public_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user_recurring(
+        public_id: UUID,
+        delete_transactions: bool = Query(default=False),
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> None:
+    delete_recurring(
+        db=db,
+        user_id=current_user.id,
+        public_id=public_id,
+        delete_transactions=delete_transactions,
+    )
