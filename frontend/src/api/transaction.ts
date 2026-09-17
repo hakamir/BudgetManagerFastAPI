@@ -41,12 +41,12 @@ export interface TransactionWriteBase {
     label: string;
     description: string;
     booked_on: string;
-    amount: number; // je suppose amount sur la base commune — à confirmer via _TransactionWriteBase
+    amount: number;
+    currency: string;
 }
 
 export interface TransactionEntryWrite extends TransactionWriteBase {
     kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME;
-    currency: string;
     account_public_id: string;
     category_public_id: string;
 }
