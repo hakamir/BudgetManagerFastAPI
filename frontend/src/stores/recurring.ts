@@ -4,13 +4,15 @@ import {
   type RecurringTransaction,
   type RecurringTransactionCreate,
   userRecurringTransactionRequest,
-  createUserRecurringTransactionRequest,
+  createUserRecurringTransactionRequest, deleteUserRecurringTransactionRequest, type RecurringTransactionUpdate,
+  updateUserRecurringTransactionRequest,
 } from "@api/recurring.ts";
 import {getLocale} from "@utils/locale.ts";
 import type {TransactionKind} from "@api/transaction.ts";
 import type {Icon} from "@api/category.ts";
+import {useAccountStore} from "@stores/account.ts";
 
-interface RecurringTransactionView
+export interface RecurringTransactionView
   extends Omit<RecurringTransaction, 'postings'> {
   category: {
     public_id: string
@@ -140,6 +142,21 @@ const useRecurringStore = defineStore("recurring", () => {
     }
   }
 
+  const updateRecurring = async (publicId: string, payload: RecurringTransactionUpdate) => {
+    await updateUserRecurringTransactionRequest(publicId, payload, getLocale())
+    await refreshAfterMutation()
+  }
+
+  const deleteRecurring = async (publicId: string, delete_transactions: boolean = false) => {
+    await deleteUserRecurringTransactionRequest(publicId, delete_transactions)
+    await refreshAfterMutation()
+  }
+
+  const refreshAfterMutation = () => Promise.all([
+    fetchRecurringList(true),
+    useAccountStore().fetchUserAccounts(),
+  ])
+
   return {
     // Refs
     recurring,
@@ -152,6 +169,8 @@ const useRecurringStore = defineStore("recurring", () => {
     // CRUD
     fetchRecurringList,
     createRecurring,
+    updateRecurring,
+    deleteRecurring,
     // Filters
     setCategoryGroupFilter,
     setAccountFilter,

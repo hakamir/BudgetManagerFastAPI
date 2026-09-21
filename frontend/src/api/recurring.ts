@@ -117,6 +117,7 @@ export interface RecurringTransferWrite extends RecurringWriteBase {
 
 export type RecurringTransactionCreate = RecurringEntryWrite | RecurringTransferWrite
 
+
 export const createUserRecurringTransactionRequest = async (
   payload: RecurringTransactionCreate,
   locale: string = "en-US",
@@ -126,3 +127,24 @@ export const createUserRecurringTransactionRequest = async (
   });
 }
 
+export const deleteUserRecurringTransactionRequest = async (
+  publicId: string,
+  delete_transactions: boolean = false
+): Promise<void> => {
+  return api.delete(`/api/recurring/${publicId}`, {
+    params: {delete_transactions}
+  })
+}
+
+
+export type RecurringTransactionUpdate = RecurringTransactionCreate
+
+export const updateUserRecurringTransactionRequest = async (
+  publicId: string,
+  payload: RecurringTransactionUpdate,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.put<RecurringTransaction>(`/api/recurring/${publicId}`, payload, {
+    params: {locale},
+  });
+}

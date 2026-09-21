@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import useRecurringStore from "@stores/recurring.ts";
+import useRecurringStore, {type RecurringTransactionView} from "@stores/recurring.ts";
 import {computed, onMounted, onUnmounted, ref} from "vue";
 import {useAccountStore} from "@stores/account.ts";
 import {useCategoryStore} from "@stores/category.ts";
 import {getLocale} from "@utils/locale.ts";
-import type {RecurrenceUnit, RecurringTransactionCreate} from "@api/recurring.ts";
+import type {RecurrenceUnit, RecurringTransactionCreate, RecurringTransactionUpdate} from "@api/recurring.ts";
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import RecurringCreateModal from "@views/dashboard/components/recurring/RecurringCreateModal.vue";
+import RecurringDetailModal from "@views/dashboard/components/recurring/ReccuringDetailModal.vue";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 
 const accountStore = useAccountStore()
@@ -17,6 +18,14 @@ const isAddModalOpen = ref(false)
 
 const onRecurringSubmit = async (payload: RecurringTransactionCreate) => {
   await recurringStore.createRecurring(payload)
+}
+
+const onRecurringUpdate = async (publicId: string, payload: RecurringTransactionUpdate) => {
+  await recurringStore.updateRecurring(publicId, payload)
+}
+
+const onRecurringDelete = async (publicId: string) => {
+  await recurringStore.deleteRecurring(publicId)
 }
 
 const categories = computed(() => categoryStore.getAllCategories() as CategoryGroupsWithCategoriesByTransactionType)
@@ -130,6 +139,14 @@ const formatGroupDate = (date: string) => {
     year: 'numeric',
   })
 }
+
+const selectedRecurring = ref<RecurringTransactionView>()
+const detailModalOpen = ref(false)
+
+const selectRecurring = (item: RecurringTransactionView) => {
+  selectedRecurring.value = item
+  detailModalOpen.value = true
+}
 </script>
 
 <template>
@@ -161,10 +178,11 @@ const formatGroupDate = (date: string) => {
     >
       <div v-for="item in recurring"
            :key="item.public_id"
+           @click="selectRecurring(item)"
            class="group flex items-center justify-between gap-6 rounded-xl border-b
                border-zinc-100 px-3 py-4 transition-colors duration-150
                last:border-0 hover:bg-zinc-50/80 dark:border-white/5
-               dark:hover:bg-white/3"
+               dark:hover:bg-white/3 cursor-pointer"
       >
         <!-- Left -->
         <div class="flex min-w-0 items-center gap-4">
@@ -271,6 +289,13 @@ const formatGroupDate = (date: string) => {
         v-model="isAddModalOpen"
         :categories="categories"
         @submit="onRecurringSubmit"
+    />
+    <RecurringDetailModal
+        v-model="detailModalOpen"
+        :categories="categories"
+        :recurring="selectedRecurring"
+        @update="onRecurringUpdate"
+        @delete="onRecurringDelete"
     />
   </div>
 </template>
