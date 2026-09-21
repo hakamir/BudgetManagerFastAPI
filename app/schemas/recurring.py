@@ -98,3 +98,5 @@ RecurringTransactionCreate = Annotated[
     Union[RecurringEntryWrite, RecurringTransferWrite],
     Field(discriminator="kind"),
 ]
+
+RecurringTransactionUpdate = RecurringTransactionCreate

@@ -90,50 +90,64 @@ def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -
     )
 
 
+def _apply_scalar_fields(
+        recurring: RecurringTransaction,
+        payload: RecurringEntryWrite | RecurringTransferWrite,
+) -> None:
+    recurring.kind = payload.kind
+    recurring.currency = payload.currency
+    recurring.label = payload.label
+    recurring.description = payload.description
+    recurring.interval_unit = payload.interval_unit
+    recurring.interval_count = payload.interval_count
+    recurring.anchor_to_month_end = payload.anchor_to_month_end
+    recurring.start_date = payload.start_date
+    recurring.end_date = payload.end_date
+    recurring.max_occurrences = payload.max_occurrences
+
+
+def _build_postings(
+        db: Session,
+        user_id: int,
+        payload: RecurringEntryWrite | RecurringTransferWrite,
+) -> list[RecurringPosting]:
+    if payload.kind == TransactionKind.TRANSFER:
+        from_account = _resolve_account(db, user_id, payload.from_account_public_id)
+        to_account = _resolve_account(db, user_id, payload.to_account_public_id)
+
+        return [
+            RecurringPosting(account_id=from_account.id, amount=-payload.amount, currency=payload.currency),
+            RecurringPosting(account_id=to_account.id, amount=payload.amount, currency=payload.currency),
+        ]
+
+    category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
+    account = _resolve_account(db, user_id, payload.account_public_id)
+    account_amount, category_amount = _signed_amounts(payload.kind, payload.amount)
+
+    return [
+        RecurringPosting(category_id=category.id, amount=category_amount, currency=payload.currency),
+        RecurringPosting(account_id=account.id, amount=account_amount, currency=payload.currency),
+    ]
+
+
 def build_recurring_transaction(
         db: Session,
         user_id: int,
         payload: RecurringEntryWrite | RecurringTransferWrite,
 ) -> RecurringTransaction:
-    if payload.kind == TransactionKind.TRANSFER:
-        from_account = _resolve_account(db, user_id, payload.from_account_public_id)
-        to_account = _resolve_account(db, user_id, payload.to_account_public_id)
-
-        postings = [
-            RecurringPosting(account_id=from_account.id, amount=-payload.amount, currency=payload.currency),
-            RecurringPosting(account_id=to_account.id, amount=payload.amount, currency=payload.currency),
-        ]
-    else:
-        category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
-        account = _resolve_account(db, user_id, payload.account_public_id)
-        account_amount, category_amount = _signed_amounts(payload.kind, payload.amount)
-
-        postings = [
-            RecurringPosting(category_id=category.id, amount=category_amount, currency=payload.currency),
-            RecurringPosting(account_id=account.id, amount=account_amount, currency=payload.currency),
-        ]
-
-    return RecurringTransaction(
+    recurring = RecurringTransaction(
         created_by_id=user_id,
-        kind=payload.kind,
-        currency=payload.currency,
-        label=payload.label,
-        description=payload.description,
-        interval_unit=payload.interval_unit,
-        interval_count=payload.interval_count,
-        anchor_to_month_end=payload.anchor_to_month_end,
-        start_date=payload.start_date,
-        end_date=payload.end_date,
-        max_occurrences=payload.max_occurrences,
         occurrences_generated=0,
         next_run_on=payload.start_date,
         last_generated_on=None,
         is_active=True,
-        postings=postings,
     )
+    _apply_scalar_fields(recurring, payload)
+    recurring.postings = _build_postings(db, user_id, payload)
+    return recurring
 
 
-def get_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
+def _resolve_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
     stmt = (
         select(RecurringTransaction)
         .where(

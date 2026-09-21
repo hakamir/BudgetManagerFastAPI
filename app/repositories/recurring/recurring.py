@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.category import Category
 from app.models.recurring import RecurringPosting, RecurringTransaction
-from app.models.transaction import TransactionKind
+from app.models.transaction import TransactionKind, Transaction
 from app.repositories.recurring.queries import build_filters, compute_due_occurrences
 from app.repositories.recurring.resolvers import to_recurring_read, build_recurring_transaction, \
-    _instantiate_transaction, get_recurring, delete_transactions_for_recurring
-from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionCreate, RecurringTransactionRead
+    _instantiate_transaction, _resolve_recurring, delete_transactions_for_recurring, _apply_scalar_fields, \
+    _build_postings
+from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionCreate, \
+    RecurringTransactionRead, RecurringTransactionUpdate
 
 
 def list_recurring(
@@ -95,13 +97,64 @@ def create_recurring(
     return to_recurring_read(recurring, locale)
 
 
+def update_recurring(
+        db: Session,
+        user_id: int,
+        public_id: UUID,
+        payload: RecurringTransactionUpdate,
+        locale: str,
+):
+    recurring = _resolve_recurring(db, user_id, public_id)
+
+    _apply_scalar_fields(recurring, payload)
+    recurring.postings = _build_postings(db, user_id, payload)
+
+    today = date.today()
+    due_occurences, next_run = compute_due_occurrences(
+        payload.start_date,
+        payload.interval_unit,
+        payload.interval_count,
+        payload.anchor_to_month_end,
+        today,
+        payload.max_occurrences,
+        payload.end_date,
+    )
+
+    if payload.generate_previous_transactions and due_occurences:
+        already_booked = {
+            booked_on for (booked_on,) in (
+                db.query(Transaction.booked_on)
+                .filter(Transaction.recurring_transaction_id == recurring.id)
+                .all()
+            )
+        }
+        new_occurrences = [d for d in due_occurences if d not in already_booked]
+
+        if new_occurrences:
+            for booked_on in new_occurrences:
+                db.add(_instantiate_transaction(recurring, booked_on))
+            recurring.occurrences_generated += len(new_occurrences)
+            recurring.last_generated_on = new_occurrences[-1]
+
+    recurring.next_run_on = next_run
+
+    recurring.is_active = True
+    if payload.max_occurrences is not None and recurring.occurrences_generated >= payload.max_occurrences:
+        recurring.is_active = False
+    if payload.end_date is not None and next_run > payload.end_date:
+        recurring.is_active = False
+
+    db.commit()
+    db.refresh(recurring)
+    return to_recurring_read(recurring, locale)
+
 def delete_recurring(
         db: Session,
         user_id: int,
         delete_transactions: bool,
         public_id: UUID,
 ) -> None:
-    recurring = get_recurring(db, user_id, public_id)
+    recurring = _resolve_recurring(db, user_id, public_id)
     if delete_transactions:
         delete_transactions_for_recurring(db, recurring)
     db.delete(recurring)
