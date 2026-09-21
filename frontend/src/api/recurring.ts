@@ -100,6 +100,9 @@ export interface RecurringWriteBase {
   end_date?: string | null
   max_occurrences?: number | null
 
+  new_revision: boolean
+  revision_effective_from: string | null
+
   generate_previous_transactions: boolean
 }
 
@@ -147,4 +150,17 @@ export const updateUserRecurringTransactionRequest = async (
   return api.put<RecurringTransaction>(`/api/recurring/${publicId}`, payload, {
     params: {locale},
   });
+}
+
+export interface RecurringRevision {
+  public_id: string
+  effective_from: string
+  amount: string
+  currency: string
+}
+
+export const userRecurringRevisionRequest = async (
+  publicId: string
+): Promise<AxiosResponse<RecurringRevision[]>> => {
+  return api.get<RecurringRevision[]>(`/api/recurring/${publicId}/revisions`)
 }

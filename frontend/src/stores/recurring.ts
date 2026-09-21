@@ -5,7 +5,7 @@ import {
   type RecurringTransactionCreate,
   userRecurringTransactionRequest,
   createUserRecurringTransactionRequest, deleteUserRecurringTransactionRequest, type RecurringTransactionUpdate,
-  updateUserRecurringTransactionRequest,
+  updateUserRecurringTransactionRequest, type RecurringRevision, userRecurringRevisionRequest,
 } from "@api/recurring.ts";
 import {getLocale} from "@utils/locale.ts";
 import type {TransactionKind} from "@api/transaction.ts";
@@ -29,6 +29,7 @@ export interface RecurringTransactionView
 
 const useRecurringStore = defineStore("recurring", () => {
   const recurring = ref<RecurringTransactionView[]>([]);
+  const recurringRevision = ref<RecurringRevision[]>([]);
   const recurringLimit = 10
   const recurringOffset = ref(0)
   const recurringTotal = ref(0)
@@ -76,6 +77,15 @@ const useRecurringStore = defineStore("recurring", () => {
       recurringLoaded.value = true
     } finally {
       isLoadingRecurring.value = false
+    }
+  }
+
+  const fetchRecurringRevisionList = async (publicId: string) => {
+    try {
+      const res = await userRecurringRevisionRequest(publicId);
+      recurringRevision.value = res.data
+    } catch (error) {
+      console.error('Error fetching recurring revisions:', error);
     }
   }
 
@@ -160,6 +170,7 @@ const useRecurringStore = defineStore("recurring", () => {
   return {
     // Refs
     recurring,
+    recurringRevision,
     recurringTotal,
     isLoadingRecurring,
     isCreatingRecurring,
@@ -171,6 +182,7 @@ const useRecurringStore = defineStore("recurring", () => {
     createRecurring,
     updateRecurring,
     deleteRecurring,
+    fetchRecurringRevisionList,
     // Filters
     setCategoryGroupFilter,
     setAccountFilter,

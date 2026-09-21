@@ -6,7 +6,7 @@ import type {
   RecurrenceUnit,
   RecurringEntryWrite,
   RecurringTransferWrite,
-  RecurringTransactionUpdate,
+  RecurringTransactionUpdate, RecurringRevision,
 } from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
 import {useAccountStore} from '@stores/account.ts'
@@ -18,6 +18,7 @@ import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import NumberInput from "@components/inputs/NumberInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
+import {getLocale} from "@utils/locale.ts";
 
 type EntryType = 'expense' | 'income'
 type TransactionSelector = 'expense/income' | 'transfer'
@@ -27,6 +28,7 @@ type ViewMode = 'view' | 'edit' | 'confirm-delete'
 const props = defineProps<{
   modelValue: boolean
   recurring: RecurringTransactionView | undefined
+  revisions: RecurringRevision[]
   categories: CategoryGroupsWithCategoriesByTransactionType
 }>()
 
@@ -90,6 +92,8 @@ const form = ref({
   interval_count: 1,
   anchor_to_month_end: false,
   start_date: '',
+  new_revision: false,
+  revision_effective_from: '',
   generate_previous_transactions: false,
 })
 
@@ -136,6 +140,8 @@ watch(
         anchor_to_month_end: item.anchor_to_month_end,
         start_date: item.start_date,
         generate_previous_transactions: false,
+        new_revision: false,
+        revision_effective_from: new Date().toISOString().split('T')[0],
       }
 
       if (item.max_occurrences) {
@@ -233,6 +239,8 @@ const saveEdit = () => {
       currency: accountCurrency(form.value.from_account_public_id),
       from_account_public_id: form.value.from_account_public_id as string,
       to_account_public_id: form.value.to_account_public_id as string,
+      new_revision: form.value.new_revision,
+      revision_effective_from: form.value.revision_effective_from,
     } satisfies RecurringTransferWrite
   } else {
     payload = {
@@ -241,10 +249,13 @@ const saveEdit = () => {
       currency: accountCurrency(form.value.account_public_id),
       account_public_id: form.value.account_public_id as string,
       category_public_id: form.value.category_public_id as string,
+      new_revision: form.value.new_revision,
+      revision_effective_from: form.value.revision_effective_from,
     } satisfies RecurringEntryWrite
   }
 
   emit('update', props.recurring.public_id, payload)
+  mode.value = 'view'
   close()
 }
 
@@ -256,6 +267,7 @@ const confirmDelete = () => {
 
 const close = () => {
   emit('update:modelValue', false)
+  mode.value = 'view'
 }
 
 const title = computed(() => {
@@ -281,6 +293,24 @@ const viewAmount = computed(() => {
       ? Math.abs(Number(item.accounts.find((a) => Number(a.amount) < 0)?.amount ?? item.accounts[0]?.amount ?? 0))
       : Math.abs(Number(item.category?.amount ?? item.accounts[0]?.amount ?? 0))
 })
+
+const isCurrentRevision = (index: number) => {
+  const revision = props.revisions[index]
+  const nextRevision = props.revisions[index + 1]
+
+  const today = new Date().toISOString().slice(0, 10)
+
+  if (today < revision.effective_from) {
+    return false
+  }
+
+  if (!nextRevision) {
+    return true
+  }
+
+  return today < nextRevision.effective_from
+}
+
 </script>
 
 <template>
@@ -323,7 +353,7 @@ const viewAmount = computed(() => {
                 : 'text-zinc-900 dark:text-white'"
           >
             {{ recurring.kind === 'income' ? '+' : recurring.kind === 'expense' ? '-' : '' }}{{
-              viewAmount.toLocaleString('en-US', {
+              viewAmount.toLocaleString(getLocale(), {
                 style: 'currency',
                 currency: recurring.currency,
               })
@@ -377,6 +407,30 @@ const viewAmount = computed(() => {
           <div v-if="recurring.description" class="flex items-start justify-between gap-4">
             <span class="text-zinc-400 shrink-0">Description</span>
             <span class="text-zinc-700 dark:text-zinc-300 text-right">{{ recurring.description }}</span>
+          </div>
+        </div>
+        <div v-if="revisions"
+             class="flex flex-col gap-2 rounded-xl border border-zinc-100 dark:border-white/5 p-4 text-sm">
+          <span class="text-zinc-100 font-semibold text-base shrink-0">Revisions</span>
+          <div v-for="(revision, index) in revisions" :key="revision.public_id"
+               class="flex items-center justify-between gap-4 border border-zinc-100 dark:border-white/5 p-4 rounded-xl"
+               :class=" isCurrentRevision(index) ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'"
+          >
+            <div class="flex items-center gap-2">
+              <span class="shrink-0">{{ formatDate(revision.effective_from) }}</span>
+              <span v-if="isCurrentRevision(index)"
+                    class="rounded-full bg-cyant-100 px-2 py-0.5 text-[11px] font-medium
+                   text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300">
+                Current
+              </span>
+            </div>
+            <span>{{
+                Number(revision.amount).toLocaleString(getLocale(), {
+                  style: 'currency',
+                  currency: revision.currency
+                })
+              }}
+            </span>
           </div>
         </div>
       </div>
@@ -508,7 +562,8 @@ const viewAmount = computed(() => {
                 v-if="form.interval_unit === 'month'"
                 class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 ml-2 cursor-pointer"
             >
-              <input type="checkbox" v-model="form.anchor_to_month_end" class="rounded border-zinc-300 dark:border-white/20"/>
+              <input type="checkbox" v-model="form.anchor_to_month_end"
+                     class="rounded border-zinc-300 dark:border-white/20"/>
               Anchor to end of month
             </label>
           </div>
@@ -518,7 +573,7 @@ const viewAmount = computed(() => {
             <DayCalendar v-model:booked-from="form.start_date" v-model:booked-to="form.start_date"/>
           </div>
 
-          <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Ends</span>
             <div class="flex items-center gap-2 flex-wrap">
               <div class="inline-flex rounded-full bg-zinc-100 dark:bg-white/5 p-0.5 shrink-0">
@@ -558,6 +613,7 @@ const viewAmount = computed(() => {
                   v-if="endCondition === 'date'"
                   v-model:booked-from="endDate"
                   v-model:booked-to="endDate"
+                  width="7rem"
               />
 
               <input
@@ -573,9 +629,19 @@ const viewAmount = computed(() => {
           </div>
 
           <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
-            <input type="checkbox" v-model="form.generate_previous_transactions" class="rounded border-zinc-300 dark:border-white/20"/>
+            <input type="checkbox" v-model="form.generate_previous_transactions"
+                   class="rounded border-zinc-300 dark:border-white/20"/>
             Generate occurrences already due since the start date
           </label>
+          <div class="flex gap-4">
+            <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
+              <input type="checkbox" v-model="form.new_revision"
+                     class="rounded border-zinc-300 dark:border-white/20"/>
+              Generate new revision
+            </label>
+            <DayCalendar v-if="form.new_revision" v-model:booked-from="form.revision_effective_from"
+                         v-model:booked-to="form.revision_effective_from"/>
+          </div>
         </div>
       </div>
 

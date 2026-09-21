@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import useRecurringStore, {type RecurringTransactionView} from "@stores/recurring.ts";
-import {computed, onMounted, onUnmounted, ref} from "vue";
+import {computed, onMounted, onUnmounted, ref, watch} from "vue";
 import {useAccountStore} from "@stores/account.ts";
 import {useCategoryStore} from "@stores/category.ts";
 import {getLocale} from "@utils/locale.ts";
-import type {RecurrenceUnit, RecurringTransactionCreate, RecurringTransactionUpdate} from "@api/recurring.ts";
+import type {
+  RecurrenceUnit,
+  RecurringRevision,
+  RecurringTransactionCreate,
+  RecurringTransactionUpdate
+} from "@api/recurring.ts";
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import RecurringCreateModal from "@views/dashboard/components/recurring/RecurringCreateModal.vue";
-import RecurringDetailModal from "@views/dashboard/components/recurring/ReccuringDetailModal.vue";
+import RecurringDetailModal from "@views/dashboard/components/recurring/RecurringDetailModal.vue";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 
 const accountStore = useAccountStore()
@@ -141,12 +146,22 @@ const formatGroupDate = (date: string) => {
 }
 
 const selectedRecurring = ref<RecurringTransactionView>()
+const recurringRevisions = ref<RecurringRevision[]>([])
 const detailModalOpen = ref(false)
 
-const selectRecurring = (item: RecurringTransactionView) => {
+const selectRecurring = async (item: RecurringTransactionView) => {
+  await recurringStore.fetchRecurringRevisionList(item.public_id)
+  recurringRevisions.value = recurringStore.recurringRevision
   selectedRecurring.value = item
   detailModalOpen.value = true
 }
+
+watch(detailModalOpen, (isOpen) => {
+  if (!isOpen) {
+    selectedRecurring.value = undefined
+    recurringRevisions.value = []
+  }
+});
 </script>
 
 <template>
@@ -294,6 +309,7 @@ const selectRecurring = (item: RecurringTransactionView) => {
         v-model="detailModalOpen"
         :categories="categories"
         :recurring="selectedRecurring"
+        :revisions="recurringRevisions"
         @update="onRecurringUpdate"
         @delete="onRecurringDelete"
     />
