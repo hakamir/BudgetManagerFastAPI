@@ -10,6 +10,19 @@ from app.models.transaction import TransactionKind
 from app.schemas.transaction import Amount
 from app.schemas.icon import IconOut
 
+class RecurringTransactionRevisionRead(BaseModel):
+    public_id: UUID
+    effective_from: date
+    amount: Decimal
+    currency: str
+
+
+class RecurringRevisionCorrect(BaseModel):
+    model_config = {"extra": "forbid"}
+    amount: Decimal = Amount
+    currency: str
+    effective_from: date
+
 
 class RecurringPostingRead(BaseModel):
     account_public_id: UUID | None
@@ -67,12 +80,21 @@ class _RecurringWriteBase(BaseModel):
     end_date: date | None = None
     max_occurrences: int | None = None
 
+    new_revision: bool = False
+    revision_effective_from: date | None = None
+
     generate_previous_transactions: bool = False
 
     @model_validator(mode="after")
     def _check_dates(self):
         if self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("end_date must be on or after start_date")
+        return self
+
+    @model_validator(mode="after")
+    def _check_revision_effective_from(self):
+        if self.new_revision and self.revision_effective_from is None:
+            self.revision_effective_from = date.today()
         return self
 
 

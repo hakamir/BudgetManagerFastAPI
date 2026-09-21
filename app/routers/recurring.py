@@ -8,8 +8,9 @@ from starlette import status
 from app.api.deps import get_db, get_current_user
 from app.models import TransactionKind, User
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, \
-    RecurringTransactionCreate, RecurringTransactionUpdate
-from app.repositories.recurring import list_recurring, create_recurring, update_recurring, delete_recurring
+    RecurringTransactionCreate, RecurringTransactionUpdate, RecurringTransactionRevisionRead, RecurringRevisionCorrect
+from app.repositories.recurring import list_recurring, create_recurring, update_recurring, delete_recurring, \
+    list_recurring_revisions, correct_recurring_revision
 
 router = APIRouter(prefix="/api/recurring", tags=["recurring"])
 
@@ -41,6 +42,26 @@ def list_user_recurring(
         next_run_from=next_run_from,
         next_run_to=next_run_to,
     )
+
+
+@router.get("/{public_id}/revisions", response_model=list[RecurringTransactionRevisionRead])
+def list_user_recurring_revisions(
+        public_id: UUID,
+        db=Depends(get_db),
+        current_user=Depends(get_current_user)
+):
+    return list_recurring_revisions(db=db, user_id=current_user.id, public_id=public_id)
+
+
+@router.patch("/{public_id}/revisions/{revision_id}", response_model=RecurringTransactionRevisionRead)
+def correct_user_recurring_revision(
+        public_id: UUID,
+        revision_id: UUID,
+        payload: RecurringRevisionCorrect,
+        db=Depends(get_db),
+        current_user=Depends(get_current_user),
+):
+    return correct_recurring_revision(db, current_user.id, public_id, revision_id, payload)
 
 
 @router.post("", response_model=RecurringTransactionRead, status_code=status.HTTP_201_CREATED)

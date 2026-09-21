@@ -9,10 +9,11 @@ from starlette import status
 from app.models.category import Category
 from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead
 from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
-from app.models.recurring import RecurringPosting, RecurringTransaction
+from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
 from app.repositories.recurring.queries import visible_to_user
+from app.repositories.recurring.revisions import resolve_value_for_date, current_revision, first_revision
 
 
 def resolve_category_name(category: Category | None, locale: str) -> str | None:
@@ -48,16 +49,19 @@ def to_posting_read(posting: RecurringPosting, locale: str) -> RecurringPostingR
 
 
 def to_recurring_read(recurring: RecurringTransaction, locale: str) -> RecurringTransactionRead:
+    first = first_revision(recurring)
+    current = current_revision(recurring)
+
     return RecurringTransactionRead(
         public_id=recurring.public_id,
         kind=recurring.kind,
-        currency=recurring.currency,
+        currency=current.currency,
         label=recurring.label,
         description=recurring.description,
         interval_unit=recurring.interval_unit,
         interval_count=recurring.interval_count,
         anchor_to_month_end=recurring.anchor_to_month_end,
-        start_date=recurring.start_date,
+        start_date=first.effective_from,
         end_date=recurring.end_date,
         max_occurrences=recurring.max_occurrences,
         occurrences_generated=recurring.occurrences_generated,
@@ -68,13 +72,17 @@ def to_recurring_read(recurring: RecurringTransaction, locale: str) -> Recurring
     )
 
 
-def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -> Transaction:
+def _instantiate_transaction(
+        recurring: RecurringTransaction,
+        booked_on: date,
+        revisions_sorted: list[RecurringTransactionRevision],
+) -> Transaction:
+    value = resolve_value_for_date(revisions_sorted, booked_on)
+
     return Transaction(
         created_by_id=recurring.created_by_id,
         kind=recurring.kind,
-        currency=recurring.currency,
-        label=recurring.label,
-        description=recurring.description,
+        currency=value.currency,
         booked_on=booked_on,
         recurring_transaction_id=recurring.id,
         postings=[
@@ -82,26 +90,26 @@ def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -
                 account_id=rp.account_id,
                 category_id=rp.category_id,
                 attributed_to_id=rp.attributed_to_id,
-                amount=rp.amount,
-                currency=rp.currency,
+                # The sign (account debited/credited, from/to) is structured and
+                # never changes; only the magnitude varies depending on the revision.
+                amount=(1 if rp.amount >= 0 else -1) * value.amount,
+                currency=value.currency,
             )
             for rp in recurring.postings
         ],
     )
 
 
-def _apply_scalar_fields(
+def _apply_structural_fields(
         recurring: RecurringTransaction,
         payload: RecurringEntryWrite | RecurringTransferWrite,
 ) -> None:
     recurring.kind = payload.kind
-    recurring.currency = payload.currency
     recurring.label = payload.label
     recurring.description = payload.description
     recurring.interval_unit = payload.interval_unit
     recurring.interval_count = payload.interval_count
     recurring.anchor_to_month_end = payload.anchor_to_month_end
-    recurring.start_date = payload.start_date
     recurring.end_date = payload.end_date
     recurring.max_occurrences = payload.max_occurrences
 
@@ -142,7 +150,7 @@ def build_recurring_transaction(
         last_generated_on=None,
         is_active=True,
     )
-    _apply_scalar_fields(recurring, payload)
+    _apply_structural_fields(recurring, payload)
     recurring.postings = _build_postings(db, user_id, payload)
     return recurring
 
