@@ -221,7 +221,8 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
           </div>
           <div v-if="transaction.recurring_transaction" class="flex items-start justify-between gap-4">
             <span class="text-zinc-400 shrink-0">Recurring</span>
-            <span class="rounded-full bg-sky-100 px-2 py-0.5 text-[12px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+            <span
+                class="rounded-full bg-sky-100 px-2 py-0.5 text-[12px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
               {{ transaction.recurring_transaction.label }}
             </span>
           </div>
@@ -301,6 +302,19 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
       </div>
     </template>
 
+    <template v-else>
+      <!-- ============ ERROR ============ -->
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-3 rounded-xl border border-orange-200 dark:border-orange-900/40
+                    bg-orange-50 dark:bg-orange-900/10 p-4">
+          <LucideDynamicIcon name="question" :size="24" class-name="text-orange-500 shrink-0 mt-0.5"/>
+          <span class="text-sm text-orange-700 dark:text-orange-300">
+            Something went wrong.
+          </span>
+        </div>
+        <p class="text-sm text-orange-700 dark:text-orange-300 ps-4">Unable to find the transaction.</p>
+      </div>
+    </template>
     <template #footer>
       <!-- VIEW footer: delete / edit -->
       <div v-if="mode === 'view'" class="flex items-center justify-between gap-3">
