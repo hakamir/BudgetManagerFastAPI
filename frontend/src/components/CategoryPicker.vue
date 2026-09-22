@@ -8,6 +8,7 @@ const props = defineProps<{
   groups: CategoryGroupWithCategories[]
   accent: 'expense' | 'income'
   placeholder?: string
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -263,16 +264,18 @@ const hoverGroup = (groupId: string) => {
         type="button"
         @click.stop="toggle"
         @keydown="handleKeydown"
-        class="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 w-full sm:w-auto"
+        :disabled="disabled"
+        class="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full text-xs font-medium border transition-all
+        duration-150 w-full sm:w-auto disabled:cursor-not-allowed!"
         :class="
         selectedCategory
           ? accentClasses.selected
           : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-zinc-500 dark:text-zinc-400 hover:border-zinc-300'
       "
     >
-      <LucideDynamicIcon :name="selectedCategory?.icon?.src ?? 'shapes'" :size="14"/>
+      <LucideDynamicIcon v-if="!disabled" :name="selectedCategory?.icon?.src ?? 'shapes'" :size="14"/>
       {{ selectedCategory?.name ?? (placeholder ?? 'Category') }}
-      <LucideDynamicIcon name="chevron-down" :size="12" class-name="text-zinc-400"/>
+      <LucideDynamicIcon v-if="!disabled" name="chevron-down" :size="12" class-name="text-zinc-400"/>
     </button>
 
     <Teleport to="body">

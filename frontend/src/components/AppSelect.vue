@@ -12,6 +12,7 @@ const props = defineProps<{
   placeholder?: string
   searchable?: boolean
   options: SelectOption[]
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{ "update:modelValue": [string] }>()
@@ -81,11 +82,15 @@ onBeforeUnmount(() => {
     </label>
     <button type="button"
             @click="toggle"
-            class="flex items-center justify-between px-4 py-2.5 rounded-full border border-zinc-300 dark:border-white/10 bg-white dark:bg-zinc-950/50 text-zinc-900 dark:text-white transition hover:border-royalblue-400 focus:outline-none focus:ring-2 focus:ring-royalblue-500">
+            :disabled="disabled"
+            class="flex items-center justify-between px-4 py-2.5 rounded-full border border-zinc-300
+            dark:border-white/10 bg-white dark:bg-zinc-950/50 text-zinc-900 dark:text-white transition
+            hover:enabled:border-royalblue-400 focus:outline-none focus:ring-2 focus:ring-royalblue-500
+            disabled:opacity-50 disabled:cursor-not-allowed!">
       <span class="truncate">
         {{ selected?.label ?? placeholder ?? "Select..." }}
       </span>
-      <svg class="transition-transform duration-200"
+      <svg v-if="!disabled" class="transition-transform duration-200"
            :class="{ 'rotate-180': opened }"
            width="18"
            height="18"

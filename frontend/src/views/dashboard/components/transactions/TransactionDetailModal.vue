@@ -12,9 +12,10 @@ import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import NumberInput from "@components/inputs/NumberInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
+import useRecurringStore from "@stores/recurring.ts";
 
 type TransactionType = 'expense' | 'income' | 'transfer'
-type ViewMode = 'view' | 'edit' | 'confirm-delete'
+type ViewMode = 'view' | 'edit' | 'confirm-delete' | 'link-recurring'
 
 const props = defineProps<{
   modelValue: boolean
@@ -26,6 +27,7 @@ const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   update: [publicId: string, payload: TransactionUpdate]
   delete: [publicId: string]
+  linkRecurring: [publicId: string]
 }>()
 
 const mode = ref<ViewMode>('view')
@@ -35,9 +37,10 @@ watch(
     () => (mode.value = 'view'),
 )
 
-// --- accounts (nécessaires au payload complet, cf. TransactionReplace) ---
+// --- accounts ---
 
 const accountStore = useAccountStore()
+const recurringStore = useRecurringStore()
 
 onMounted(() => {
   if (accountStore.accounts.length === 0) {
@@ -50,6 +53,46 @@ const accountOptions = computed<SelectOption[]>(() =>
 )
 
 const selectedAccountId = ref<string | undefined>(undefined)
+
+const recurringOptions = computed<SelectOption[]>(() =>
+    recurringStore.recurring.map((r) => ({value: r.public_id, label: r.label})),
+)
+
+const selectedRecurringId = ref<string | undefined>(undefined)
+
+const selectedRecurring = computed(() =>
+    recurringStore.recurring.find((r) => r.public_id === selectedRecurringId.value) ?? null,
+)
+
+const selectedRecurringCategoryId = ref<string | null>(null)
+watch(selectedRecurring, (recurring) => {
+  selectedRecurringCategoryId.value = recurring?.category?.public_id ?? null
+})
+
+const selectedRecurringCategoryType = ref<'income' | 'expense'>('income')
+
+const findCategoryType = (categoryId: string | null): 'income' | 'expense' => {
+  if (!categoryId) return 'income'
+
+  if (
+      props.categories.expense.some(group =>
+          group.categories.some(category => category.public_id === categoryId)
+      )
+  ) {
+    return 'expense'
+  }
+
+  return 'income'
+}
+
+watch(selectedRecurringCategoryId, (categoryId) => {
+  selectedRecurringCategoryType.value = findCategoryType(categoryId)
+})
+
+const selectedRecurringAccountId = ref<string | null>(null)
+watch(selectedRecurring, (recurring) => {
+  selectedRecurringAccountId.value = recurring?.accounts[0].public_id ?? null
+})
 
 const selectedAccount = computed(() =>
     accountStore.accounts.find((a) => a.public_id === selectedAccountId.value) ?? null,
@@ -74,8 +117,8 @@ const form = ref({
   description: '',
 })
 
-// Le formulaire (et l'account picker) se réinitialise sur la transaction
-// affichée à chaque ouverture — y compris le compte, absent du form avant.
+// The form (and account picker) reinitialize on displayed transaction on each open — including the account,
+// absent from the form before.
 watch(
     () => props.transaction,
     (tx) => {
@@ -111,22 +154,16 @@ const isValid = computed(
         && !!selectedAccountId.value,
 )
 
-const startEdit = () => {
-  mode.value = 'edit'
-}
-
-const cancelEdit = () => {
-  mode.value = 'view'
-}
+const isValidLinkRecurring = computed(() => selectedRecurring === undefined)
 
 const saveEdit = () => {
   if (!isValid.value || !props.transaction || !selectedAccount.value) return
 
   const account = selectedAccount.value
 
-  // Remplacement complet (PUT = TransactionReplace = TransactionCreate) :
-  // le picker n'affiche que expense/income, donc ce modal ne produit jamais
-  // de payload transfer — l'union se réduit ici à TransactionEntryWrite.
+  // Complete replacement (PUT = TransactionReplace = TransactionCreate):
+  // the picker only shows expense/income, so this modal never produces
+  // a payload transfer — the union reduce itself here to TransactionEntryWrite.
   emit('update', props.transaction.public_id, {
     kind: form.value.type === 'income' ? TransactionKind.INCOME : TransactionKind.EXPENSE,
     category_public_id: form.value.category_public_id as string,
@@ -137,6 +174,13 @@ const saveEdit = () => {
     amount: form.value.amount as number,
     booked_on: form.value.booked_on,
   })
+  close()
+}
+
+const saveLinkRecurring = () => {
+  if (selectedRecurring === undefined || !props.transaction) return
+
+  emit('linkRecurring', props.transaction.public_id)
   close()
 }
 
@@ -153,12 +197,22 @@ const close = () => {
 const title = computed(() => {
   if (mode.value === 'edit') return 'Modify transaction'
   if (mode.value === 'confirm-delete') return 'Delete transaction'
+  if (mode.value === 'link-recurring') return 'Link to existing recurring'
   return 'Transaction details'
 })
 
 const categoryPickerType = computed<'expense' | 'income'>(() =>
     form.value.type === 'income' ? 'income' : 'expense',
 )
+
+const linkToExistingRecurring = () => {
+  mode.value = 'link-recurring'
+  if (!props.transaction) return
+  recurringStore.fetchRecurringList()
+}
+
+const differRecurringAmount = computed(() => form.value.amount !== Number(selectedRecurring.value?.accounts[0].amount))
+
 </script>
 
 <template>
@@ -287,10 +341,18 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
                  dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
                  placeholder:text-zinc-400"
         />
+        <div class="flex justify-end">
+          <button @click="linkToExistingRecurring"
+                  class="flex min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
+                 dark:bg-white/10 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
+                 placeholder:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5 transition">
+            Link to existing recurring
+          </button>
+        </div>
       </div>
 
       <!-- ============ DELETE CONFIRMATION ============ -->
-      <div v-else class="flex flex-col gap-3">
+      <div v-else-if="mode === 'confirm-delete'" class="flex flex-col gap-3">
         <div class="flex items-start gap-3 rounded-xl border border-red-200 dark:border-red-900/40
                     bg-red-50 dark:bg-red-900/10 p-4">
           <LucideDynamicIcon name="triangle-alert" :size="18" class-name="text-red-500 shrink-0 mt-0.5"/>
@@ -298,6 +360,55 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
             This action cannot be reversed. The transaction <strong>« {{ transaction.label }} »</strong> will be
             permanently deleted.
           </p>
+        </div>
+      </div>
+
+      <!-- ============ LINK TO RECURRING ============ -->
+      <div v-else class="flex flex-col gap-3">
+        <AppSelect
+            v-model="selectedRecurringId as string"
+            :options="recurringOptions"
+            placeholder="Choose recurring"
+        />
+        <div v-if="selectedRecurringId != undefined" class="flex flex-col gap-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <CategoryPicker
+                v-model="selectedRecurringCategoryId"
+                :groups="groupsFor(selectedRecurringCategoryType)"
+                :accent="selectedRecurringCategoryType"
+                placeholder="Choose the category"
+                disabled
+            />
+
+            <AppSelect
+                v-model="selectedRecurringAccountId as string"
+                :options="accountOptions"
+                placeholder="Choose account"
+                disabled
+            />
+          </div>
+
+          <div class="flex items-center gap-2">
+            <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on" disabled/>
+            <TextInput v-model="form.label" placeholder="Label" disabled/>
+            <NumberInput
+                v-model.number="form.amount"
+                :min="0"
+                :currency="transaction.currency"
+                :error="differRecurringAmount"
+                :disabled="true"
+            />
+          </div>
+
+          <input
+              v-model="form.description"
+              type="text"
+              placeholder="Description"
+              disabled
+              class="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
+                 dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
+                 placeholder:text-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
+          />
         </div>
       </div>
     </template>
@@ -329,7 +440,7 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
         </button>
         <button
             type="button"
-            @click="startEdit"
+            @click="mode = 'edit'"
             class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                  hover:opacity-90 transition"
         >
@@ -341,7 +452,7 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
       <div v-else-if="mode === 'edit'" class="flex items-center justify-end gap-2">
         <button
             type="button"
-            @click="cancelEdit"
+            @click="mode = 'view'"
             class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
         >
           Cancel
@@ -351,14 +462,14 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
             :disabled="!isValid"
             @click="saveEdit"
             class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
-                 disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 transition"
+                 disabled:opacity-30 disabled:cursor-not-allowed! hover:opacity-90 transition"
         >
           Save
         </button>
       </div>
 
       <!-- DELETE CONFIRM footer: cancel / confirm -->
-      <div v-else class="flex items-center justify-end gap-2">
+      <div v-else-if="mode === 'confirm-delete'" class="flex items-center justify-end gap-2">
         <button
             type="button"
             @click="mode = 'view'"
@@ -373,6 +484,31 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
         >
           Confirm deletion
         </button>
+      </div>
+
+      <div v-else class="flex items-center gap-2" :class="differRecurringAmount && selectedRecurring ? 'justify-between' : 'justify-end'">
+        <div v-if="differRecurringAmount && selectedRecurring" class="flex flex-col gap-1">
+          <span class="text-sm text-orange-500">Amount differs from recurring transaction.</span>
+          <span class="text-xs text-zinc-500">If it is intentional, please disregard this message.</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+              type="button"
+              @click="mode = 'edit'"
+              class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
+          >
+            Cancel
+          </button>
+          <button
+              type="button"
+              :disabled="!isValidLinkRecurring"
+              @click="saveLinkRecurring"
+              class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
+                 disabled:opacity-30 disabled:cursor-not-allowed! hover:opacity-90 transition"
+          >
+            Save
+          </button>
+        </div>
       </div>
     </template>
   </BaseModal>

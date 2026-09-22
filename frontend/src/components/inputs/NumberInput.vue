@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<{
   allowNegative?: boolean
   disabled?: boolean
   width?: string
+  error?: boolean
 }>(), {
   modelValue: null,
   currency: 'USD',
@@ -164,7 +165,8 @@ watch(
       class="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5
            py-1.5 text-sm font-mono tabular-nums text-right text-zinc-900 dark:text-white
            placeholder:text-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-      :class="currencyMeta.position === 'prefix' ? 'pl-6 pr-2.5' : 'pl-2.5 pr-7'"
+      :class="[currencyMeta.position === 'prefix' ? 'pl-6 pr-2.5' : 'pl-2.5 pr-7',
+      error ? 'bg-red-800/10! text-red-700!' : '']"
     />
 
     <span
