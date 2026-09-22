@@ -24,6 +24,7 @@ def _transaction_options():
         selectinload(Transaction.postings).joinedload(Posting.category).joinedload(Category.group),
         selectinload(Transaction.postings).joinedload(Posting.category).joinedload(Category.translations),
         selectinload(Transaction.postings).joinedload(Posting.category).joinedload(Category.icon),
+        selectinload(Transaction.recurring_transaction)
     )
 
 def _serialize(transaction: Transaction, locale: str) -> dict:
@@ -56,6 +57,14 @@ def _serialize(transaction: Transaction, locale: str) -> dict:
         "category": category,
         "account": serialize_account(account),
         "counterparty_account": serialize_account(counterparty_account) if counterparty_account else None,
+        "recurring_transaction": (
+            {
+                "public_id": transaction.recurring_transaction.public_id,
+                "label": transaction.recurring_transaction.label,
+            }
+            if transaction.recurring_transaction is not None
+            else None
+        ),
         "created_at": transaction.created_at,
         "updated_at": transaction.updated_at,
     }

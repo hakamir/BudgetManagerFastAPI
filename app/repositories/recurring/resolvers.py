@@ -83,6 +83,8 @@ def _instantiate_transaction(
         created_by_id=recurring.created_by_id,
         kind=recurring.kind,
         currency=value.currency,
+        label=recurring.label,
+        description=recurring.description,
         booked_on=booked_on,
         recurring_transaction_id=recurring.id,
         postings=[

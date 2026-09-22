@@ -75,6 +75,11 @@ TransactionCreate = Annotated[
 TransactionReplace = TransactionCreate
 
 
+class RecurringTransactionSummary(BaseModel):
+    public_id: UUID
+    label: str
+
+
 class TransactionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -106,6 +111,8 @@ class TransactionOut(BaseModel):
 
     # Transfers only: the destination account. None for an expense or an income.
     counterparty_account: AccountItemOut | None
+
+    recurring_transaction: RecurringTransactionSummary | None = None
 
     created_at: datetime
     updated_at: datetime
