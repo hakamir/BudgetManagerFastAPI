@@ -13,6 +13,12 @@ export const TransactionKind = {
 export type TransactionKind = typeof TransactionKind[keyof typeof TransactionKind]
 
 
+export interface RecurringTransactionSummary {
+    public_id: string;
+    label: string;
+}
+
+
 export interface TransactionForm {
     locale: string;
     total: number;
@@ -33,6 +39,7 @@ export interface Transaction {
     category: Category | null;
     account: AccountBase | null;
     counterparty_account: AccountBase | null;
+    recurring_transaction: RecurringTransactionSummary | null;
     created_at: Date;
     updated_at: Date;
 }

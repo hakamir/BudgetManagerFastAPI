@@ -219,6 +219,12 @@ const categoryPickerType = computed<'expense' | 'income'>(() =>
             <span class="text-zinc-400 shrink-0">Description</span>
             <span class="text-zinc-700 dark:text-zinc-300 text-right">{{ transaction.description }}</span>
           </div>
+          <div v-if="transaction.recurring_transaction" class="flex items-start justify-between gap-4">
+            <span class="text-zinc-400 shrink-0">Recurring</span>
+            <span class="rounded-full bg-sky-100 px-2 py-0.5 text-[12px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+              {{ transaction.recurring_transaction.label }}
+            </span>
+          </div>
         </div>
       </div>
 

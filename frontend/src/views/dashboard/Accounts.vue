@@ -532,9 +532,17 @@ const getTransactionSign = (tx: Transaction): '+' | '-' | '' => {
                 <span class="text-sm text-zinc-900 dark:text-white">{{ tx.label }}</span>
 
                 <span v-if="tx.category" class="text-xs text-zinc-500 dark:text-zinc-500">{{ tx.category.name }}</span>
-                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id !== selectedAccountId" class="text-xs text-zinc-500 dark:text-zinc-500">Transferred to  {{ tx.counterparty_account?.label }}</span>
-                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id === selectedAccountId" class="text-xs text-zinc-500 dark:text-zinc-500">Transferred from {{ tx.account?.label }}</span>
+                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id !== selectedAccountId"
+                      class="text-xs text-zinc-500 dark:text-zinc-500">
+                  Transferred to  {{ tx.counterparty_account?.label }}
+                </span>
+                <span v-else-if="tx.kind === 'transfer' && tx.counterparty_account?.public_id === selectedAccountId"
+                      class="text-xs text-zinc-500 dark:text-zinc-500">Transferred from {{ tx.account?.label }}</span>
               </div>
+              <span v-if="tx.recurring_transaction"
+                    class="rounded-full bg-sky-100 px-2 py-0.5 text-[12px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                {{ tx.recurring_transaction.label }}
+              </span>
             </div>
 
             <span class="font-mono text-sm tabular-nums"
