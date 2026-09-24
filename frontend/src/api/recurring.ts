@@ -86,7 +86,7 @@ export const userRecurringTransactionRequest = async ({
   });
 }
 
-export interface RecurringWriteBase {
+export interface RecurringCreateBase {
   amount: number
   label: string
   description?: string | null
@@ -106,19 +106,52 @@ export interface RecurringWriteBase {
   generate_previous_transactions: boolean
 }
 
-export interface RecurringEntryWrite extends RecurringWriteBase {
+export interface RecurringUpdateBase {
+  amount: number
+  label: string
+  description?: string | null
+  currency: string
+
+  interval_unit: RecurrenceUnit
+  interval_count: number
+  anchor_to_month_end: boolean
+
+  end_date?: string | null
+  max_occurrences?: number | null
+
+  new_revision: boolean
+  revision_effective_from: string | null
+
+  generate_previous_transactions: boolean
+}
+
+export interface RecurringEntryWrite extends RecurringCreateBase {
   kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME
   account_public_id: string
   category_public_id: string
 }
 
-export interface RecurringTransferWrite extends RecurringWriteBase {
+export interface RecurringTransferWrite extends RecurringCreateBase {
+  kind: typeof TransactionKind.TRANSFER
+  from_account_public_id: string
+  to_account_public_id: string
+}
+
+export interface RecurringEntryUpdate extends RecurringUpdateBase {
+  kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME
+  account_public_id: string
+  category_public_id: string
+}
+
+export interface RecurringTransferUpdate extends RecurringUpdateBase {
   kind: typeof TransactionKind.TRANSFER
   from_account_public_id: string
   to_account_public_id: string
 }
 
 export type RecurringTransactionCreate = RecurringEntryWrite | RecurringTransferWrite
+
+export type RecurringTransactionUpdate = RecurringEntryUpdate | RecurringTransferUpdate
 
 
 export const createUserRecurringTransactionRequest = async (
@@ -138,9 +171,6 @@ export const deleteUserRecurringTransactionRequest = async (
     params: {delete_transactions}
   })
 }
-
-
-export type RecurringTransactionUpdate = RecurringTransactionCreate
 
 export const updateUserRecurringTransactionRequest = async (
   publicId: string,

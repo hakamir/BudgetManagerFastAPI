@@ -3,10 +3,7 @@ import {ref, computed, watch, onMounted} from 'vue'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
 import {TransactionKind} from '@api/transaction.ts'
 import type {
-  RecurrenceUnit,
-  RecurringEntryWrite,
-  RecurringTransferWrite,
-  RecurringTransactionUpdate, RecurringRevision,
+  RecurrenceUnit, RecurringTransactionUpdate, RecurringRevision, RecurringTransferUpdate, RecurringEntryUpdate,
 } from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
 import {useAccountStore} from '@stores/account.ts'
@@ -91,7 +88,6 @@ const form = ref({
   interval_unit: 'month' as RecurrenceUnit,
   interval_count: 1,
   anchor_to_month_end: false,
-  start_date: '',
   new_revision: false,
   revision_effective_from: '',
   generate_previous_transactions: false,
@@ -138,10 +134,9 @@ watch(
         interval_unit: item.interval_unit,
         interval_count: item.interval_count,
         anchor_to_month_end: item.anchor_to_month_end,
-        start_date: item.start_date,
-        generate_previous_transactions: false,
         new_revision: false,
-        revision_effective_from: new Date().toISOString().split('T')[0],
+        revision_effective_from: '',
+        generate_previous_transactions: false,
       }
 
       if (item.max_occurrences) {
@@ -181,7 +176,10 @@ const currentCurrency = computed(() =>
 // --- validation ---------------------------------------------------
 
 const isEndConditionValid = computed(() => {
-  if (endCondition.value === 'date') return !!endDate.value && endDate.value >= form.value.start_date
+  if (endCondition.value === 'date') {
+    if (!props.recurring || !endDate.value) return false
+    return endDate.value >= props.recurring.start_date
+  }
   if (endCondition.value === 'occurrences') return typeof maxOccurrences.value === 'number' && maxOccurrences.value > 0
   return true
 })
@@ -189,9 +187,9 @@ const isEndConditionValid = computed(() => {
 const isValid = computed(() => {
   if (!form.value.label.trim()) return false
   if (typeof form.value.amount !== 'number' || form.value.amount <= 0) return false
-  if (!form.value.start_date) return false
   if (!form.value.interval_count || form.value.interval_count <= 0) return false
   if (!isEndConditionValid.value) return false
+  if (form.value.new_revision && !form.value.revision_effective_from) return false
 
   if (selectedTransactionType.value === 'transfer') {
     return !!form.value.from_account_public_id
@@ -222,16 +220,15 @@ const saveEdit = () => {
     interval_unit: form.value.interval_unit,
     interval_count: form.value.interval_count,
     anchor_to_month_end: form.value.interval_unit === 'month' ? form.value.anchor_to_month_end : false,
-    start_date: form.value.start_date,
     end_date: endCondition.value === 'date' ? endDate.value : null,
     max_occurrences: endCondition.value === 'occurrences' ? maxOccurrences.value : null,
+    new_revision: form.value.new_revision,
+    revision_effective_from: form.value.new_revision ? form.value.revision_effective_from : null,
     generate_previous_transactions: form.value.generate_previous_transactions,
   }
 
   let payload: RecurringTransactionUpdate
 
-  // Remplacement complet (PUT = RecurringTransactionUpdate = RecurringTransactionCreate) :
-  // selon l'onglet actif, on ne peut produire qu'un payload entry OU transfer.
   if (selectedTransactionType.value === 'transfer') {
     payload = {
       ...base,
@@ -239,9 +236,7 @@ const saveEdit = () => {
       currency: accountCurrency(form.value.from_account_public_id),
       from_account_public_id: form.value.from_account_public_id as string,
       to_account_public_id: form.value.to_account_public_id as string,
-      new_revision: form.value.new_revision,
-      revision_effective_from: form.value.revision_effective_from,
-    } satisfies RecurringTransferWrite
+    } satisfies RecurringTransferUpdate
   } else {
     payload = {
       ...base,
@@ -249,9 +244,7 @@ const saveEdit = () => {
       currency: accountCurrency(form.value.account_public_id),
       account_public_id: form.value.account_public_id as string,
       category_public_id: form.value.category_public_id as string,
-      new_revision: form.value.new_revision,
-      revision_effective_from: form.value.revision_effective_from,
-    } satisfies RecurringEntryWrite
+    } satisfies RecurringEntryUpdate
   }
 
   emit('update', props.recurring.public_id, payload)
@@ -569,8 +562,9 @@ const isCurrentRevision = (index: number) => {
           </div>
 
           <div class="flex items-center gap-2">
-            <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400 w-14 shrink-0">Starts</span>
-            <DayCalendar v-model:booked-from="form.start_date" v-model:booked-to="form.start_date"/>
+            <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400 w-14 shrink-0">Revision date</span>
+            <DayCalendar v-if="form.new_revision" v-model:booked-from="form.revision_effective_from"
+                         v-model:booked-to="form.revision_effective_from"/>
           </div>
 
           <div class="flex items-center gap-2">
@@ -631,16 +625,14 @@ const isCurrentRevision = (index: number) => {
           <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
             <input type="checkbox" v-model="form.generate_previous_transactions"
                    class="rounded border-zinc-300 dark:border-white/20"/>
-            Generate occurrences already due since the start date
+            Generate occurrences already due since the effective date
           </label>
           <div class="flex gap-4">
             <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
               <input type="checkbox" v-model="form.new_revision"
                      class="rounded border-zinc-300 dark:border-white/20"/>
-              Generate new revision
+              Create new revision
             </label>
-            <DayCalendar v-if="form.new_revision" v-model:booked-from="form.revision_effective_from"
-                         v-model:booked-to="form.revision_effective_from"/>
           </div>
         </div>
       </div>

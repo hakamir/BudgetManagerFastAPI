@@ -64,7 +64,7 @@ class RecurringTransactionListResponse(BaseModel):
     offset: int
 
 
-class _RecurringWriteBase(BaseModel):
+class _RecurringCreateBase(BaseModel):
     model_config = {"extra": "forbid"}
 
     amount: Decimal = Amount
@@ -94,17 +94,62 @@ class _RecurringWriteBase(BaseModel):
     @model_validator(mode="after")
     def _check_revision_effective_from(self):
         if self.new_revision and self.revision_effective_from is None:
-            self.revision_effective_from = date.today()
+            raise ValueError("revision_effective_from is required when new_revision is true")
         return self
 
 
-class RecurringEntryWrite(_RecurringWriteBase):
+class _RecurringUpdateBase(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    amount: Decimal = Amount
+    label: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=255)
+    currency: str
+
+    interval_unit: RecurrenceUnit
+    interval_count: int = Field(default=1, gt=0)
+    anchor_to_month_end: bool = False
+
+    end_date: date | None = None
+    max_occurrences: int | None = None
+
+    new_revision: bool = False
+    revision_effective_from: date | None = None
+
+    generate_previous_transactions: bool = False
+
+    @model_validator(mode="after")
+    def _check_revision_effective_from(self):
+        if self.new_revision and self.revision_effective_from is None:
+            raise ValueError("revision_effective_from is required when new_revision is true")
+        return self
+
+
+class RecurringEntryWrite(_RecurringCreateBase):
     kind: Literal[TransactionKind.EXPENSE, TransactionKind.INCOME]
     account_public_id: UUID
     category_public_id: UUID
 
 
-class RecurringTransferWrite(_RecurringWriteBase):
+class RecurringTransferWrite(_RecurringCreateBase):
+    kind: Literal[TransactionKind.TRANSFER]
+    from_account_public_id: UUID
+    to_account_public_id: UUID
+
+    @model_validator(mode="after")
+    def _distinct_accounts(self):
+        if self.from_account_public_id == self.to_account_public_id:
+            raise ValueError("from_account_public_id and to_account_public_id must differ")
+        return self
+
+
+class RecurringEntryUpdate(_RecurringUpdateBase):
+    kind: Literal[TransactionKind.EXPENSE, TransactionKind.INCOME]
+    account_public_id: UUID
+    category_public_id: UUID
+
+
+class RecurringTransferUpdate(_RecurringUpdateBase):
     kind: Literal[TransactionKind.TRANSFER]
     from_account_public_id: UUID
     to_account_public_id: UUID
@@ -121,4 +166,8 @@ RecurringTransactionCreate = Annotated[
     Field(discriminator="kind"),
 ]
 
-RecurringTransactionUpdate = RecurringTransactionCreate
+
+RecurringTransactionUpdate = Annotated[
+    Union[RecurringEntryUpdate, RecurringTransferUpdate],
+    Field(discriminator="kind"),
+]
