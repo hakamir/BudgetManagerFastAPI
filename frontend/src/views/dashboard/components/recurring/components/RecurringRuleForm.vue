@@ -65,13 +65,13 @@ const submit = () => {
                   class="px-2.5 py-1 rounded-full text-[11px] font-medium transition"
                   :class="rule.entryType.value === 'expense'
                     ? 'bg-white dark:bg-zinc-800 text-orange-600 dark:text-orange-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400'">
-            Dépense
+            Expense
           </button>
           <button type="button" @click="rule.setEntryType('income')"
                   class="px-2.5 py-1 rounded-full text-[11px] font-medium transition"
                   :class="rule.entryType.value === 'income'
                     ? 'bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400'">
-            Revenu
+            Income
           </button>
         </div>
         <CategoryPicker v-model="rule.form.value.category_public_id" :groups="rule.groupsFor.value"
@@ -146,12 +146,12 @@ const submit = () => {
     <div class="flex items-center justify-end gap-2">
       <button type="button" @click="emit('cancel')"
               class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition">
-        Annuler
+        Cancel
       </button>
       <button type="button" :disabled="!rule.isValid.value || isSaving" @click="submit"
               class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                      disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 transition">
-        Enregistrer
+        Save
       </button>
     </div>
   </div>
