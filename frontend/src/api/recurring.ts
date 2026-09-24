@@ -11,7 +11,6 @@ export interface RecurringPosting {
   category_name: string | null
   attributed_to_public_id: string | null
   amount: string
-  currency: string
   icon: Icon | null
 }
 
@@ -100,28 +99,6 @@ export interface RecurringCreateBase {
   end_date?: string | null
   max_occurrences?: number | null
 
-  new_revision: boolean
-  revision_effective_from: string | null
-
-  generate_previous_transactions: boolean
-}
-
-export interface RecurringUpdateBase {
-  amount: number
-  label: string
-  description?: string | null
-  currency: string
-
-  interval_unit: RecurrenceUnit
-  interval_count: number
-  anchor_to_month_end: boolean
-
-  end_date?: string | null
-  max_occurrences?: number | null
-
-  new_revision: boolean
-  revision_effective_from: string | null
-
   generate_previous_transactions: boolean
 }
 
@@ -137,60 +114,104 @@ export interface RecurringTransferWrite extends RecurringCreateBase {
   to_account_public_id: string
 }
 
-export interface RecurringEntryUpdate extends RecurringUpdateBase {
-  kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME
-  account_public_id: string
-  category_public_id: string
-}
-
-export interface RecurringTransferUpdate extends RecurringUpdateBase {
-  kind: typeof TransactionKind.TRANSFER
-  from_account_public_id: string
-  to_account_public_id: string
-}
-
 export type RecurringTransactionCreate = RecurringEntryWrite | RecurringTransferWrite
-
-export type RecurringTransactionUpdate = RecurringEntryUpdate | RecurringTransferUpdate
-
 
 export const createUserRecurringTransactionRequest = async (
   payload: RecurringTransactionCreate,
   locale: string = "en-US",
 ): Promise<AxiosResponse<RecurringTransaction>> => {
-  return api.post<RecurringTransaction>("/api/recurring", payload, {
-    params: {locale},
-  });
+  return api.post<RecurringTransaction>("/api/recurring", payload, {params: {locale}});
+}
+
+
+export interface RecurringStructuralBase {
+  label: string
+  description?: string | null
+
+  interval_unit: RecurrenceUnit
+  interval_count: number
+  anchor_to_month_end: boolean
+
+  end_date?: string | null
+  max_occurrences?: number | null
+
+  generate_previous_transactions: boolean
+}
+
+export interface RecurringEntryStructuralUpdate extends RecurringStructuralBase {
+  kind: typeof TransactionKind.EXPENSE | typeof TransactionKind.INCOME
+  account_public_id: string
+  category_public_id: string
+}
+
+export interface RecurringTransferStructuralUpdate extends RecurringStructuralBase {
+  kind: typeof TransactionKind.TRANSFER
+  from_account_public_id: string
+  to_account_public_id: string
+}
+
+export type RecurringTransactionStructuralUpdate =
+  RecurringEntryStructuralUpdate | RecurringTransferStructuralUpdate
+
+export const updateUserRecurringStructuralRequest = async (
+  publicId: string,
+  payload: RecurringTransactionStructuralUpdate,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.patch<RecurringTransaction>(`/api/recurring/${publicId}`, payload, {params: {locale}});
 }
 
 export const deleteUserRecurringTransactionRequest = async (
   publicId: string,
   delete_transactions: boolean = false
 ): Promise<void> => {
-  return api.delete(`/api/recurring/${publicId}`, {
-    params: {delete_transactions}
-  })
-}
-
-export const updateUserRecurringTransactionRequest = async (
-  publicId: string,
-  payload: RecurringTransactionUpdate,
-  locale: string = "en-US",
-): Promise<AxiosResponse<RecurringTransaction>> => {
-  return api.put<RecurringTransaction>(`/api/recurring/${publicId}`, payload, {
-    params: {locale},
-  });
+  return api.delete(`/api/recurring/${publicId}`, {params: {delete_transactions}})
 }
 
 export interface RecurringRevision {
   public_id: string
   effective_from: string
   amount: string
-  currency: string
+}
+
+export interface RecurringRevisionCreate {
+  amount: number
+  effective_from: string
+  generate_previous_transactions: boolean
+}
+
+export interface RecurringRevisionCorrect {
+  amount: number
+  effective_from: string
 }
 
 export const userRecurringRevisionRequest = async (
   publicId: string
 ): Promise<AxiosResponse<RecurringRevision[]>> => {
   return api.get<RecurringRevision[]>(`/api/recurring/${publicId}/revisions`)
+}
+
+export const createUserRecurringRevisionRequest = async (
+  publicId: string,
+  payload: RecurringRevisionCreate,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.post<RecurringTransaction>(`/api/recurring/${publicId}/revisions`, payload, {params: {locale}})
+}
+
+export const correctUserRecurringRevisionRequest = async (
+  publicId: string,
+  revisionId: string,
+  payload: RecurringRevisionCorrect,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.patch<RecurringTransaction>(`/api/recurring/${publicId}/revisions/${revisionId}`, payload, {params: {locale}})
+}
+
+export const deleteUserRecurringRevisionRequest = async (
+  publicId: string,
+  revisionId: string,
+  locale: string = "en-US",
+): Promise<AxiosResponse<RecurringTransaction>> => {
+  return api.delete<RecurringTransaction>(`/api/recurring/${publicId}/revisions/${revisionId}`, {params: {locale}})
 }
