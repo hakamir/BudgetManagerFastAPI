@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -7,13 +8,15 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models.category import Category
-from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead
+from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead, RecurringEntryStructuralUpdate, \
+    RecurringTransferStructuralUpdate
 from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
-from app.repositories.recurring.queries import visible_to_user
-from app.repositories.recurring.revisions import resolve_value_for_date, current_revision, first_revision
+from app.repositories.recurring.queries import visible_to_user, compute_due_occurrences
+from app.repositories.recurring.revisions import resolve_value_for_date, current_revision, first_revision, \
+    list_revisions
 
 
 def resolve_category_name(category: Category | None, locale: str) -> str | None:
@@ -36,14 +39,14 @@ def resolve_category_name(category: Category | None, locale: str) -> str | None:
     return translations[0].name
 
 
-def to_posting_read(posting: RecurringPosting, locale: str) -> RecurringPostingRead:
+def to_posting_read(posting: RecurringPosting, current: RecurringTransactionRevision,
+                    locale: str) -> RecurringPostingRead:
     return RecurringPostingRead(
         account_public_id=posting.account.public_id if posting.account else None,
         category_public_id=posting.category.public_id if posting.category else None,
         category_name=resolve_category_name(posting.category, locale),
         attributed_to_public_id=posting.attributed_to.public_id if posting.attributed_to else None,
-        amount=posting.amount,
-        currency=posting.currency,
+        amount=posting.sign * current.amount,
         icon=posting.category.icon if posting.category else None,
     )
 
@@ -55,7 +58,7 @@ def to_recurring_read(recurring: RecurringTransaction, locale: str) -> Recurring
     return RecurringTransactionRead(
         public_id=recurring.public_id,
         kind=recurring.kind,
-        currency=current.currency,
+        currency=recurring.currency,
         label=recurring.label,
         description=recurring.description,
         interval_unit=recurring.interval_unit,
@@ -68,7 +71,7 @@ def to_recurring_read(recurring: RecurringTransaction, locale: str) -> Recurring
         next_run_on=recurring.next_run_on,
         last_generated_on=recurring.last_generated_on,
         is_active=recurring.is_active,
-        postings=[to_posting_read(p, locale) for p in recurring.postings],
+        postings=[to_posting_read(p, current, locale) for p in recurring.postings],
     )
 
 
@@ -82,7 +85,7 @@ def _instantiate_transaction(
     return Transaction(
         created_by_id=recurring.created_by_id,
         kind=recurring.kind,
-        currency=value.currency,
+        currency=recurring.currency,
         label=recurring.label,
         description=recurring.description,
         booked_on=booked_on,
@@ -92,10 +95,8 @@ def _instantiate_transaction(
                 account_id=rp.account_id,
                 category_id=rp.category_id,
                 attributed_to_id=rp.attributed_to_id,
-                # The sign (account debited/credited, from/to) is structured and
-                # never changes; only the magnitude varies depending on the revision.
-                amount=(1 if rp.amount >= 0 else -1) * value.amount,
-                currency=value.currency,
+                amount=rp.sign * value.amount,
+                currency=recurring.currency,
             )
             for rp in recurring.postings
         ],
@@ -104,7 +105,7 @@ def _instantiate_transaction(
 
 def _apply_structural_fields(
         recurring: RecurringTransaction,
-        payload: RecurringEntryWrite | RecurringTransferWrite,
+        payload: RecurringEntryStructuralUpdate | RecurringTransferStructuralUpdate,
 ) -> None:
     recurring.kind = payload.kind
     recurring.label = payload.label
@@ -116,27 +117,31 @@ def _apply_structural_fields(
     recurring.max_occurrences = payload.max_occurrences
 
 
+def _signs_for_kind(kind: TransactionKind) -> tuple[int, int]:
+    account_amount, category_amount = _signed_amounts(kind, Decimal("1"))
+    return (1 if account_amount >= 0 else -1), (1 if category_amount >= 0 else -1)
+
+
 def _build_postings(
         db: Session,
         user_id: int,
-        payload: RecurringEntryWrite | RecurringTransferWrite,
+        payload,
 ) -> list[RecurringPosting]:
     if payload.kind == TransactionKind.TRANSFER:
         from_account = _resolve_account(db, user_id, payload.from_account_public_id)
         to_account = _resolve_account(db, user_id, payload.to_account_public_id)
-
         return [
-            RecurringPosting(account_id=from_account.id, amount=-payload.amount, currency=payload.currency),
-            RecurringPosting(account_id=to_account.id, amount=payload.amount, currency=payload.currency),
+            RecurringPosting(account_id=from_account.id, sign=-1),
+            RecurringPosting(account_id=to_account.id, sign=1),
         ]
 
     category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
     account = _resolve_account(db, user_id, payload.account_public_id)
-    account_amount, category_amount = _signed_amounts(payload.kind, payload.amount)
+    account_sign, category_sign = _signs_for_kind(payload.kind)
 
     return [
-        RecurringPosting(category_id=category.id, amount=category_amount, currency=payload.currency),
-        RecurringPosting(account_id=account.id, amount=account_amount, currency=payload.currency),
+        RecurringPosting(category_id=category.id, sign=category_sign),
+        RecurringPosting(account_id=account.id, sign=account_sign),
     ]
 
 
@@ -147,6 +152,7 @@ def build_recurring_transaction(
 ) -> RecurringTransaction:
     recurring = RecurringTransaction(
         created_by_id=user_id,
+        currency=payload.currency,
         occurrences_generated=0,
         next_run_on=payload.start_date,
         last_generated_on=None,
@@ -155,6 +161,41 @@ def build_recurring_transaction(
     _apply_structural_fields(recurring, payload)
     recurring.postings = _build_postings(db, user_id, payload)
     return recurring
+
+
+def sync_schedule(db: Session, recurring: RecurringTransaction, *, generate_backfill: bool) -> None:
+    """Recalcule next_run_on / is_active since origin (1st revision), and backfill if requested. To call after any
+    mutation touching revisions or structural fields of scheduling."""
+    revisions_sorted = list_revisions(recurring)
+    origin_date = revisions_sorted[0].effective_from
+    today = date.today()
+
+    due_occurrences, next_run = compute_due_occurrences(
+        origin_date, recurring.interval_unit, recurring.interval_count,
+        recurring.anchor_to_month_end, today, recurring.max_occurrences, recurring.end_date,
+    )
+
+    if generate_backfill and due_occurrences:
+        already_booked = {
+            booked_on for (booked_on,) in (
+                db.query(Transaction.booked_on)
+                .filter(Transaction.recurring_transaction_id == recurring.id)
+                .all()
+            )
+        }
+        new_occurrences = [d for d in due_occurrences if d not in already_booked]
+        if new_occurrences:
+            for booked_on in new_occurrences:
+                db.add(_instantiate_transaction(recurring, booked_on, revisions_sorted))
+            recurring.occurrences_generated += len(new_occurrences)
+            recurring.last_generated_on = new_occurrences[-1]
+
+    recurring.next_run_on = next_run
+    recurring.is_active = True
+    if recurring.max_occurrences is not None and recurring.occurrences_generated >= recurring.max_occurrences:
+        recurring.is_active = False
+    if recurring.end_date is not None and next_run > recurring.end_date:
+        recurring.is_active = False
 
 
 def _resolve_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:

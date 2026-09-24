@@ -45,7 +45,6 @@ def seed_initial_revision(
     revision = RecurringTransactionRevision(
         effective_from=payload.start_date,
         amount=payload.amount,
-        currency=payload.currency,
         created_by_id=user_id,
     )
     recurring.revisions.append(revision)
@@ -58,22 +57,20 @@ def correct_revision(
         *,
         effective_from: date,
         amount: Decimal,
-        currency: str,
 ) -> RecurringTransactionRevision:
     revision = next((r for r in recurring.revisions if r.public_id == revision_id), None)
 
     if revision is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found", )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found")
 
-    conflicting_revision = next(
+    conflicting = next(
         (r for r in recurring.revisions if r.id != revision.id and r.effective_from == effective_from), None)
 
-    if conflicting_revision is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "A revision already exists for this effective date",)
+    if conflicting is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A revision already exists for this effective date")
 
     revision.effective_from = effective_from
     revision.amount = amount
-    revision.currency = currency
 
     return revision
 
@@ -85,23 +82,30 @@ def add_revision(
         *,
         effective_from: date,
         amount: Decimal,
-        currency: str,
 ) -> RecurringTransactionRevision:
-    """Deux appels le même jour = correction implicite (cohérent avec la
-    contrainte unique (recurring_transaction_id, effective_from))."""
     existing = next((r for r in recurring.revisions if r.effective_from == effective_from), None)
     if existing:
-        existing.amount, existing.currency = amount, currency
-        revision = existing
-    else:
-        revision = RecurringTransactionRevision(
-            recurring_transaction_id=recurring.id,
-            effective_from=effective_from,
-            amount=amount, currency=currency,
-            created_by_id=user_id,
-        )
-        db.add(revision)
-        db.flush()
-        recurring.revisions.append(revision)
+        existing.amount = amount
+        return existing
 
+    revision = RecurringTransactionRevision(
+        recurring_transaction_id=recurring.id,
+        effective_from=effective_from,
+        amount=amount,
+        created_by_id=user_id,
+    )
+    db.add(revision)
+    db.flush()
+    recurring.revisions.append(revision)
     return revision
+
+
+def delete_revision(recurring: RecurringTransaction, revision_id: UUID) -> None:
+    if len(recurring.revisions) <= 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot delete the only remaining revision")
+
+    revision = next((r for r in recurring.revisions if r.public_id == revision_id), None)
+    if revision is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found")
+
+    recurring.revisions.remove(revision)

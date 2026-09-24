@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, Index, UUID, Enum as SqlEnum, ForeignKey, String, Integer, Date, DateTime, func, \
-    Numeric, UniqueConstraint
+    Numeric, UniqueConstraint, SmallInteger
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -38,6 +38,8 @@ class RecurringTransaction(Base):
     )
     label: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    currency: Mapped[str] = mapped_column(String(3), server_default="EUR", nullable=False)
 
     interval_unit: Mapped[RecurrenceUnit] = mapped_column(
         SqlEnum(RecurrenceUnit, name="recurrence_unit", values_callable=lambda e: [x.value for x in e]),
@@ -89,8 +91,7 @@ class RecurringPosting(Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True)
     attributed_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
 
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 4))
-    currency: Mapped[str] = mapped_column(String(3), server_default="EUR", nullable=False)
+    sign: Mapped[int] = mapped_column(SmallInteger, nullable=False)  # +1 or -1
 
     recurring_transaction: Mapped["RecurringTransaction"] = relationship(back_populates="postings")
     account: Mapped["Account | None"] = relationship()
@@ -116,7 +117,6 @@ class RecurringTransactionRevision(Base):
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
 
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), server_default="EUR", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
