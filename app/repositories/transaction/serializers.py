@@ -4,7 +4,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Posting, Category, Transaction, TransactionKind
 from app.repositories.account import serialize_account
-from app.repositories.category import serialize_category
+from app.repositories.category.category import serialize_category
 
 FALLBACK_LOCALE = "en-US"
 
