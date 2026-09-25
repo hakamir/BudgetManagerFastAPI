@@ -16,6 +16,7 @@ import DayCalendar from "@components/calendar/DayCalendar.vue";
 import AppSelect, {type SelectOption} from "@components/AppSelect.vue";
 import NumberInput from "@components/inputs/NumberInput.vue";
 import SlidingTabs, {type SlidingTabItem} from "@components/SlidingTabs.vue";
+import CheckboxField from "@components/CheckboxField.vue";
 
 type TransactionType = 'expense' | 'income'
 type TransactionSelector = 'expense/income' | 'transfer'
@@ -346,13 +347,7 @@ const submit = () => {
               class="w-36"
           />
 
-          <label
-              v-if="intervalUnit === 'month'"
-              class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 ml-2 cursor-pointer"
-          >
-            <input type="checkbox" v-model="anchorToMonthEnd" class="rounded border-zinc-300 dark:border-white/20"/>
-            Anchor to end of month
-          </label>
+          <CheckboxField v-model="anchorToMonthEnd" label="Anchor to end of month"/>
         </div>
 
         <div class="flex items-center gap-2">
@@ -414,11 +409,8 @@ const submit = () => {
           </div>
         </div>
 
-        <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
-          <input type="checkbox" v-model="generatePreviousTransactions"
-                 class="rounded border-zinc-300 dark:border-white/20"/>
-          Generate occurrences already due since the start date
-        </label>
+        <CheckboxField v-model="generatePreviousTransactions"
+                       label="Generate occurrences already due since the start date"/>
       </div>
     </div>
 

@@ -8,6 +8,7 @@ import DayCalendar from '@components/calendar/DayCalendar.vue'
 import {useRecurringRuleForm} from '@composables/recurring/useRecurringRuleForm.ts'
 import {useRecurringAccounts} from '@composables/recurring/useRecurringAccounts.ts'
 import {computed} from 'vue'
+import CheckboxField from "@components/CheckboxField.vue";
 
 const props = defineProps<{
   recurring: RecurringTransactionView
@@ -102,11 +103,7 @@ const submit = () => {
         <input v-model.number="rule.form.value.interval_count" type="number" min="1"
                class="w-16 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 px-2 py-1.5 text-sm text-center"/>
         <AppSelect v-model="rule.form.value.interval_unit as string" :options="intervalUnitOptions" class="w-36"/>
-        <label v-if="rule.form.value.interval_unit === 'month'"
-               class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 ml-2 cursor-pointer">
-          <input type="checkbox" v-model="rule.form.value.anchor_to_month_end"/>
-          Anchor to end of month
-        </label>
+        <CheckboxField v-model="rule.form.value.anchor_to_month_end" label="Anchor to end of month"/>
       </div>
 
       <div class="flex items-center gap-2">
@@ -137,10 +134,8 @@ const submit = () => {
         </div>
       </div>
 
-      <label class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer">
-        <input type="checkbox" v-model="rule.form.value.generate_previous_transactions"/>
-        Generate occurrences already due since the effective date
-      </label>
+      <CheckboxField v-model="rule.form.value.generate_previous_transactions"
+                     label="Generate occurrences already due since the effective date"/>
     </div>
 
     <div class="flex items-center justify-end gap-2">
