@@ -14,7 +14,7 @@
  * The parent component provides the content of the grid (days, months, or years) via the default slot.
  */
 import {ref} from 'vue'
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue"
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue"
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition"
 
 const props = withDefaults(

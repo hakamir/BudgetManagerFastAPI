@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CircleDashed } from '@lucide/vue'
-import { ICON_REGISTRY } from '@/icons/registry'
+import { ICON_REGISTRY } from '@/icons/registry.ts'
 
 const props = withDefaults(
   defineProps<{

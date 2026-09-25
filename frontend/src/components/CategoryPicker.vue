@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref, computed, watch, nextTick} from 'vue'
 import type {Category, CategoryGroupWithCategories} from '@api/category.ts'
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 
 const props = defineProps<{
   modelValue: string | null

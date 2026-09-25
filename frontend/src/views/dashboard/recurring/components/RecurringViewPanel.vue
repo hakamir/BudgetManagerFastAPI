@@ -2,7 +2,7 @@
 import {computed} from 'vue'
 import type {RecurringRevision} from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
-import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
+import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
 import RevisionRow from './RevisionRow.vue'
 import RevisionForm from './RevisionForm.vue'
 import ConfirmInlineDelete from './ConfirmInlineDelete.vue'

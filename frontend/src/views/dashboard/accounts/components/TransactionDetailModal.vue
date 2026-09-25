@@ -4,11 +4,11 @@ import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.
 import type {Transaction, TransactionUpdate} from '@api/transaction.ts'
 import {TransactionKind} from '@api/transaction.ts'
 import {useAccountStore} from '@stores/account.ts'
-import BaseModal from '@components/BaseModal.vue'
+import BaseModal from '@components/modal/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import AppSelect from '@components/inputs/AppSelect.vue'
 import type {SelectOption} from '@components/inputs/AppSelect.vue'
-import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
+import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import MoneyInput from "@components/inputs/MoneyInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";

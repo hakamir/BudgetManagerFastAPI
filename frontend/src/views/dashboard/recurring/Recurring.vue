@@ -10,7 +10,7 @@ import type {
   RecurringTransactionCreate,
   RecurringTransactionUpdate
 } from "@api/recurring.ts";
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import RecurringCreateModal from "@views/dashboard/recurring/components/RecurringCreateModal.vue";
 import RecurringDetailModal from "@views/dashboard/recurring/components/RecurringDetailModal.vue";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";

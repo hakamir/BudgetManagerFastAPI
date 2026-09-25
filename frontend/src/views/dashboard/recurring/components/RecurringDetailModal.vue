@@ -8,7 +8,7 @@ import type {
   RecurringRevisionCorrect
 } from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
-import BaseModal from '@components/BaseModal.vue'
+import BaseModal from '@components/modal/BaseModal.vue'
 import RecurringViewPanel from './RecurringViewPanel.vue'
 import RecurringRuleForm from './RecurringRuleForm.vue'
 import ConfirmInlineDelete from './ConfirmInlineDelete.vue'

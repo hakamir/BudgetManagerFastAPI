@@ -4,7 +4,7 @@ import {useElementSize} from '@composables/useElementSize'
 import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel, addTimeUnit} from '@utils/charts/scales'
 import type {TimeUnit} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 
 const props = withDefaults(
     defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from "vue";
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition";
 import {getMonthLabels, formatDisplayMonth} from "@composables/calendar/calendarLocale";
 import {getLocale} from "@utils/locale.ts";

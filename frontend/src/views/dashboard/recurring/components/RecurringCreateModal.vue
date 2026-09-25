@@ -9,9 +9,9 @@ import type {
   RecurringTransactionCreate,
 } from '@api/recurring.ts'
 import {useAccountStore} from '@stores/account.ts'
-import BaseModal from '@components/BaseModal.vue'
+import BaseModal from '@components/modal/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import AppSelect, {type SelectOption} from "@components/inputs/AppSelect.vue";
 import MoneyInput from "@components/inputs/MoneyInput.vue";

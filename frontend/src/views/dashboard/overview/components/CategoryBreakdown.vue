@@ -3,7 +3,7 @@ import {computed, ref} from "vue";
 import {ArrowDown, ArrowUp, ReceiptText, TrendingUp} from "@lucide/vue";
 import type {DashboardCategoryBreakdown} from "@api/analytics.ts";
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
-import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
+import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import CategoryDonutChart from "@views/dashboard/overview/category-group/components/CategoryDonutChart.vue";
 
 

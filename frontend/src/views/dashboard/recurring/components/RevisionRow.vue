@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {RecurringRevision} from '@api/recurring.ts'
-import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
+import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
 import {getLocale} from '@utils/locale.ts'
 
 const props = defineProps<{

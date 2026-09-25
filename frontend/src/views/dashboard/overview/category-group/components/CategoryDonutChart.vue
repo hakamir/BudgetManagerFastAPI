@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
 import {formatMoney} from '@utils/format.ts'
-import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
+import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
 
 type BreakdownItem = {
   category_group: { public_id: string; name: string }
