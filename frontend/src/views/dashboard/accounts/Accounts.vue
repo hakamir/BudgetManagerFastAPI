@@ -5,7 +5,7 @@ import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
-import TransactionDetailModal from "@views/dashboard/components/transactions/TransactionDetailModal.vue";
+import TransactionDetailModal from "@views/dashboard/accounts/components/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
 import SlidingTabs from "@components/SlidingTabs.vue";

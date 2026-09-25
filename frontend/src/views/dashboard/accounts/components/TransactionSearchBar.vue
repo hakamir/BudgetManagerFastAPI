@@ -3,8 +3,8 @@ import {onBeforeUnmount, ref, watch} from "vue"
 import {useTransactionSearchStore} from "@stores/transactionSearch.ts"
 import {useTokenSearchInput, type SearchPrefix} from "@composables/useTokenSearchInput.ts"
 import type {TransactionSearchItem} from "@api/transaction.ts"
-import TransactionSearchResults from "@views/dashboard/components/transactions/TransactionSearchResults.vue";
-import TransactionSearchAdvanced from "@views/dashboard/components/transactions/TransactionSearchAdvanced.vue";
+import TransactionSearchResults from "@views/dashboard/accounts/components/TransactionSearchResults.vue";
+import TransactionSearchAdvanced from "@views/dashboard/accounts/components/TransactionSearchAdvanced.vue";
 
 const emit = defineEmits<{
   select: [item: TransactionSearchItem]

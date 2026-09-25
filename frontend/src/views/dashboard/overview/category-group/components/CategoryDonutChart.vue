@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
-import {formatMoney} from '@utils/format'
+import {formatMoney} from '@utils/format.ts'
 import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
 
 type BreakdownItem = {

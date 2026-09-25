@@ -2,7 +2,7 @@
 import {computed} from "vue";
 import {ArrowDownRight, ArrowUpRight, Wallet} from "@lucide/vue";
 import type {AnalyticsPeriod, DashboardOverview} from "@api/analytics.ts";
-import {formatMoney, formatPercentage} from "../../../../utils/format";
+import {formatMoney, formatPercentage} from "@utils/format.ts";
 
 const props = defineProps<{
     overview: DashboardOverview;

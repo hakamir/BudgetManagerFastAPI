@@ -9,9 +9,9 @@ import type {
 } from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
 import BaseModal from '@components/BaseModal.vue'
-import RecurringViewPanel from './components/RecurringViewPanel.vue'
-import RecurringRuleForm from './components/RecurringRuleForm.vue'
-import ConfirmInlineDelete from './components/ConfirmInlineDelete.vue'
+import RecurringViewPanel from './RecurringViewPanel.vue'
+import RecurringRuleForm from './RecurringRuleForm.vue'
+import ConfirmInlineDelete from './ConfirmInlineDelete.vue'
 import useRecurringStore from '@stores/recurring.ts'
 
 type ViewMode = 'view' | 'edit-rule' | 'confirm-delete'

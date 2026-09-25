@@ -6,7 +6,7 @@ import {
     TrendingUp,
 } from "@lucide/vue";
 import type {AnalyticsHighlight} from "@api/analytics.ts";
-import {formatMoney, formatPercentage} from "@utils/format";
+import {formatMoney, formatPercentage} from "@utils/format.ts";
 
 defineProps<{
     highlights: AnalyticsHighlight[];

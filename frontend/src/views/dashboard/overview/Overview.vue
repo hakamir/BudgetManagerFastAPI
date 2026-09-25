@@ -3,13 +3,13 @@ import {computed, onMounted, ref} from "vue";
 import {useRouter} from "vue-router";
 import {useAnalyticsStore} from "@stores/analytics.ts";
 
-import BalanceCard from "@views/dashboard/components/overview/BalanceCard.vue";
-import QuickAddCard from "@views/dashboard/components/overview/QuickAddCard.vue";
-import CategoryBreakdown from "@views/dashboard/components/overview/CategoryBreakdown.vue";
-import HighlightsCard from "@views/dashboard/components/overview/HighlightsCard.vue";
+import BalanceCard from "@views/dashboard/overview/components/BalanceCard.vue";
+import QuickAddCard from "@views/dashboard/overview/components/QuickAddCard.vue";
+import CategoryBreakdown from "@views/dashboard/overview/components/CategoryBreakdown.vue";
+import HighlightsCard from "@views/dashboard/overview/components/HighlightsCard.vue";
 import PeriodSelector from "@components/calendar/PeriodSelector.vue";
 import {getLocale} from "@utils/locale.ts";
-import TransactionCreateModal from "@views/dashboard/components/transactions/TransactionCreateModal.vue";
+import TransactionCreateModal from "@views/dashboard/accounts/components/TransactionCreateModal.vue";
 import type {TransactionCreate} from "@api/transaction.ts";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import {useCategoryStore} from "@stores/category.ts";

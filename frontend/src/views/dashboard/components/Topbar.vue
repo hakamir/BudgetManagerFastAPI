@@ -4,10 +4,10 @@ import UserMenu from "@views/dashboard/components/UserMenu.vue";
 import {onMounted, ref} from "vue";
 import type {TransactionCreate} from "@api/transaction.ts";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
-import TransactionCreateModal from "@views/dashboard/components/transactions/TransactionCreateModal.vue";
+import TransactionCreateModal from "@views/dashboard/accounts/components/TransactionCreateModal.vue";
 import {useCategoryStore} from "@stores/category.ts";
 import {useTransactionStore} from "@stores/transaction.ts";
-import TransactionSearchBar from "@views/dashboard/components/transactions/TransactionSearchBar.vue";
+import TransactionSearchBar from "@views/dashboard/accounts/components/TransactionSearchBar.vue";
 
 defineEmits<{ 'toggle-sidebar': [] }>()
 
