@@ -11,7 +11,7 @@ import CategoryGroupChart from "@views/dashboard/overview/category-group/compone
 import CategoryDetailList from "@views/dashboard/overview/category-group/components/CategoryDetailList.vue";
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
 import type {CalendarRangeChangePayload} from "@composables/calendar/useCalendarRange.ts";
-import SlidingTabs, {type SlidingTabItem} from "@components/SlidingTabs.vue";
+import SlidingTabs, {type SlidingTabItem} from "@components/inputs/SlidingTabs.vue";
 
 const route = useRoute();
 const router = useRouter();

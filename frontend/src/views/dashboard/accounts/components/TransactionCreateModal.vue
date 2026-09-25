@@ -7,9 +7,9 @@ import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
-import AppSelect, {type SelectOption} from "@components/AppSelect.vue";
-import NumberInput from "@components/inputs/NumberInput.vue";
-import SlidingTabs, {type SlidingTabItem} from "@components/SlidingTabs.vue";
+import AppSelect, {type SelectOption} from "@components/inputs/AppSelect.vue";
+import MoneyInput from "@components/inputs/MoneyInput.vue";
+import SlidingTabs, {type SlidingTabItem} from "@components/inputs/SlidingTabs.vue";
 
 type TransactionType = 'expense' | 'income'
 type TransactionSelector = 'expense/income' | 'transfer'
@@ -407,7 +407,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                            placeholder:text-zinc-400"
                     />
 
-                    <NumberInput
+                    <MoneyInput
                         v-model.number="entry.amount"
                         :min="0"
                         width="9rem"
@@ -520,7 +520,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                        placeholder:text-zinc-400"
               />
 
-              <NumberInput
+              <MoneyInput
                   v-model.number="entry.amount"
                   :min="0"
                   width="9rem"

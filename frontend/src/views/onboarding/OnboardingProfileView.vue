@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed} from "vue";
-import AppSelect from "@components/AppSelect.vue";
+import AppSelect from "@components/inputs/AppSelect.vue";
 import {useUserStore} from "@stores/user.ts";
 import {useRouter} from "vue-router";
 import {CircleX} from "@lucide/vue";

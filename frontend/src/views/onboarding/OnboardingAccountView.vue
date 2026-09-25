@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue"
 import { useRouter } from "vue-router"
-import AppSelect from "@components/AppSelect.vue"
+import AppSelect from "@components/inputs/AppSelect.vue"
 import { useAccountStore } from "@stores/account.ts"
 import {useOnboardingStore} from "@stores/onboarding.ts";
 

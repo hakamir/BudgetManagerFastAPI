@@ -8,7 +8,7 @@ import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/accounts/components/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
-import SlidingTabs from "@components/SlidingTabs.vue";
+import SlidingTabs from "@components/inputs/SlidingTabs.vue";
 import MobileCategoryFilter from "@components/inputs/MobileCategoryFilter.vue";
 
 const transactionStore = useTransactionStore()

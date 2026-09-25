@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type {RecurringRevision} from '@api/recurring.ts'
 import DayCalendar from '@components/calendar/DayCalendar.vue'
-import NumberInput from '@components/inputs/NumberInput.vue'
+import MoneyInput from '@components/inputs/MoneyInput.vue'
 import {useRevisionForm} from '@composables/recurring/useRevisionForm.ts'
 
 const props = defineProps<{
@@ -37,7 +37,7 @@ const submit = () => {
     </span>
 
     <div class="flex items-center gap-2">
-      <NumberInput v-model.number="form.amount.value" :min="0" :currency="currency"/>
+      <MoneyInput v-model.number="form.amount.value" :min="0" :currency="currency"/>
       <DayCalendar
           v-model:booked-from="form.effectiveFrom.value"
           v-model:booked-to="form.effectiveFrom.value"

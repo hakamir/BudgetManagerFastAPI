@@ -1,6 +1,6 @@
 import {computed} from 'vue'
 import {useAccountStore} from '@stores/account.ts'
-import type {SelectOption} from '@components/AppSelect.vue'
+import type {SelectOption} from '@components/inputs/AppSelect.vue'
 
 export function useRecurringAccounts() {
   const accountStore = useAccountStore()

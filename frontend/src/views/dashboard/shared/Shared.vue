@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import CheckboxField from "@components/CheckboxField.vue";
+import CheckboxField from "@components/inputs/CheckboxField.vue";
 
 const yourShare = 62
 const partnerShare = 38

@@ -13,10 +13,10 @@ import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
 import LucideDynamicIcon from "@components/LucideDynamicIcon.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
-import AppSelect, {type SelectOption} from "@components/AppSelect.vue";
-import NumberInput from "@components/inputs/NumberInput.vue";
-import SlidingTabs, {type SlidingTabItem} from "@components/SlidingTabs.vue";
-import CheckboxField from "@components/CheckboxField.vue";
+import AppSelect, {type SelectOption} from "@components/inputs/AppSelect.vue";
+import MoneyInput from "@components/inputs/MoneyInput.vue";
+import SlidingTabs, {type SlidingTabItem} from "@components/inputs/SlidingTabs.vue";
+import CheckboxField from "@components/inputs/CheckboxField.vue";
 
 type TransactionType = 'expense' | 'income'
 type TransactionSelector = 'expense/income' | 'transfer'
@@ -313,7 +313,7 @@ const submit = () => {
                  dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
                  placeholder:text-zinc-400"
         />
-        <NumberInput
+        <MoneyInput
             v-model.number="amount"
             :min="0"
             width="9rem"

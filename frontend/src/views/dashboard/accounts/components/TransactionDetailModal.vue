@@ -6,11 +6,11 @@ import {TransactionKind} from '@api/transaction.ts'
 import {useAccountStore} from '@stores/account.ts'
 import BaseModal from '@components/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
-import AppSelect from '@components/AppSelect.vue'
-import type {SelectOption} from '@components/AppSelect.vue'
+import AppSelect from '@components/inputs/AppSelect.vue'
+import type {SelectOption} from '@components/inputs/AppSelect.vue'
 import LucideDynamicIcon from '@components/LucideDynamicIcon.vue'
 import DayCalendar from "@components/calendar/DayCalendar.vue";
-import NumberInput from "@components/inputs/NumberInput.vue";
+import MoneyInput from "@components/inputs/MoneyInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
 import useRecurringStore from "@stores/recurring.ts";
 
@@ -326,7 +326,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
         <div class="flex items-center gap-2">
           <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on"/>
           <TextInput v-model="form.label" placeholder="Label"/>
-          <NumberInput
+          <MoneyInput
               v-model.number="form.amount"
               :min="0"
               :currency="transaction.currency"
@@ -391,7 +391,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
           <div class="flex items-center gap-2">
             <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on" disabled/>
             <TextInput v-model="form.label" placeholder="Label" disabled/>
-            <NumberInput
+            <MoneyInput
                 v-model.number="form.amount"
                 :min="0"
                 :currency="transaction.currency"

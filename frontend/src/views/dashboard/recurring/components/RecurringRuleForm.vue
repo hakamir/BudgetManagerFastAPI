@@ -2,13 +2,14 @@
 import type {RecurringTransactionView} from '@stores/recurring.ts'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
 import CategoryPicker from '@components/CategoryPicker.vue'
-import AppSelect from '@components/AppSelect.vue'
-import type {SelectOption} from '@components/AppSelect.vue'
+import AppSelect from '@components/inputs/AppSelect.vue'
+import type {SelectOption} from '@components/inputs/AppSelect.vue'
 import DayCalendar from '@components/calendar/DayCalendar.vue'
 import {useRecurringRuleForm} from '@composables/recurring/useRecurringRuleForm.ts'
 import {useRecurringAccounts} from '@composables/recurring/useRecurringAccounts.ts'
 import {computed} from 'vue'
-import CheckboxField from "@components/CheckboxField.vue";
+import CheckboxField from "@components/inputs/CheckboxField.vue";
+import NumberInput from "@components/inputs/NumberInput.vue";
 
 const props = defineProps<{
   recurring: RecurringTransactionView
@@ -100,8 +101,7 @@ const submit = () => {
         class="flex flex-col gap-3 p-3 rounded-xl border border-zinc-100 dark:border-white/5 bg-zinc-50/50 dark:bg-white/2">
       <div class="flex items-center gap-2 flex-wrap">
         <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Every</span>
-        <input v-model.number="rule.form.value.interval_count" type="number" min="1"
-               class="w-16 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 px-2 py-1.5 text-sm text-center"/>
+        <NumberInput v-model="rule.form.value.interval_count" :min="1" />
         <AppSelect v-model="rule.form.value.interval_unit as string" :options="intervalUnitOptions" class="w-36"/>
         <CheckboxField v-model="rule.form.value.anchor_to_month_end" label="Anchor to end of month"/>
       </div>
