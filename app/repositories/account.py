@@ -1,3 +1,4 @@
+from datetime import timezone, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,6 +10,8 @@ from starlette import status
 from app.models import Account, AccountHolder, Posting
 from app.repositories.filters import accessible_account
 from app.schemas.account import AccountCreate
+from app.repositories.common import _resolve_account
+from app.models.account import AccountStatus
 
 
 def serialize_account(account: Account) -> dict:
@@ -17,6 +20,8 @@ def serialize_account(account: Account) -> dict:
         "public_id": account.public_id,
         "label": account.label,
         "currency": account.currency,
+        "status": account.status,
+        "archived_at": account.archived_at,
     }
 
 
@@ -83,14 +88,44 @@ def create_account(db: Session, user_id: int, payload: AccountCreate) -> dict:
     return _serialize_with_balance(account, Decimal("0"))
 
 
-def list_accounts(db: Session, user_id: int) -> list[dict]:
+def list_accounts(db: Session, user_id: int, status: AccountStatus = AccountStatus.ACTIVE) -> list[dict]:
     totals = _posted_totals()
 
     rows = db.execute(
         select(Account, func.coalesce(totals.c.posted, 0))
         .outerjoin(totals, totals.c.account_id == Account.id)
-        .where(accessible_account(user_id))
+        .where(
+            accessible_account(user_id),
+            Account.status == status,
+        )
         .order_by(Account.id)
     ).all()
 
     return [_serialize_with_balance(account, posted) for account, posted in rows]
+
+
+def delete_account_by_id(db: Session, user_id: int, public_id: UUID) -> None:
+    account = _resolve_account(db, user_id, public_id)
+
+    if account.status == AccountStatus.ARCHIVED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Archived account cannot be deleted")
+
+    has_postings = (db.query(Posting.id).filter(Posting.account_id == account.id).first() is not None)
+
+    if has_postings:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Account has postings and cannot be deleted")
+
+    db.delete(account)
+    db.commit()
+
+
+def archive_account_by_id(db: Session, user_id: int, public_id: UUID) -> None:
+    account = _resolve_account(db, user_id, public_id)
+
+    if account.status == AccountStatus.ARCHIVED:
+        return
+
+    account.status = AccountStatus.ARCHIVED
+    account.archived_at = datetime.now(timezone.utc)
+
+    db.commit()

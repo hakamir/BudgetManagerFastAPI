@@ -1,11 +1,17 @@
+import enum
 import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Numeric, String, UUID, func
+from sqlalchemy import DateTime, Numeric, String, UUID, func, Enum as SqlEnum, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+
+class AccountStatus(str, enum.Enum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
 
 
 class Account(Base):
@@ -27,6 +33,13 @@ class Account(Base):
     initial_balance: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    status: Mapped[AccountStatus] = mapped_column(
+        SqlEnum(AccountStatus, name="account_status", values_callable=lambda enum: [e.value for e in enum]),
+        server_default=AccountStatus.ACTIVE, nullable=False
+    )
+
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     holders: Mapped[list["AccountHolder"]] = relationship(back_populates="account", cascade="all, delete-orphan")
 
