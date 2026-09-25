@@ -3,6 +3,7 @@ import type {RecurringRevision} from '@api/recurring.ts'
 import DayCalendar from '@components/calendar/DayCalendar.vue'
 import MoneyInput from '@components/inputs/MoneyInput.vue'
 import {useRevisionForm} from '@composables/recurring/useRevisionForm.ts'
+import CheckboxField from "@components/inputs/CheckboxField.vue";
 
 const props = defineProps<{
   revision: RecurringRevision | undefined  // undefined = create
@@ -31,7 +32,7 @@ const submit = () => {
 
 <template>
   <div
-      class="flex flex-col gap-3 p-3 rounded-xl border border-zinc-100 dark:border-white/5 bg-zinc-50/50 dark:bg-white/2">
+      class="flex flex-col gap-3 p-3 rounded-xl border border-zinc-200 dark:border-white/5 bg-zinc-50/50 dark:bg-white/2">
     <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
       {{ form.isEditing.value ? 'Edit revision' : 'New revision' }}
     </span>
@@ -45,14 +46,7 @@ const submit = () => {
       />
     </div>
 
-    <label
-        v-if="!form.isEditing.value"
-        class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
-    >
-      <input type="checkbox" v-model="form.generatePreviousTransactions.value"
-             class="rounded border-zinc-300 dark:border-white/20"/>
-      Generate transactions already due since this date
-    </label>
+    <CheckboxField v-model="form.generatePreviousTransactions.value" label="Generate transactions already due since this date" />
 
     <div class="flex items-center justify-end gap-2">
       <button type="button" @click="emit('cancel')"

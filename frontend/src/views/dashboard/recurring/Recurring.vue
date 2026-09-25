@@ -8,7 +8,6 @@ import type {
   RecurrenceUnit,
   RecurringRevision,
   RecurringTransactionCreate,
-  RecurringTransactionUpdate
 } from "@api/recurring.ts";
 import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import RecurringCreateModal from "@views/dashboard/recurring/components/RecurringCreateModal.vue";
@@ -25,12 +24,22 @@ const onRecurringSubmit = async (payload: RecurringTransactionCreate) => {
   await recurringStore.createRecurring(payload)
 }
 
-const onRecurringUpdate = async (publicId: string, payload: RecurringTransactionUpdate) => {
-  await recurringStore.updateRecurring(publicId, payload)
-}
+const refreshSelectedRecurring = async () => {
+  if (!selectedRecurring.value) return
 
-const onRecurringDelete = async (publicId: string) => {
-  await recurringStore.deleteRecurring(publicId)
+  await recurringStore.fetchRecurringList()
+
+  const updatedRecurring = recurringStore.recurring.find(item => item.public_id === selectedRecurring.value?.public_id)
+
+  if (!updatedRecurring) {
+    detailModalOpen.value = false
+    return
+  }
+
+  selectedRecurring.value = updatedRecurring
+
+  await recurringStore.fetchRecurringRevisionList(updatedRecurring.public_id)
+  recurringRevisions.value = recurringStore.recurringRevision
 }
 
 const categories = computed(() => categoryStore.getAllCategories() as CategoryGroupsWithCategoriesByTransactionType)
@@ -310,8 +319,7 @@ watch(detailModalOpen, (isOpen) => {
         :categories="categories"
         :recurring="selectedRecurring"
         :revisions="recurringRevisions"
-        @update="onRecurringUpdate"
-        @delete="onRecurringDelete"
+        @refresh="refreshSelectedRecurring"
     />
   </div>
 </template>

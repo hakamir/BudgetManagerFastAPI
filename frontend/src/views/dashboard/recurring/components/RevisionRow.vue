@@ -21,8 +21,10 @@ const formatDate = (date: string) =>
 
 <template>
   <div
-      class="flex items-center justify-between gap-3 border border-zinc-100 dark:border-white/5 p-3 rounded-xl"
-      :class="isCurrent ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'"
+      class="flex items-center justify-between gap-3 border border-zinc-200 dark:border-white/5 p-3 rounded-xl"
+      :class="isCurrent
+      ? 'bg-blue-300/70 dark:bg-zinc-800 dark:text-zinc-100'
+      : 'bg-indigo-100/50 dark:bg-none text-zinc-600'"
   >
     <div class="flex items-center gap-2 min-w-0">
       <span class="shrink-0">{{ formatDate(revision.effective_from) }}</span>
@@ -42,8 +44,8 @@ const formatDate = (date: string) =>
       <button
           type="button"
           @click="emit('edit', revision)"
-          class="p-1.5 rounded-lg hover:bg-white/10 transition"
-          title="Modifier cette révision"
+          class="p-1.5 rounded-lg hover:bg-zinc-300 dark:hover:bg-white/10 transition"
+          title="Modify revision"
       >
         <LucideDynamicIcon name="pencil" :size="14"/>
       </button>
@@ -52,7 +54,7 @@ const formatDate = (date: string) =>
           type="button"
           @click="emit('delete', revision)"
           class="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400 transition"
-          title="Supprimer cette révision"
+          title="Delete revision"
       >
         <LucideDynamicIcon name="trash-2" :size="14"/>
       </button>

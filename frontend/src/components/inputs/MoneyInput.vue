@@ -217,7 +217,7 @@ watch(() => props.modelValue, (value) => {
     />
 
     <span v-if="currencyMeta.position === 'suffix'"
-          class="pr-2.5 text-sm font-mono text-zinc-400 select-none pointer-events-none"
+          class="pl-1 pr-2.5 text-sm font-mono text-zinc-400 select-none pointer-events-none"
     >
       {{ currencyMeta.symbol }}
     </span>

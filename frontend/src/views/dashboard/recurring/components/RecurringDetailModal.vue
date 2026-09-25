@@ -23,7 +23,10 @@ const props = defineProps<{
   categories: CategoryGroupsWithCategoriesByTransactionType
 }>()
 
-const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  refresh: []
+}>()
 
 const store = useRecurringStore()
 
@@ -54,6 +57,7 @@ const saveRule = async (payload: RecurringTransactionStructuralUpdate) => {
   isSaving.value = true
   try {
     await store.updateRecurringStructural(props.recurring.public_id, payload)
+    emit('refresh')
     mode.value = 'view'
   } finally {
     isSaving.value = false
@@ -80,6 +84,7 @@ const saveCreateRevision = async (payload: RecurringRevisionCreate) => {
   try {
     await store.createRevision(props.recurring.public_id, payload)
     isCreatingRevision.value = false
+    emit('refresh')
   } finally {
     isSaving.value = false
   }
@@ -91,6 +96,7 @@ const saveCorrectRevision = async (revisionId: string, payload: RecurringRevisio
   try {
     await store.correctRevision(props.recurring.public_id, revisionId, payload)
     activeRevisionId.value = null
+    emit('refresh')
   } finally {
     isSaving.value = false
   }
@@ -109,6 +115,7 @@ const confirmDeleteRevision = async (revisionId: string) => {
   try {
     await store.deleteRevision(props.recurring.public_id, revisionId)
     pendingDeleteRevisionId.value = null
+    emit('refresh')
   } finally {
     isSaving.value = false
   }
