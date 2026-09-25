@@ -24,7 +24,7 @@ const formatDate = (date: string) =>
       class="flex items-center justify-between gap-3 border border-zinc-200 dark:border-white/5 p-3 rounded-xl"
       :class="isCurrent
       ? 'bg-blue-300/70 dark:bg-zinc-800 dark:text-zinc-100'
-      : 'bg-indigo-100/50 dark:bg-none text-zinc-600'"
+      : 'bg-indigo-100/50 dark:bg-transparent text-zinc-600'"
   >
     <div class="flex items-center gap-2 min-w-0">
       <span class="shrink-0">{{ formatDate(revision.effective_from) }}</span>

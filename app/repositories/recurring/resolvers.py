@@ -53,7 +53,7 @@ def to_posting_read(posting: RecurringPosting, current: RecurringTransactionRevi
 
 def to_recurring_read(recurring: RecurringTransaction, locale: str) -> RecurringTransactionRead:
     first = first_revision(recurring)
-    current = current_revision(recurring)
+    current = current_revision(recurring, recurring.next_run_on)
 
     return RecurringTransactionRead(
         public_id=recurring.public_id,

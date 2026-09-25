@@ -14,8 +14,14 @@ def list_revisions(recurring: RecurringTransaction) -> list[RecurringTransaction
     return sorted(recurring.revisions, key=lambda r: r.effective_from)
 
 
-def current_revision(recurring: RecurringTransaction) -> RecurringTransactionRevision:
-    return list_revisions(recurring)[-1]
+def current_revision(recurring: RecurringTransaction, next_run_on: date) -> RecurringTransactionRevision:
+    revisions = list_revisions(recurring)
+
+    applicable = [r for r in revisions if r.effective_from <= next_run_on]
+    if not applicable:
+        return first_revision(recurring)
+
+    return applicable[-1]
 
 
 def first_revision(recurring: RecurringTransaction, ) -> RecurringTransactionRevision:
