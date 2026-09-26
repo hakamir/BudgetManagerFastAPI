@@ -11,22 +11,33 @@ import {getLocale} from "@utils/locale.ts";
 export const useCategoryStore = defineStore('category', () => {
     const categoryTree = ref<CategoryGroupWithCategoriesResponse>()
     const categoryGroups = ref<CategoryGroupsResponse>()
+    const isLoadingCategories = ref(false)
 
     const fetchCategoryTree = async () => {
+        if (isLoadingCategories.value) return
+        isLoadingCategories.value = true
+
         try {
             const res = await categoryTreeRequest(getLocale());
             categoryTree.value = res?.data;
         } catch (e) {
             console.error(e);
+        } finally {
+            isLoadingCategories.value = false
         }
     }
 
     const fetchCategoryGroup = async () => {
+        if (isLoadingCategories.value) return
+        isLoadingCategories.value = true
+
         try {
             const res = await categoryGroupRequest(getLocale());
             categoryGroups.value = res?.data;
         } catch (e) {
             console.error(e);
+        } finally {
+            isLoadingCategories.value = false
         }
     }
 

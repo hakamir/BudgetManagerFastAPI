@@ -42,9 +42,9 @@ watch(
 const accountStore = useAccountStore()
 const recurringStore = useRecurringStore()
 
-onMounted(() => {
+onMounted(async () => {
   if (accountStore.accounts.length === 0) {
-    accountStore.fetchUserAccounts()
+    await accountStore.fetchUserAccounts()
   }
 })
 

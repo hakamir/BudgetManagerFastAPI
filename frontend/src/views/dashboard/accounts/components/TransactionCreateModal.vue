@@ -53,9 +53,9 @@ const emit = defineEmits<{
 
 const accountStore = useAccountStore()
 
-onMounted(() => {
+onMounted(async () => {
   if (accountStore.accounts.length === 0) {
-    accountStore.fetchUserAccounts()
+    await accountStore.fetchUserAccounts()
   }
 })
 

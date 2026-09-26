@@ -6,21 +6,21 @@ import {defineStore} from "pinia";
 export const useUserStore = defineStore('user', () => {
     const user = ref<User | null>(null)
     const error = ref<string | null>(null)
-
+    const isLoadingUser = ref(false)
 
     const fetchUserProfile = async (): Promise<void> => {
         try {
+            isLoadingUser.value = true
             const res = await userProfileRequest()
             user.value = res.data
-        } catch {
-
+        } finally {
+            isLoadingUser.value = false
         }
     }
 
     const updateUserProfile = async (profile: Profile): Promise<boolean> => {
         try {
             error.value = null
-
             const res = await updateUserProfileRequest(profile)
             user.value = res.data
 

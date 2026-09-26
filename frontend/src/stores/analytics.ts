@@ -11,21 +11,27 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     const dashboardAnalytics = ref<DashboardAnalyticsResponse | null>(null)
     const bookedFrom = ref<string | null>(null)
     const bookedTo = ref<string | null>(null)
+    const isLoadingAnalytics = ref<boolean>(false)
 
     const fetchDashboardAnalytics = async () => {
+        if (isLoadingAnalytics.value) return
+        isLoadingAnalytics.value = true
+
         if (!bookedFrom.value || !bookedTo.value) {
             const now = new Date()
             bookedFrom.value = formatDate(new Date(now.getFullYear(), now.getMonth(), 1));
             bookedTo.value = formatDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
         }
-
-        const res = await userDashboardAnalyticsRequest({
-            booked_from: bookedFrom.value,
-            booked_to: bookedTo.value,
-            locale: getLocale()
-        })
-
-        dashboardAnalytics.value = parseDashboardAnalytics(res.data)
+        try {
+            const res = await userDashboardAnalyticsRequest({
+                booked_from: bookedFrom.value,
+                booked_to: bookedTo.value,
+                locale: getLocale()
+            })
+            dashboardAnalytics.value = parseDashboardAnalytics(res.data)
+        } finally {
+            isLoadingAnalytics.value = false
+        }
     }
 
     const formatDate = (date: Date): string => {
