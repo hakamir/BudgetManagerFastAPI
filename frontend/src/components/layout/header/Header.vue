@@ -5,7 +5,7 @@
   <header id="header" class="fixed top-0 z-50 w-full border-b border-zinc-200 dark:border-white/10 bg-white/80 dark:bg-zinc-950/70 backdrop-blur-md transition-colors">
     <div class="flex items-center justify-between px-6 py-4 md:px-10">
       <div class="flex items-center gap-3">
-        <img src="@/assets/logo.svg" alt="logo" class="w-10 h-10 lg:w-12 lg:h-12" />
+        <img src="@/assets/logo.min.svg" alt="logo" class="w-10 h-10 lg:w-12 lg:h-12" />
         <span class="text-xl lg:text-2xl font-display font-medium tracking-tight text-zinc-900 dark:text-white select-none">
           Budget Manager
         </span>

@@ -27,7 +27,7 @@ const navItems = [
   >
     <div class="flex items-center justify-between px-3 pb-6">
       <div class="flex items-center gap-2">
-        <img src="@/assets/logo.svg" alt="logo" class="w-8 h-8" />
+        <img src="@/assets/logo.min.svg" alt="logo" class="w-8 h-8" />
         <span class="font-display font-medium text-zinc-900 dark:text-white">Budget Manager</span>
       </div>
       <button class="lg:hidden text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white p-1" @click="emit('close')">

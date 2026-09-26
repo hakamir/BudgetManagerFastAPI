@@ -35,7 +35,7 @@ async function handleSubmit() {
         to="/"
         class="fixed top-6 left-6 lg:top-8 lg:left-8 z-10 p-4 rounded-full hover:bg-zinc-100 dark:hover:bg-white/5 transition-all duration-200 hover:-translate-y-0.5"
     >
-      <img src="@/assets/logo.svg" alt="logo" class="w-9 h-9 lg:w-10 lg:h-10"/>
+      <img src="@/assets/logo.min.svg" alt="logo" class="w-9 h-9 lg:w-10 lg:h-10"/>
     </RouterLink>
 
     <!-- Glow décoratif, cohérent avec le Hero -->

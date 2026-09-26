@@ -40,7 +40,7 @@ const handleSubmit = async () => {
         to="/"
         class="fixed top-6 left-6 lg:top-8 lg:left-8 z-10 p-4 rounded-full hover:bg-zinc-100 dark:hover:bg-white/5 transition-all duration-200 hover:-translate-y-0.5"
     >
-      <img src="@/assets/logo.svg" alt="logo" class="w-9 h-9 lg:w-10 lg:h-10"/>
+      <img src="@/assets/logo.min.svg" alt="logo" class="w-9 h-9 lg:w-10 lg:h-10"/>
     </RouterLink>
     <div
         class="absolute -top-24 right-1/3 w-96 h-96 rounded-full bg-mediumpurple-400/10 dark:bg-mediumpurple-500/20 blur-3xl pointer-events-none"/>
