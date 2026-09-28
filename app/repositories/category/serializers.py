@@ -1,22 +1,13 @@
+from app.domain.i18n import pick_translation
 from app.models import Category, CategoryGroup
 
 
-def _translation(translations, locale: str):
-    return next((t for t in translations if t.locale == locale), None)
-
-
-def serialize_category(category: Category, locale: str, fallback_locale: str | None = None):
+def serialize_category(category: Category, locale: str):
     """
-    Shared with the transaction repository, hence public.
-
-    `fallback_locale` is opt-in: the category endpoints drop an untranslated
-    category from the listing, but a transaction cannot be dropped just because
-    its category lacks a translation.
+    Shared with the transaction repository, hence public. None only when the
+    category has neither the requested locale nor the fallback one.
     """
-    translation = _translation(category.translations, locale)
-
-    if translation is None and fallback_locale:
-        translation = _translation(category.translations, fallback_locale)
+    translation = pick_translation(category.translations, locale)
 
     if translation is None:
         return None
@@ -29,7 +20,7 @@ def serialize_category(category: Category, locale: str, fallback_locale: str | N
 
 
 def _serialize_group(group: CategoryGroup, locale: str, with_categories: bool = False):
-    translation = _translation(group.translations, locale)
+    translation = pick_translation(group.translations, locale)
 
     if translation is None:
         return None

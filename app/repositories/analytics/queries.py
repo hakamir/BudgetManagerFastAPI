@@ -13,6 +13,7 @@ from app.models import (
 )
 from app.models.category import CategorySource, CategoryType
 from app.models.transaction import TransactionKind
+from app.domain.i18n import lookup_locales
 from app.domain.periods import AnalyticsGranularity
 
 
@@ -366,7 +367,6 @@ def category_group_series_query(
 def category_display_query(
         category_ids: list[int],
         locale: str,
-        fallback_locale: str,
 ):
     """
     Retrieve category translations required by serializers.
@@ -386,9 +386,7 @@ def category_display_query(
         )
         .where(
             Category.id.in_(category_ids),
-            CategoryTranslation.locale.in_(
-                [locale, fallback_locale]
-            ),
+            CategoryTranslation.locale.in_(lookup_locales(locale)),
         )
     )
 
@@ -396,7 +394,6 @@ def category_display_query(
 def category_group_display_query(
         category_group_ids: list[int],
         locale: str,
-        fallback_locale: str,
 ):
     """
     Retrieve category-group translations required by serializers.
@@ -416,8 +413,6 @@ def category_group_display_query(
         )
         .where(
             CategoryGroup.id.in_(category_group_ids),
-            CategoryGroupTranslation.locale.in_(
-                [locale, fallback_locale]
-            ),
+            CategoryGroupTranslation.locale.in_(lookup_locales(locale)),
         )
     )

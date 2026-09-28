@@ -15,6 +15,7 @@ from app.schemas.recurring import (
     RecurringTransferStructuralUpdate,
     RecurringTransferWrite,
 )
+from app.domain.i18n import pick_translation
 from app.domain.ledger import TRANSFER_SIGNS, posting_signs
 from app.repositories.common import _resolve_account, _resolve_category
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
@@ -33,20 +34,8 @@ def resolve_category_name(category: Category | None, locale: str) -> str | None:
     if category is None:
         return None
 
-    translations = category.translations
-    if not translations:
-        return None
-
-    exact = next((t.name for t in translations if t.locale == locale), None)
-    if exact:
-        return exact
-
-    lang = locale.split("-")[0]
-    prefix_match = next((t.name for t in translations if t.locale.split("-")[0] == lang), None)
-    if prefix_match:
-        return prefix_match
-
-    return translations[0].name
+    translation = pick_translation(category.translations, locale)
+    return translation.name if translation else None
 
 
 def to_posting_read(posting: RecurringPosting, current: RecurringTransactionRevision,

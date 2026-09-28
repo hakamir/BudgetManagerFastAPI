@@ -18,8 +18,8 @@ from app.repositories.analytics.queries import (
 )
 from app.domain.analytics_math import average, percentage_change, share
 from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
+from app.domain.i18n import localized
 from app.repositories.analytics.resolvers import (
-    FALLBACK_LOCALE,
     resolve_category_group,
     resolve_account_filter
 )
@@ -176,7 +176,7 @@ def _load_translations(
         grouped[key][row.locale] = (row.public_id, row.name) if with_public_id else row.name
 
     return {
-        key: values.get(locale) or values.get(FALLBACK_LOCALE)
+        key: localized(values, locale)
         for key, values in grouped.items()
     }
 
@@ -184,19 +184,19 @@ def _load_translations(
 def _load_group_translations(db: Session, group_ids: list[int], locale: str) -> dict[int, str]:
     if not group_ids:
         return {}
-    query = category_group_display_query(group_ids, locale, FALLBACK_LOCALE)
+    query = category_group_display_query(group_ids, locale)
     return _load_translations(db, query, "group_id", locale)
 
 
 def _load_category_translations(db: Session, category_ids: list[int], locale: str) -> dict[int, CategoryRef]:
     if not category_ids:
         return {}
-    query = category_display_query(category_ids, locale, FALLBACK_LOCALE)
+    query = category_display_query(category_ids, locale)
     raw = _load_translations(db, query, "category_id", locale, with_public_id=True)
     return {
         category_id: CategoryRef(public_id=public_id, name=name)
         for category_id, (public_id, name) in raw.items()
-        if name  # ignore les entrées sans traduction résolue
+        if name  # skip entries without a resolved translation
     }
 
 

@@ -1,13 +1,8 @@
-# A transaction cannot be hidden from its owner just because its category has no
-# translation in the requested locale, so the serializer falls back to English.
 from sqlalchemy.orm import selectinload
 
 from app.models import Posting, Category, Transaction, TransactionKind
 from app.repositories.account import serialize_account
 from app.repositories.category.serializers import serialize_category
-
-FALLBACK_LOCALE = "en-US"
-
 
 def _transaction_options():
     return (
@@ -36,7 +31,7 @@ def _serialize(transaction: Transaction, locale: str) -> dict:
         amount = abs(category_posting.amount)
         account = account_posting[0].account
         counterparty_account = None
-        category = serialize_category(category_posting.category, locale, FALLBACK_LOCALE)
+        category = serialize_category(category_posting.category, locale)
 
     return {
         "public_id": transaction.public_id,

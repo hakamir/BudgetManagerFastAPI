@@ -8,8 +8,6 @@ from starlette import status
 from app.models import Account, AccountHolder, CategoryGroup
 from app.models.category import CategorySource
 
-FALLBACK_LOCALE = "fr-FR"
-
 
 def resolve_account_filter(
         db: Session,
