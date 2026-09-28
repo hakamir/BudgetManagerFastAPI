@@ -127,3 +127,63 @@ def test_transaction_list_and_search(client, db, user):
 
     empty = client.get("/api/transactions/search", params={**LOCALE, "q": " , "}).json()
     assert (empty["total"], empty["items"]) == (0, [])
+
+
+def test_current_user(client, user):
+    body = client.get("/api/users/me").json()
+
+    assert body.keys() == {"public_id", "email", "role", "profile"}
+    assert body["profile"].keys() == {"firstname", "lastname", "currency", "locale", "timezone", "is_completed"}
+    assert (body["email"], body["profile"]["is_completed"]) == (user.email, False)
+
+
+def test_update_current_user(client):
+    response = client.put("/api/users/me", json={
+        "firstname": "Ada", "lastname": "Lovelace", "currency": "EUR", "locale": "en-US", "timezone": "Europe/London",
+    })
+
+    assert response.status_code == 200
+    assert (response.json()["profile"]["firstname"], response.json()["profile"]["is_completed"]) == ("Ada", True)
+
+
+def test_onboarding(client, db, user):
+    assert client.get("/api/users/me/onboarding").json() == {
+        "completed_steps": [], "next_step": "profile", "is_complete": False,
+    }
+
+    make_account(db, user)
+    assert client.get("/api/users/me/onboarding").json()["completed_steps"] == ["account"]
+
+
+RECURRING_KEYS = {
+    "public_id", "kind", "currency", "label", "description", "interval_unit", "interval_count", "anchor_to_month_end",
+    "start_date", "end_date", "max_occurrences", "occurrences_generated", "next_run_on", "last_generated_on",
+    "is_active", "postings",
+}
+
+
+def test_recurring(client, db, user):
+    account, category = make_account(db, user), make_category(db, names={"en-US": "Rent"})
+    created = client.post("/api/recurring", params=LOCALE, json={
+        "kind": "expense", "amount": "800", "currency": "EUR", "label": "Rent", "interval_unit": "month",
+        "start_date": "2099-01-01", "account_public_id": str(account.public_id),
+        "category_public_id": str(category.public_id),
+    })
+
+    assert created.status_code == 201
+    body = created.json()
+    assert body.keys() == RECURRING_KEYS
+    assert body["start_date"] == "2099-01-01"
+    by_leg = {("category" if p["category_public_id"] else "account"): p for p in body["postings"]}
+    assert by_leg["category"] == {
+        "account_public_id": None, "category_public_id": str(category.public_id), "category_name": "Rent",
+        "attributed_to_public_id": None, "amount": "800.0000", "icon": None,
+    }
+    assert Decimal(by_leg["account"]["amount"]) == Decimal("-800")
+
+    listing = client.get("/api/recurring", params=LOCALE).json()
+    assert listing.keys() == {"items", "total", "limit", "offset"}
+    assert [item["public_id"] for item in listing["items"]] == [body["public_id"]]
+
+    [revision] = client.get(f"/api/recurring/{body['public_id']}/revisions").json()
+    assert revision.keys() == {"public_id", "effective_from", "amount"}

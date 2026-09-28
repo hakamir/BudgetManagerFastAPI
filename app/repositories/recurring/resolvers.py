@@ -4,21 +4,17 @@ from uuid import UUID
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
-from app.models.category import Category
 from app.schemas.recurring import (
     RecurringEntryStructuralUpdate,
     RecurringEntryWrite,
-    RecurringPostingRead,
-    RecurringTransactionRead,
     RecurringTransferStructuralUpdate,
     RecurringTransferWrite,
 )
-from app.domain.i18n import pick_translation
 from app.domain.errors import NotFoundError
 from app.domain.ledger import TRANSFER_SIGNS, ensure_kind_matches_group_type, posting_signs
 from app.repositories.account import get_accessible_account
 from app.repositories.category.category import get_accessible_category
-from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
+from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.domain.recurrence import due_occurrences, ensure_end_date_not_before_start
 from app.domain.revisions import initial_revision, revision_at
@@ -28,50 +24,6 @@ from app.repositories.access import can_access_recurring
 type RecurringDefinition = (
         RecurringEntryWrite | RecurringTransferWrite | RecurringEntryStructuralUpdate | RecurringTransferStructuralUpdate
 )
-
-
-def resolve_category_name(category: Category | None, locale: str) -> str | None:
-    if category is None:
-        return None
-
-    translation = pick_translation(category.translations, locale)
-    return translation.name if translation else None
-
-
-def to_posting_read(posting: RecurringPosting, current: RecurringTransactionRevision,
-                    locale: str) -> RecurringPostingRead:
-    return RecurringPostingRead(
-        account_public_id=posting.account.public_id if posting.account else None,
-        category_public_id=posting.category.public_id if posting.category else None,
-        category_name=resolve_category_name(posting.category, locale),
-        attributed_to_public_id=posting.attributed_to.public_id if posting.attributed_to else None,
-        amount=posting.sign * current.amount,
-        icon=posting.category.icon if posting.category else None,
-    )
-
-
-def to_recurring_read(recurring: RecurringTransaction, locale: str) -> RecurringTransactionRead:
-    first = initial_revision(recurring.revisions)
-    current = revision_at(recurring.revisions, recurring.next_run_on)
-
-    return RecurringTransactionRead(
-        public_id=recurring.public_id,
-        kind=recurring.kind,
-        currency=recurring.currency,
-        label=recurring.label,
-        description=recurring.description,
-        interval_unit=recurring.interval_unit,
-        interval_count=recurring.interval_count,
-        anchor_to_month_end=recurring.anchor_to_month_end,
-        start_date=first.effective_from,
-        end_date=recurring.end_date,
-        max_occurrences=recurring.max_occurrences,
-        occurrences_generated=recurring.occurrences_generated,
-        next_run_on=recurring.next_run_on,
-        last_generated_on=recurring.last_generated_on,
-        is_active=recurring.is_active,
-        postings=[to_posting_read(p, current, locale) for p in recurring.postings],
-    )
 
 
 def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -> Transaction:

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.onboarding import OnboardingStep, is_profile_complete
 from app.models import AccountHolder, User
+from app.schemas.onboarding import OnboardingStatus
 
 
 def _profile_step_complete(db: Session, user: User) -> bool:
@@ -24,7 +25,7 @@ ONBOARDING_STEPS: list[tuple[OnboardingStep, Callable[[Session, User], bool]]] =
 ]
 
 
-def get_onboarding_status(db: Session, user: User) -> dict:
+def get_onboarding_status(db: Session, user: User) -> OnboardingStatus:
     completed_steps = []
     next_step = None
 
@@ -34,8 +35,4 @@ def get_onboarding_status(db: Session, user: User) -> dict:
         elif next_step is None:
             next_step = step
 
-    return {
-        "completed_steps": completed_steps,
-        "next_step": next_step,
-        "is_complete": next_step is None,
-    }
+    return OnboardingStatus(completed_steps=completed_steps, next_step=next_step, is_complete=next_step is None)

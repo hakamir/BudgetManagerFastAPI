@@ -36,7 +36,7 @@ class RecurringPostingRead(BaseModel):
     category_public_id: UUID | None
     category_name: str | None
     attributed_to_public_id: UUID | None
-    amount: Decimal  # dérivé de sign * current_revision.amount
+    amount: Decimal  # sign * amount of the revision in force at the next run
     icon: IconOut | None
 
 
