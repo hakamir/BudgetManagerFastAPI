@@ -101,7 +101,7 @@ def _rebuild_postings(db: Session, user_id: int, transaction: Transaction, chang
 
         if account_public_id is None or counterparty_public_id is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="A transfer requires account_public_id and counterparty_account_public_id",
             )
 
@@ -114,7 +114,7 @@ def _rebuild_postings(db: Session, user_id: int, transaction: Transaction, chang
 
         if account_public_id is None or category_public_id is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="An expense or income requires account_public_id and category_public_id",
             )
 
