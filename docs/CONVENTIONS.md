@@ -118,6 +118,8 @@ tests/
   `percentile_cont`, `date_trunc`); each test runs in a transaction rolled
   back at teardown.
 - Every bug fix comes with a test reproducing it.
+- `tests/unit/test_architecture.py` enforces the layer dependency rules above and
+  that only services commit: extend it rather than bypass it.
 
 ## 9. Commits
 

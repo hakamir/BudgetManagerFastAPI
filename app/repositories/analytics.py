@@ -1,7 +1,9 @@
+from collections import defaultdict
 from datetime import date
+from uuid import UUID
 
 from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Numeric, true
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import Session, aliased
 
 from app.models import (
     Category,
@@ -11,12 +13,12 @@ from app.models import (
 )
 from app.models.category import CategoryType
 from app.models.transaction import TransactionKind
-from app.domain.i18n import lookup_locales
+from app.domain.i18n import localized, lookup_locales
 from app.repositories.access import can_access_category_group, can_access_transaction
 from app.domain.periods import AnalyticsGranularity
 
 
-def _bucket_column(granularity: AnalyticsGranularity):
+def _bucket_expr(granularity: AnalyticsGranularity):
     """
     Build the SQL expression used to group transactions into time buckets.
 
@@ -26,7 +28,7 @@ def _bucket_column(granularity: AnalyticsGranularity):
     return cast(func.date_trunc(granularity.value, Transaction.booked_on), Date).label("bucket")
 
 
-def _display_amount_column():
+def _display_amount_expr():
     """
     Return category posting amounts using the natural financial sign.
 
@@ -70,7 +72,7 @@ def _analytics_base(
             Posting.category_id.is_not(None),
             Transaction.booked_on >= booked_from,
             Transaction.booked_on <= booked_to,
-            _account_filter_expression(account_id),
+            _account_filter_expr(account_id),
             can_access_transaction(user_id),
             can_access_category_group(user_id),
             or_(
@@ -89,7 +91,7 @@ def _analytics_base(
     return query
 
 
-def _account_filter_expression(account_id: int | None):
+def _account_filter_expr(account_id: int | None):
     """
     Restrict to transactions whose account leg is `account_id` (no-op if None).
 
@@ -112,7 +114,7 @@ def _account_filter_expression(account_id: int | None):
     )
 
 
-def category_group_breakdown_query(
+def select_group_breakdown(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -120,7 +122,7 @@ def category_group_breakdown_query(
         account_id: int | None,
 ):
     """Aggregate a period by category group. Used by the dashboard. """
-    amount = _display_amount_column()
+    amount = _display_amount_expr()
 
     return (
         _analytics_base(
@@ -141,7 +143,7 @@ def category_group_breakdown_query(
     )
 
 
-def category_total_query(
+def select_totals(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -156,7 +158,7 @@ def category_total_query(
     Filter by category_type (all income from the dashboard, for example) OR by category_group_id
     (total from a specific group). At least one of these filters must be provided.
     """
-    amount = _display_amount_column()
+    amount = _display_amount_expr()
 
     return (
         _analytics_base(
@@ -174,7 +176,7 @@ def category_total_query(
     )
 
 
-def category_breakdown_query(
+def select_category_breakdown(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -188,7 +190,7 @@ def category_breakdown_query(
     Without granularity: total from category (period compare)
     With granularity: total from category AND by bucket temporal
     """
-    amount = _display_amount_column()
+    amount = _display_amount_expr()
 
     columns = [
         Category.id.label("category_id"),
@@ -199,7 +201,7 @@ def category_breakdown_query(
     group_by: list = [Category.id, Category.public_id]
 
     if granularity is not None:
-        bucket = _bucket_column(granularity)
+        bucket = _bucket_expr(granularity)
         columns.append(bucket)
         group_by.append(bucket)
 
@@ -213,7 +215,7 @@ def category_breakdown_query(
     return query
 
 
-def dashboard_totals_query(
+def select_totals_by_type(
         user_id: int,
         previous_start: date,
         current_end: date,
@@ -221,7 +223,7 @@ def dashboard_totals_query(
         account_id: int | None,
 ):
     """Une requête unique : totaux/comptes courant+précédent pour income et expense."""
-    amount = _display_amount_column()
+    amount = _display_amount_expr()
     is_current = Transaction.booked_on >= current_start
 
     return (
@@ -247,7 +249,7 @@ def dashboard_totals_query(
             Transaction.booked_on <= current_end,
             can_access_transaction(user_id),
             can_access_category_group(user_id),
-            _account_filter_expression(account_id),
+            _account_filter_expr(account_id),
             or_(
                 and_(CategoryGroup.type == CategoryType.EXPENSE, Transaction.kind == TransactionKind.EXPENSE),
                 and_(CategoryGroup.type == CategoryType.INCOME, Transaction.kind == TransactionKind.INCOME),
@@ -257,7 +259,7 @@ def dashboard_totals_query(
     )
 
 
-def category_group_transaction_values_query(
+def _select_group_transaction_amounts(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -271,7 +273,7 @@ def category_group_transaction_values_query(
     A transaction can contain several category postings; therefore, we first
     aggregate postings by transaction.
     """
-    amount = _display_amount_column()
+    amount = _display_amount_expr()
 
     return (
         _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
@@ -283,7 +285,7 @@ def category_group_transaction_values_query(
     )
 
 
-def category_group_period_stats_query(
+def select_group_transaction_stats(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -294,7 +296,7 @@ def category_group_period_stats_query(
 
     The median is calculated by PostgreSQL using percentile_cont.
     """
-    transaction_values = category_group_transaction_values_query(
+    transaction_values = _select_group_transaction_amounts(
         user_id=user_id,
         booked_from=booked_from,
         booked_to=booked_to,
@@ -312,7 +314,7 @@ def category_group_period_stats_query(
     )
 
 
-def category_group_series_query(
+def select_group_series(
         user_id: int,
         booked_from: date,
         booked_to: date,
@@ -322,8 +324,8 @@ def category_group_series_query(
     """
     Return a time series for one category group.
     """
-    bucket = _bucket_column(granularity)
-    amount = _display_amount_column()
+    bucket = _bucket_expr(granularity)
+    amount = _display_amount_expr()
 
     return (
         _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
@@ -333,7 +335,7 @@ def category_group_series_query(
     )
 
 
-def category_display_query(
+def _select_category_translations(
         category_ids: list[int],
         locale: str,
 ):
@@ -360,7 +362,7 @@ def category_display_query(
     )
 
 
-def category_group_display_query(
+def _select_group_translations(
         category_group_ids: list[int],
         locale: str,
 ):
@@ -384,4 +386,33 @@ def category_group_display_query(
             CategoryGroup.id.in_(category_group_ids),
             CategoryGroupTranslation.locale.in_(lookup_locales(locale)),
         )
+    )
+
+
+def _localized_rows(db: Session, query, id_field: str, locale: str, value) -> dict:
+    """{id: value(row)} for the row in `locale`, else in the fallback locale."""
+    by_id: dict[int, dict] = defaultdict(dict)
+
+    for row in db.execute(query).all():
+        by_id[getattr(row, id_field)][row.locale] = value(row)
+
+    return {key: localized(values, locale) for key, values in by_id.items()}
+
+
+def load_group_names(db: Session, group_ids: list[int], locale: str) -> dict[int, str]:
+    """Display name of each group; groups translated in neither locale are absent."""
+    if not group_ids:
+        return {}
+
+    return _localized_rows(db, _select_group_translations(group_ids, locale), "group_id", locale, lambda row: row.name)
+
+
+def load_category_names(db: Session, category_ids: list[int], locale: str) -> dict[int, tuple[UUID, str]]:
+    """(public_id, display name) of each category; categories translated in neither locale are absent."""
+    if not category_ids:
+        return {}
+
+    return _localized_rows(
+        db, _select_category_translations(category_ids, locale), "category_id", locale,
+        lambda row: (row.public_id, row.name),
     )

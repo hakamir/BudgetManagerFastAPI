@@ -8,7 +8,7 @@ from app.api.params import Locale
 from app.api.deps import get_db, get_current_user
 from app.models import User
 from app.schemas.analytics import DashboardAnalyticsResponse, AnalyticsGranularity, CategoryGroupAnalyticsResponse
-from app.repositories.analytics import get_dashboard_analytics, get_category_group_analytics
+from app.services.analytics import get_dashboard_analytics, get_category_group_analytics
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
 

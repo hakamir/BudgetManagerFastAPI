@@ -6,19 +6,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.category import CategoryType
-from app.repositories.analytics.queries import (
-    category_display_query,
-    category_group_breakdown_query,
-    category_group_display_query,
-    category_group_period_stats_query,
-    category_group_series_query,
-    dashboard_totals_query,
-    category_total_query,
-    category_breakdown_query
-)
+from app.repositories import analytics as analytics_repo
 from app.domain.analytics_math import average, percentage_change, share
 from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
-from app.domain.i18n import localized
 from app.repositories.accounts import get_accessible_account
 from app.repositories.categories import get_accessible_category_group
 from app.schemas.analytics import (
@@ -90,7 +80,7 @@ def _load_breakdown(
     periods into one complex query.
     """
     current_rows = db.execute(
-        category_group_breakdown_query(
+        analytics_repo.select_group_breakdown(
             user_id=user_id,
             booked_from=start,
             booked_to=end,
@@ -100,7 +90,7 @@ def _load_breakdown(
     ).all()
 
     previous_rows = db.execute(
-        category_group_breakdown_query(
+        analytics_repo.select_group_breakdown(
             user_id=user_id,
             booked_from=previous_start,
             booked_to=previous_end,
@@ -113,7 +103,7 @@ def _load_breakdown(
 
     group_ids = [row.group_id for row in current_rows]
 
-    translations = _load_group_translations(db=db, group_ids=group_ids, locale=locale)
+    translations = analytics_repo.load_group_names(db, group_ids, locale)
 
     total = sum((row.total or Decimal("0")for row in current_rows), start=Decimal("0"))
 
@@ -152,52 +142,6 @@ def _load_breakdown(
     return DashboardCategoryBreakdown(total=total, items=items)
 
 
-def _load_translations(
-        db: Session,
-        query,
-        id_field: str,
-        locale: str,
-        *,
-        with_public_id: bool = False,
-) -> dict:
-    """
-    Resolve translation with locale fallback.
-
-    Generic for groups and categories: `query` must return rows
-    with `<id_field>`, `locale`, `name`, and `public_id` if with_public_id.
-    """
-    rows = db.execute(query).all()
-    grouped: dict[int, dict[str, tuple]] = defaultdict(dict)
-
-    for row in rows:
-        key = getattr(row, id_field)
-        grouped[key][row.locale] = (row.public_id, row.name) if with_public_id else row.name
-
-    return {
-        key: localized(values, locale)
-        for key, values in grouped.items()
-    }
-
-
-def _load_group_translations(db: Session, group_ids: list[int], locale: str) -> dict[int, str]:
-    if not group_ids:
-        return {}
-    query = category_group_display_query(group_ids, locale)
-    return _load_translations(db, query, "group_id", locale)
-
-
-def _load_category_translations(db: Session, category_ids: list[int], locale: str) -> dict[int, CategoryRef]:
-    if not category_ids:
-        return {}
-    query = category_display_query(category_ids, locale)
-    raw = _load_translations(db, query, "category_id", locale, with_public_id=True)
-    return {
-        category_id: CategoryRef(public_id=public_id, name=name)
-        for category_id, (public_id, name) in raw.items()
-        if name  # skip entries without a resolved translation
-    }
-
-
 def get_dashboard_analytics(
         db: Session,
         user_id: int,
@@ -221,7 +165,7 @@ def get_dashboard_analytics(
     rows = {
         row.category_type: row
         for row in db.execute(
-            dashboard_totals_query(
+            analytics_repo.select_totals_by_type(
                 user_id=user_id,
                 previous_start=previous_start,
                 current_end=booked_to,
@@ -363,7 +307,7 @@ def get_category_group_analytics(
     # ---------------------------------------------------------------------
 
     stats_row = db.execute(
-        category_group_period_stats_query(
+        analytics_repo.select_group_transaction_stats(
             user_id=user_id,
             booked_from=booked_from,
             booked_to=booked_to,
@@ -376,7 +320,7 @@ def get_category_group_analytics(
     # ---------------------------------------------------------------------
 
     series_rows = db.execute(
-        category_group_series_query(
+        analytics_repo.select_group_series(
             user_id=user_id,
             booked_from=booked_from,
             booked_to=booked_to,
@@ -392,7 +336,7 @@ def get_category_group_analytics(
     # ---------------------------------------------------------------------
 
     category_rows = db.execute(
-        category_breakdown_query(
+        analytics_repo.select_category_breakdown(
             user_id=user_id,
             booked_from=booked_from,
             booked_to=booked_to,
@@ -403,7 +347,10 @@ def get_category_group_analytics(
 
     category_ids = sorted({row.category_id for row in category_rows})
 
-    category_refs = _load_category_translations(db=db, category_ids=category_ids, locale=locale)
+    category_refs = {
+        category_id: CategoryRef(public_id=public_id, name=name)
+        for category_id, (public_id, name) in analytics_repo.load_category_names(db, category_ids, locale).items()
+    }
 
     grouped_rows: dict[int, list] = defaultdict(list)
 
@@ -414,7 +361,7 @@ def get_category_group_analytics(
 
     previous_category_totals = {
         row.category_id: row.amount or Decimal("0") for row in db.execute(
-            category_breakdown_query(
+            analytics_repo.select_category_breakdown(
                 user_id=user_id,
                 booked_from=previous_start,
                 booked_to=previous_end,
@@ -514,7 +461,7 @@ def _load_total_for_group(
         category_group_id: int,
 ) -> tuple[Decimal, int]:
     row = db.execute(
-        category_total_query(
+        analytics_repo.select_totals(
             user_id=user_id, booked_from=start, booked_to=end,
             category_group_id=category_group_id,
         )
@@ -524,5 +471,5 @@ def _load_total_for_group(
 
 def _load_single_group_name(db: Session, group_id: int, locale: str) -> str:
     """Resolve a single category-group display name."""
-    translations = _load_group_translations(db=db, group_ids=[group_id], locale=locale)
+    translations = analytics_repo.load_group_names(db, [group_id], locale)
     return translations.get(group_id, "")

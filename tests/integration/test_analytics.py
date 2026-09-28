@@ -1,5 +1,5 @@
 """
-Characterization tests for the analytics repository, on a fixed data set.
+Characterization tests for the analytics service, on a fixed data set.
 
 Current period: January 2026. Previous period (as computed today): December 2025.
 
@@ -19,7 +19,7 @@ import pytest
 from app.domain.errors import InvalidInputError, NotFoundError
 from app.models import AccountHolder, TransactionKind
 from app.models.category import CategoryType
-from app.repositories.analytics import get_category_group_analytics, get_dashboard_analytics
+from app.services.analytics import get_category_group_analytics, get_dashboard_analytics
 from app.services.transactions import create_transactions
 from app.schemas.analytics import AnalyticsGranularity, AnalyticsHighlightType
 from app.schemas.transaction import TransactionEntryWrite, TransactionTransferWrite

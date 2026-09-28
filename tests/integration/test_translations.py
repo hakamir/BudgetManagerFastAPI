@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.models import TransactionKind
-from app.repositories.analytics import get_dashboard_analytics
+from app.services.analytics import get_dashboard_analytics
 from app.services.categories import get_category_groups, get_group_categories
 from app.services.transactions import create_transactions
 from app.schemas.transaction import TransactionEntryWrite
