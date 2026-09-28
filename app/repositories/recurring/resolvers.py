@@ -12,7 +12,7 @@ from app.schemas.recurring import (
 )
 from app.domain.errors import NotFoundError
 from app.domain.ledger import TRANSFER_SIGNS, ensure_kind_matches_group_type, posting_signs
-from app.repositories.account import get_accessible_account
+from app.repositories.accounts import get_accessible_account
 from app.repositories.category.category import get_accessible_category
 from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind, Transaction, Posting

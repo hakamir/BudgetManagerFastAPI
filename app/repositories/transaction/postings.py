@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Posting, Transaction, TransactionKind
 from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
-from app.repositories.account import get_accessible_account
+from app.repositories.accounts import get_accessible_account
 from app.repositories.category.category import get_accessible_category
 from app.schemas.transaction import TransactionCreate, TransactionEntryWrite, TransactionTransferWrite
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.models.user import User
-from app.repositories.account import create_account, list_accounts, delete_account_by_id, archive_account_by_id
+from app.services import accounts as account_service
 from app.schemas.account import AccountCreate, AccountOut
 from app.models.account import AccountStatus
 
@@ -17,7 +17,7 @@ def list_user_accounts(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return list_accounts(db, current_user.id, status=AccountStatus.ACTIVE)
+    return account_service.list_accounts(db, current_user.id, status=AccountStatus.ACTIVE)
 
 
 @router.get("/archived", response_model=list[AccountOut])
@@ -25,7 +25,7 @@ def list_user_archived_accounts(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return list_accounts(db, current_user.id, status=AccountStatus.ARCHIVED)
+    return account_service.list_accounts(db, current_user.id, status=AccountStatus.ARCHIVED)
 
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
@@ -34,7 +34,7 @@ def add_account(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return create_account(db, current_user.id, payload)
+    return account_service.create_account(db, current_user.id, payload)
 
 
 @router.delete("/{public_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -43,7 +43,7 @@ def delete_account(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    delete_account_by_id(db, current_user.id, public_id)
+    account_service.delete_account(db, current_user.id, public_id)
 
 
 @router.patch("/{public_id}/archive", status_code=status.HTTP_204_NO_CONTENT)
@@ -52,4 +52,4 @@ def archive_account(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    archive_account_by_id(db, current_user.id, public_id)
+    account_service.archive_account(db, current_user.id, public_id)

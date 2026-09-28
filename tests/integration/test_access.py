@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.domain.errors import NotFoundError
 from app.models import AccountHolder, RecurrenceUnit, Transaction, TransactionKind
-from app.repositories.account import list_accounts
+from app.services.accounts import list_accounts
 from app.repositories.recurring import create_recurring, list_recurring
 from app.repositories.transaction import (
     create_transaction,
