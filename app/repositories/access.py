@@ -5,7 +5,7 @@ Every predicate returns a SQL boolean expression to add to a WHERE clause. An
 inaccessible entity is filtered out, never distinguished from a missing one: the
 caller reports both as NotFoundError. See docs/CONVENTIONS.md, "Access control".
 """
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import ColumnElement, Select, or_, select
 from sqlalchemy.orm import aliased
 
 from app.models import Account, AccountHolder, Category, CategoryGroup, Posting, RecurringPosting, RecurringTransaction, \
@@ -34,6 +34,24 @@ def can_access_transaction(user_id: int) -> ColumnElement[bool]:
         .join(AccountHolder, AccountHolder.account_id == account_leg.account_id)
         .where(account_leg.transaction_id == Transaction.id, AccountHolder.user_id == user_id)
         .exists()
+    )
+
+
+def select_accessible_transaction_ids(user_id: int) -> Select[tuple[int]]:
+    """
+    The same rule as can_access_transaction, as a set of transaction ids rather
+    than a per-row predicate.
+
+    For queries whose other filters are expensive and unselective (text search):
+    starting from the user's transactions lets them run on a few hundred rows,
+    where the planner tends to evaluate them on the whole table and apply the
+    EXISTS last.
+    """
+    return (
+        select(Posting.transaction_id)
+        .join(AccountHolder, AccountHolder.account_id == Posting.account_id)
+        .where(AccountHolder.user_id == user_id)
+        .distinct()
     )
 
 

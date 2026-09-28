@@ -1,5 +1,5 @@
 import operator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import reduce
 
 from sqlalchemy import select, or_, func, case, and_, false, String, cast
@@ -17,7 +17,7 @@ from app.domain.transaction_search import (
     SearchTerm,
 )
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
-from app.repositories.access import can_access_transaction
+from app.repositories.access import select_accessible_transaction_ids
 from app.repositories.transactions import transaction_load_options
 from app.schemas.responses.transactions import SearchMatchField
 
@@ -49,26 +49,20 @@ class TermExpressions:
     term_match: ColumnElement
     field_matches: dict[str, ColumnElement]
     score: ColumnElement
-    joins: list[tuple] = field(default_factory=list)  # (join_target, join_condition)
 
 
-def _build_term_expressions(term: SearchTerm, index: int, locale: str, amount_expr: ColumnElement) -> TermExpressions:
-    """
-    `amount_expr` is a scalar subquery resolving to abs (any posting's amount)
-    for the transaction: postings sum to zero in pairs, so any leg's absolute
-    value is the transaction's amount regardless of kind. Computed once in
-    _build_search_query and passed in, rather than rebuilt per term.
-    """
+@dataclass
+class SearchColumns:
+    """Searched values of a transaction, joined once and shared by every term."""
+    cat_name: ColumnElement
+    group_name: ColumnElement
+    amount: ColumnElement
+
+
+def _build_term_expressions(term: SearchTerm, columns: SearchColumns) -> TermExpressions:
     like_term = f"%{term.value}%"
     amount_term = f"%{term.value.replace(',', '.')}%"
-
-    cat_tr = aliased(CategoryTranslation, name=f"cat_tr_{index}")
-    cat_tr_en = aliased(CategoryTranslation, name=f"cat_tr_en_{index}")
-    grp_tr = aliased(CategoryGroupTranslation, name=f"grp_tr_{index}")
-    grp_tr_en = aliased(CategoryGroupTranslation, name=f"grp_tr_en_{index}")
-
-    cat_name = func.coalesce(cat_tr.name, cat_tr_en.name)
-    group_name = func.coalesce(grp_tr.name, grp_tr_en.name)
+    cat_name, group_name, amount_expr = columns.cat_name, columns.group_name, columns.amount
 
     def _applies_to(search_field: str) -> bool:
         return term.field in (None, search_field)
@@ -105,57 +99,63 @@ def _build_term_expressions(term: SearchTerm, index: int, locale: str, amount_ex
         + case((field_matches[SEARCH_FIELD_DATE], WEIGHT_DATE), else_=0.0)
     )
 
-    joins = [
-        (cat_tr, and_(cat_tr.category_id == Category.id, cat_tr.locale == locale)),
-        (cat_tr_en, and_(cat_tr_en.category_id == Category.id, cat_tr_en.locale == FALLBACK_LOCALE)),
-        (grp_tr, and_(grp_tr.group_id == CategoryGroup.id, grp_tr.locale == locale)),
-        (grp_tr_en, and_(grp_tr_en.group_id == CategoryGroup.id, grp_tr_en.locale == FALLBACK_LOCALE)),
-    ]
-
     return TermExpressions(
         term_match=or_(*field_matches.values()),
         field_matches=field_matches,
         score=score,
-        joins=joins,
     )
 
 
 def _build_search_query(user_id: int, terms: list[SearchTerm], locale: str):
+    # MATERIALIZED: the user's transactions are computed first, so the ILIKEs, the similarities and the amount
+    # subquery below run on them only. Filtered with the EXISTS predicate instead, the planner evaluated them on the
+    # whole table and applied access last (seconds instead of milliseconds on 500k transactions).
+    accessible = select_accessible_transaction_ids(user_id).cte("accessible_transaction").prefix_with("MATERIALIZED")
+
     # The category posting of a transaction (at most one, cf. ck_posting_account_xor_category); NULL for a transfer,
     # which has none. outer join rather than inner: a transfer remains searchable on label/description/amount/date,
     # just without a category/group match.
     category_posting = aliased(Posting, name="category_posting")
 
-    amount_expr = (
-        select(func.abs(Posting.amount))
-        .where(Posting.transaction_id == Transaction.id)
-        .order_by(Posting.id)
-        .limit(1)
-        .correlate(Transaction)
-        .scalar_subquery()
+    # Joined once whatever the number of terms: every term matches against the same names.
+    cat_tr = aliased(CategoryTranslation, name="cat_tr")
+    cat_tr_en = aliased(CategoryTranslation, name="cat_tr_en")
+    grp_tr = aliased(CategoryGroupTranslation, name="grp_tr")
+    grp_tr_en = aliased(CategoryGroupTranslation, name="grp_tr_en")
+
+    columns = SearchColumns(
+        cat_name=func.coalesce(cat_tr.name, cat_tr_en.name),
+        group_name=func.coalesce(grp_tr.name, grp_tr_en.name),
+        # abs(any posting's amount): postings sum to zero in pairs, so any leg's absolute value is the transaction's
+        # amount regardless of kind.
+        amount=(
+            select(func.abs(Posting.amount))
+            .where(Posting.transaction_id == Transaction.id)
+            .order_by(Posting.id)
+            .limit(1)
+            .correlate(Transaction)
+            .scalar_subquery()
+        ),
     )
 
     query_stmt = (
         select(Transaction.id)
+        .join(accessible, accessible.c.transaction_id == Transaction.id)
         .outerjoin(
             category_posting,
             and_(category_posting.transaction_id == Transaction.id, category_posting.category_id.isnot(None)),
         )
         .outerjoin(Category, Category.id == category_posting.category_id)
         .outerjoin(CategoryGroup, CategoryGroup.id == Category.group_id)
+        .outerjoin(cat_tr, and_(cat_tr.category_id == Category.id, cat_tr.locale == locale))
+        .outerjoin(cat_tr_en, and_(cat_tr_en.category_id == Category.id, cat_tr_en.locale == FALLBACK_LOCALE))
+        .outerjoin(grp_tr, and_(grp_tr.group_id == CategoryGroup.id, grp_tr.locale == locale))
+        .outerjoin(grp_tr_en, and_(grp_tr_en.group_id == CategoryGroup.id, grp_tr_en.locale == FALLBACK_LOCALE))
     )
 
-    all_terms: list[TermExpressions] = []
-    for index, term in enumerate(terms):
-        expressions = _build_term_expressions(term, index, locale, amount_expr)
-        all_terms.append(expressions)
-        for join_target, join_condition in expressions.joins:
-            query_stmt = query_stmt.outerjoin(join_target, join_condition)
+    all_terms = [_build_term_expressions(term, columns) for term in terms]
 
-    query_stmt = query_stmt.where(
-        can_access_transaction(user_id),
-        *[t.term_match for t in all_terms],
-    )
+    query_stmt = query_stmt.where(*[t.term_match for t in all_terms])
 
     score = reduce(operator.add, [t.score for t in all_terms]).label("score")
 

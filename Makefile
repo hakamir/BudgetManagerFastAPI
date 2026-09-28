@@ -41,3 +41,9 @@ test-db:
 
 test:
 	@.venv\Scripts\python -m pytest $(args)
+
+perf-db:
+	@docker compose exec db sh -c 'createdb -U "$$POSTGRES_USER" budget_perf 2>/dev/null && echo "budget_perf created" || echo "budget_perf already exists"'
+
+perf:
+	@.venv\Scripts\python -m scripts.perf $(args)

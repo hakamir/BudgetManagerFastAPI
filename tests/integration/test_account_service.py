@@ -41,6 +41,19 @@ def test_balance_adds_postings_to_the_initial_balance(db, user):
     assert listed.balance == Decimal("70")
 
 
+def test_each_balance_only_sums_its_own_postings(db, user):
+    category = make_category(db)
+    empty, used = make_account(db, user, label="Empty"), make_account(db, user, label="Used")
+    create_transactions(db, user.id, [TransactionEntryWrite(
+        kind=TransactionKind.EXPENSE, amount=Decimal("30"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
+        account_public_id=used.public_id, category_public_id=category.public_id,
+    )], "en-US")
+
+    assert {a.public_id: a.balance for a in account_service.list_accounts(db, user.id)} == {
+        empty.public_id: Decimal("0"), used.public_id: Decimal("-30"),
+    }
+
+
 def test_unused_account_is_deleted(db, user):
     account = make_account(db, user)
 

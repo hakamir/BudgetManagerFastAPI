@@ -107,6 +107,18 @@ def test_transfer_is_visible_through_either_leg(db, world):
     assert transfer.public_id in _listed(db, world.co_holder)
 
 
+def test_transfer_between_two_held_accounts_is_found_once(db, world):
+    create_transactions(db, world.owner.id, [TransactionTransferWrite(
+        kind=TransactionKind.TRANSFER, amount=Decimal("100"), currency="EUR", label="Savings",
+        booked_on=date(2026, 1, 5),
+        from_account_public_id=world.private.public_id, to_account_public_id=world.shared.public_id,
+    )], LOCALE)
+
+    found = search_transactions(db, world.owner.id, "Savings", LOCALE, limit=50, offset=0)
+
+    assert (found.total, len(found.items)) == (1, 1)
+
+
 def test_co_holder_can_update_and_delete(db, world):
     public_id = _book(db, world, world.shared)
 

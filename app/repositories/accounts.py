@@ -24,28 +24,26 @@ def get_accessible_account(db: Session, user_id: int, public_id: UUID) -> Accoun
     return account
 
 
-def _posted_totals():
-    """Sum of postings per account, as a subquery rather than a per-account query:
-    an outer join keeps listing N accounts to one round trip. Matches
-    ix_postings_account_transaction on its leading column."""
+def _posted_total_expr():
+    """Sum of the postings of the outer query's account, zero when it has none.
+
+    Correlated rather than a grouped subquery joined on account_id: PostgreSQL
+    cannot push the join condition into a GROUP BY, so the grouped form summed
+    the postings of every account in the database before keeping the user's.
+    Correlated, each accessible account is one range scan of
+    ix_postings_account_transaction, in the same round trip."""
     return (
-        select(
-            Posting.account_id.label("account_id"),
-            func.sum(Posting.amount).label("posted"),
-        )
-        .where(Posting.account_id.is_not(None))
-        .group_by(Posting.account_id)
-        .subquery()
+        select(func.coalesce(func.sum(Posting.amount), 0))
+        .where(Posting.account_id == Account.id)
+        .correlate(Account)
+        .scalar_subquery()
     )
 
 
 def load_accounts_with_posted_totals(db: Session, user_id: int, status: AccountStatus) -> list[tuple[Account, Decimal]]:
     """Accessible accounts in `status`, each with the sum of its postings (zero when it has none)."""
-    totals = _posted_totals()
-
     rows = db.execute(
-        select(Account, func.coalesce(totals.c.posted, 0))
-        .outerjoin(totals, totals.c.account_id == Account.id)
+        select(Account, _posted_total_expr())
         .where(can_access_account(user_id), Account.status == status)
         .order_by(Account.id)
     ).all()
