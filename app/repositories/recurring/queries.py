@@ -6,38 +6,8 @@ from sqlalchemy import ColumnElement, select
 from app.models.account import Account
 from app.models.account_holder import AccountHolder
 from app.models.category import Category, CategoryGroup
-from app.models.recurring import RecurringPosting, RecurringTransaction, RecurrenceUnit
+from app.models.recurring import RecurringPosting, RecurringTransaction
 from app.models.transaction import TransactionKind
-from app.repositories.recurring.utils import compute_next_run
-
-
-def compute_due_occurrences(
-    start_date: date,
-    unit: RecurrenceUnit,
-    interval: int,
-    anchor_to_month_end: bool,
-    today: date,
-    max_occurrences: int | None = None,
-    end_date: date | None = None,
-) -> tuple[list[date], date]:
-    """Returns (occurrences due today-or-earlier, first occurrence strictly in the future).
-
-    Stops early at end_date or max_occurrences: a backfill never generates
-    occurrences the rule itself wouldn't have produced.
-    """
-    anchor_day = start_date.day
-    occurrences: list[date] = []
-    current = start_date
-
-    while current <= today:
-        if end_date is not None and current > end_date:
-            break
-        if max_occurrences is not None and len(occurrences) >= max_occurrences:
-            break
-        occurrences.append(current)
-        current = compute_next_run(current, unit, interval, anchor_day, anchor_to_month_end)
-
-    return occurrences, current
 
 
 def visible_to_user(user_id: int) -> ColumnElement[bool]:

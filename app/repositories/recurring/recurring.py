@@ -19,6 +19,7 @@ from app.schemas.recurring import (
     RecurringTransactionRead,
     RecurringTransactionStructuralUpdate,
 )
+from app.domain.revisions import sort_revisions
 from app.repositories.recurring import revisions as revision_repo
 
 
@@ -76,7 +77,7 @@ def create_recurring(
     revision_repo.seed_initial_revision(user_id, recurring, payload)
     db.flush()
 
-    sync_schedule(db, recurring, generate_backfill=payload.generate_previous_transactions)
+    sync_schedule(db, recurring, today=date.today(), generate_backfill=payload.generate_previous_transactions)
 
     db.commit()
     db.refresh(recurring)
@@ -85,7 +86,7 @@ def create_recurring(
 
 def list_recurring_revisions(db: Session, user_id: int, public_id: UUID) -> list[RecurringTransactionRevision]:
     recurring = _resolve_recurring(db, user_id, public_id)
-    return revision_repo.list_revisions(recurring)
+    return sort_revisions(recurring.revisions)
 
 
 def create_recurring_revision(
@@ -97,7 +98,7 @@ def create_recurring_revision(
 ) -> RecurringTransactionRead:
     recurring = _resolve_recurring(db, user_id, public_id)
     revision_repo.add_revision(db, user_id, recurring, effective_from=payload.effective_from, amount=payload.amount)
-    sync_schedule(db, recurring, generate_backfill=payload.generate_previous_transactions)
+    sync_schedule(db, recurring, today=date.today(), generate_backfill=payload.generate_previous_transactions)
     db.commit()
     db.refresh(recurring)
     return to_recurring_read(recurring, locale)
@@ -115,7 +116,7 @@ def correct_recurring_revision(
     revision_repo.correct_revision(
         recurring, revision_id, effective_from=payload.effective_from, amount=payload.amount,
     )
-    sync_schedule(db, recurring, generate_backfill=False)
+    sync_schedule(db, recurring, today=date.today(), generate_backfill=False)
     db.commit()
     db.refresh(recurring)
     return to_recurring_read(recurring, locale)
@@ -131,7 +132,7 @@ def delete_recurring_revision(
     recurring = _resolve_recurring(db, user_id, public_id)
     revision_repo.delete_revision(recurring, revision_id)
     db.flush()
-    sync_schedule(db, recurring, generate_backfill=False)
+    sync_schedule(db, recurring, today=date.today(), generate_backfill=False)
     db.commit()
     db.refresh(recurring)
     return to_recurring_read(recurring, locale)
@@ -147,7 +148,7 @@ def update_recurring_structural(
     recurring = _resolve_recurring(db, user_id, public_id)
     _apply_structural_fields(recurring, payload)
     recurring.postings = _build_postings(db, user_id, payload)
-    sync_schedule(db, recurring, generate_backfill=payload.generate_previous_transactions)
+    sync_schedule(db, recurring, today=date.today(), generate_backfill=payload.generate_previous_transactions)
     db.commit()
     db.refresh(recurring)
     return to_recurring_read(recurring, locale)

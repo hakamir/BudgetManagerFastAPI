@@ -19,9 +19,9 @@ from app.domain.ledger import TRANSFER_SIGNS, posting_signs
 from app.repositories.common import _resolve_account, _resolve_category
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
-from app.repositories.recurring.queries import visible_to_user, compute_due_occurrences
-from app.repositories.recurring.revisions import resolve_value_for_date, current_revision, first_revision, \
-    list_revisions
+from app.domain.recurrence import due_occurrences, ensure_end_date_not_before_start
+from app.domain.revisions import initial_revision, revision_at
+from app.repositories.recurring.queries import visible_to_user
 
 # Creation and structural update payloads both carry the full recurring definition.
 type RecurringDefinition = (
@@ -62,8 +62,8 @@ def to_posting_read(posting: RecurringPosting, current: RecurringTransactionRevi
 
 
 def to_recurring_read(recurring: RecurringTransaction, locale: str) -> RecurringTransactionRead:
-    first = first_revision(recurring)
-    current = current_revision(recurring, recurring.next_run_on)
+    first = initial_revision(recurring.revisions)
+    current = revision_at(recurring.revisions, recurring.next_run_on)
 
     return RecurringTransactionRead(
         public_id=recurring.public_id,
@@ -85,12 +85,8 @@ def to_recurring_read(recurring: RecurringTransaction, locale: str) -> Recurring
     )
 
 
-def _instantiate_transaction(
-        recurring: RecurringTransaction,
-        booked_on: date,
-        revisions_sorted: list[RecurringTransactionRevision],
-) -> Transaction:
-    value = resolve_value_for_date(revisions_sorted, booked_on)
+def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -> Transaction:
+    value = revision_at(recurring.revisions, booked_on)
 
     return Transaction(
         created_by_id=recurring.created_by_id,
@@ -169,26 +165,34 @@ def build_recurring_transaction(
     return recurring
 
 
-def sync_schedule(db: Session, recurring: RecurringTransaction, *, generate_backfill: bool) -> None:
-    """Recalcule next_run_on / is_active since origin (1st revision), and backfill if requested. To call after any
-    mutation touching revisions or structural fields of scheduling."""
-    revisions_sorted = list_revisions(recurring)
-    origin_date = revisions_sorted[0].effective_from
-    today = date.today()
+def sync_schedule(
+        db: Session,
+        recurring: RecurringTransaction,
+        *,
+        today: date,
+        generate_backfill: bool,
+) -> None:
+    """
+    Recompute next_run_on / is_active from the origin (first revision), and
+    backfill the occurrences due up to `today` if requested. To call after any
+    mutation touching the revisions or the scheduling fields.
+    """
+    origin_date = initial_revision(recurring.revisions).effective_from
+    ensure_end_date_not_before_start(origin_date, recurring.end_date)
 
-    due_occurrences, next_run = compute_due_occurrences(
+    due, next_run = due_occurrences(
         origin_date, recurring.interval_unit, recurring.interval_count,
         recurring.anchor_to_month_end, today, recurring.max_occurrences, recurring.end_date,
     )
 
-    if generate_backfill and due_occurrences:
+    if generate_backfill and due:
         already_booked = set(db.scalars(
             select(Transaction.booked_on).where(Transaction.recurring_transaction_id == recurring.id)
         ))
-        new_occurrences = [d for d in due_occurrences if d not in already_booked]
+        new_occurrences = [d for d in due if d not in already_booked]
         if new_occurrences:
             for booked_on in new_occurrences:
-                db.add(_instantiate_transaction(recurring, booked_on, revisions_sorted))
+                db.add(_instantiate_transaction(recurring, booked_on))
             recurring.occurrences_generated += len(new_occurrences)
             recurring.last_generated_on = new_occurrences[-1]
 

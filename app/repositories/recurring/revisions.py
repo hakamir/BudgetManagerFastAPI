@@ -2,44 +2,21 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from starlette import status
 
+from app.domain.errors import NotFoundError
+from app.domain.revisions import ensure_effective_date_available, ensure_revision_can_be_deleted
 from app.models.recurring import RecurringTransaction, RecurringTransactionRevision
 from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
 
 
-def list_revisions(recurring: RecurringTransaction) -> list[RecurringTransactionRevision]:
-    return sorted(recurring.revisions, key=lambda r: r.effective_from)
+def get_revision(recurring: RecurringTransaction, revision_public_id: UUID) -> RecurringTransactionRevision:
+    revision = next((r for r in recurring.revisions if r.public_id == revision_public_id), None)
 
+    if revision is None:
+        raise NotFoundError("Revision not found")
 
-def current_revision(recurring: RecurringTransaction, next_run_on: date) -> RecurringTransactionRevision:
-    revisions = list_revisions(recurring)
-
-    applicable = [r for r in revisions if r.effective_from <= next_run_on]
-    if not applicable:
-        return first_revision(recurring)
-
-    return applicable[-1]
-
-
-def first_revision(recurring: RecurringTransaction, ) -> RecurringTransactionRevision:
-    return list_revisions(recurring)[0]
-
-
-def resolve_value_for_date(
-        revisions_sorted: list[RecurringTransactionRevision],
-        booked_on: date,
-) -> RecurringTransactionRevision:
-    """revisions_sorted must be filtered by ascending effective_from.
-    Return the last revision where effective_from <= booked_on."""
-    applicable = revisions_sorted[0]
-    for revision in revisions_sorted:
-        if revision.effective_from > booked_on:
-            break
-        applicable = revision
-    return applicable
+    return revision
 
 
 def seed_initial_revision(
@@ -47,7 +24,7 @@ def seed_initial_revision(
         recurring: RecurringTransaction,
         payload: RecurringEntryWrite | RecurringTransferWrite,
 ) -> RecurringTransactionRevision:
-    """Called just after a flush of create_recurring (recurring.id required)."""
+    """Appended through the relationship: the foreign key is set when the recurring transaction is flushed."""
     revision = RecurringTransactionRevision(
         effective_from=payload.start_date,
         amount=payload.amount,
@@ -59,21 +36,13 @@ def seed_initial_revision(
 
 def correct_revision(
         recurring: RecurringTransaction,
-        revision_id: UUID,
+        revision_public_id: UUID,
         *,
         effective_from: date,
         amount: Decimal,
 ) -> RecurringTransactionRevision:
-    revision = next((r for r in recurring.revisions if r.public_id == revision_id), None)
-
-    if revision is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found")
-
-    conflicting = next(
-        (r for r in recurring.revisions if r.id != revision.id and r.effective_from == effective_from), None)
-
-    if conflicting is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "A revision already exists for this effective date")
+    revision = get_revision(recurring, revision_public_id)
+    ensure_effective_date_available(recurring.revisions, effective_from, ignore=revision)
 
     revision.effective_from = effective_from
     revision.amount = amount
@@ -89,6 +58,7 @@ def add_revision(
         effective_from: date,
         amount: Decimal,
 ) -> RecurringTransactionRevision:
+    """Upsert: a revision on an already revised date replaces its amount."""
     existing = next((r for r in recurring.revisions if r.effective_from == effective_from), None)
     if existing:
         existing.amount = amount
@@ -106,12 +76,6 @@ def add_revision(
     return revision
 
 
-def delete_revision(recurring: RecurringTransaction, revision_id: UUID) -> None:
-    if len(recurring.revisions) <= 1:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot delete the only remaining revision")
-
-    revision = next((r for r in recurring.revisions if r.public_id == revision_id), None)
-    if revision is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found")
-
-    recurring.revisions.remove(revision)
+def delete_revision(recurring: RecurringTransaction, revision_public_id: UUID) -> None:
+    ensure_revision_can_be_deleted(recurring.revisions)
+    recurring.revisions.remove(get_revision(recurring, revision_public_id))
