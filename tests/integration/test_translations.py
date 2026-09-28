@@ -7,7 +7,7 @@ import pytest
 from app.models import TransactionKind
 from app.repositories.analytics import get_dashboard_analytics
 from app.services.categories import get_category_groups, get_group_categories
-from app.repositories.transaction import create_transaction
+from app.services.transactions import create_transactions
 from app.schemas.transaction import TransactionEntryWrite
 from tests.factories import make_account, make_category, make_user
 
@@ -50,7 +50,7 @@ def test_group_categories_fall_back_to_en_us(db, user, category):
 
 def test_dashboard_falls_back_to_en_us(db, user, category):
     account = make_account(db, user)
-    create_transaction(db, user.id, [TransactionEntryWrite(
+    create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal("10"), currency="EUR", label="Lunch",
         booked_on=date(2026, 1, 5), account_public_id=account.public_id, category_public_id=category.public_id,
     )], "de-DE")

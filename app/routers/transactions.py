@@ -10,8 +10,7 @@ from app.models.user import User
 
 from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
 from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionReplace
-from app.repositories.transaction import create_transaction, update_transaction, delete_transaction, list_transactions, \
-    get_transaction, search_transactions
+from app.services import transactions as transaction_service
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -28,7 +27,7 @@ def list_user_transactions(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return list_transactions(
+    return transaction_service.list_transactions(
         db,
         current_user.id,
         locale,
@@ -50,7 +49,7 @@ def search_user_transactions(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return search_transactions(db, current_user.id, q, locale, limit, offset)
+    return transaction_service.search_transactions(db, current_user.id, q, locale, limit, offset)
 
 
 @router.post("", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
@@ -60,7 +59,7 @@ def add_transaction(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return create_transaction(
+    return transaction_service.create_transactions(
         db,
         current_user.id,
         payload,
@@ -75,7 +74,7 @@ def retrieve_transaction(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return get_transaction(
+    return transaction_service.get_transaction(
         db,
         current_user.id,
         public_id,
@@ -91,7 +90,7 @@ def edit_transaction(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return update_transaction(
+    return transaction_service.update_transaction(
         db,
         current_user.id,
         public_id,
@@ -106,7 +105,7 @@ def remove_transaction(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    delete_transaction(
+    transaction_service.delete_transaction(
         db,
         current_user.id,
         public_id,

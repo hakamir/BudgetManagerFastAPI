@@ -20,7 +20,7 @@ from app.domain.errors import InvalidInputError, NotFoundError
 from app.models import AccountHolder, TransactionKind
 from app.models.category import CategoryType
 from app.repositories.analytics import get_category_group_analytics, get_dashboard_analytics
-from app.repositories.transaction import create_transaction
+from app.services.transactions import create_transactions
 from app.schemas.analytics import AnalyticsGranularity, AnalyticsHighlightType
 from app.schemas.transaction import TransactionEntryWrite, TransactionTransferWrite
 from tests.factories import make_account, make_category, make_user
@@ -34,7 +34,7 @@ def _q(value: Decimal | None) -> Decimal | None:
 
 
 def _book(db, user, account, category, amount, booked_on, kind=TransactionKind.EXPENSE):
-    create_transaction(db, user.id, [TransactionEntryWrite(
+    create_transactions(db, user.id, [TransactionEntryWrite(
         kind=kind, amount=Decimal(amount), currency="EUR", label="Entry", booked_on=booked_on,
         account_public_id=account.public_id, category_public_id=category.public_id,
     )], LOCALE)
@@ -61,7 +61,7 @@ def data(db):
     _book(db, user, checking, rent, "800", date(2025, 12, 1))
     _book(db, user, checking, salary, "2000", date(2025, 12, 1), kind=TransactionKind.INCOME)
 
-    create_transaction(db, user.id, [TransactionTransferWrite(
+    create_transactions(db, user.id, [TransactionTransferWrite(
         kind=TransactionKind.TRANSFER, amount=Decimal("200"), currency="EUR", label="Transfer",
         booked_on=date(2026, 1, 15),
         from_account_public_id=checking.public_id, to_account_public_id=savings.public_id,

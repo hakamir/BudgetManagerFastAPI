@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import date
 from uuid import UUID
 
@@ -8,9 +9,6 @@ from sqlalchemy.orm.interfaces import ORMOption
 from app.domain.errors import NotFoundError
 from app.models import Transaction, Posting, Category, CategoryGroup, Account
 from app.repositories.access import can_access_transaction
-from app.schemas.responses.transactions import TransactionListResponse
-from app.schemas.transaction import TransactionOut
-from app.serializers.transactions import serialize_transaction, serialize_transactions
 
 
 def transaction_load_options() -> tuple[ORMOption, ...]:
@@ -42,17 +40,18 @@ def get_accessible_transaction(db: Session, user_id: int, public_id: UUID) -> Tr
     return transaction
 
 
-def list_transactions(
+def load_transaction_page(
         db: Session,
         user_id: int,
-        locale: str,
         limit: int,
         offset: int,
+        *,
         account: UUID | None = None,
         booked_from: date | None = None,
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
-) -> TransactionListResponse:
+) -> tuple[int, Sequence[Transaction]]:
+    """(total matching the filters, page of transactions), most recent first."""
     conditions = [can_access_transaction(user_id)]
 
     if booked_from is not None:
@@ -96,10 +95,4 @@ def list_transactions(
         .offset(offset)
     ).all()
 
-    return TransactionListResponse(
-        locale=locale, total=total, limit=limit, offset=offset, items=serialize_transactions(transactions, locale),
-    )
-
-
-def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> TransactionOut:
-    return serialize_transaction(get_accessible_transaction(db, user_id, public_id), locale)
+    return total, transactions

@@ -16,8 +16,8 @@ from app.domain.errors import NotFoundError
 from app.models import AccountHolder, RecurrenceUnit, Transaction, TransactionKind
 from app.services.accounts import list_accounts
 from app.repositories.recurring import create_recurring, list_recurring
-from app.repositories.transaction import (
-    create_transaction,
+from app.services.transactions import (
+    create_transactions,
     delete_transaction,
     get_transaction,
     list_transactions,
@@ -51,7 +51,7 @@ def _entry(world, account, label="Groceries", amount="42"):
 
 
 def _book(db, world, account, label="Groceries"):
-    [created] = create_transaction(db, world.owner.id, [_entry(world, account, label)], LOCALE)
+    [created] = create_transactions(db, world.owner.id, [_entry(world, account, label)], LOCALE)
     return created.public_id
 
 
@@ -98,7 +98,7 @@ def test_stranger_sees_nothing(db, world):
 
 
 def test_transfer_is_visible_through_either_leg(db, world):
-    [transfer] = create_transaction(db, world.owner.id, [TransactionTransferWrite(
+    [transfer] = create_transactions(db, world.owner.id, [TransactionTransferWrite(
         kind=TransactionKind.TRANSFER, amount=Decimal("100"), currency="EUR", label="Savings",
         booked_on=date(2026, 1, 5),
         from_account_public_id=world.private.public_id, to_account_public_id=world.shared.public_id,
@@ -149,21 +149,21 @@ def test_accounts_are_listed_for_every_holder(db, world):
 
 
 def test_cannot_book_on_an_account_one_does_not_hold(db, world):
-    _assert_not_found(lambda: create_transaction(db, world.co_holder.id, [_entry(world, world.private)], LOCALE))
+    _assert_not_found(lambda: create_transactions(db, world.co_holder.id, [_entry(world, world.private)], LOCALE))
 
 
 def test_categories_of_another_user_cannot_be_used(db, world):
     foreign_category = make_category(db, owner=world.stranger)
     entry = _entry(world, world.shared).model_copy(update={"category_public_id": foreign_category.public_id})
 
-    _assert_not_found(lambda: create_transaction(db, world.owner.id, [entry], LOCALE))
+    _assert_not_found(lambda: create_transactions(db, world.owner.id, [entry], LOCALE))
 
 
 def test_own_categories_can_be_used(db, world):
     own_category = make_category(db, owner=world.owner)
     entry = _entry(world, world.shared).model_copy(update={"category_public_id": own_category.public_id})
 
-    [created] = create_transaction(db, world.owner.id, [entry], LOCALE)
+    [created] = create_transactions(db, world.owner.id, [entry], LOCALE)
     assert created.category.public_id == own_category.public_id
 
 

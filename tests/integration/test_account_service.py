@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.domain.errors import ConflictError, NotFoundError
 from app.models import Account, TransactionKind
 from app.models.account import AccountStatus
-from app.repositories.transaction import create_transaction
+from app.services.transactions import create_transactions
 from app.schemas.account import AccountCreate
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import accounts as account_service
@@ -32,7 +32,7 @@ def test_create_account_makes_the_creator_a_holder(db, user):
 
 def test_balance_adds_postings_to_the_initial_balance(db, user):
     account = make_account(db, user, initial_balance=Decimal("100"))
-    create_transaction(db, user.id, [TransactionEntryWrite(
+    create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal("30"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
         account_public_id=account.public_id, category_public_id=make_category(db).public_id,
     )], "en-US")
@@ -51,7 +51,7 @@ def test_unused_account_is_deleted(db, user):
 
 def test_account_with_postings_is_not_deleted(db, user):
     account = make_account(db, user)
-    create_transaction(db, user.id, [TransactionEntryWrite(
+    create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal("30"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
         account_public_id=account.public_id, category_public_id=make_category(db).public_id,
     )], "en-US")

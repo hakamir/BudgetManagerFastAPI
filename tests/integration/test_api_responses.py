@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_current_user, get_db
 from app.main import app
 from app.models import TransactionKind
-from app.repositories.transaction import create_transaction
+from app.services.transactions import create_transactions
 from app.schemas.icon import IconOut
 from app.schemas.transaction import TransactionEntryWrite
 from tests.factories import make_account, make_category, make_user
@@ -82,7 +82,7 @@ def test_group_categories(client, db):
 
 def test_transaction(client, db, user):
     account, category = make_account(db, user), make_category(db, names={"en-US": "Food"})
-    [created] = create_transaction(db, user.id, [TransactionEntryWrite(
+    [created] = create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal("42"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
         account_public_id=account.public_id, category_public_id=category.public_id,
     )], "en-US")
@@ -112,7 +112,7 @@ def test_icon_keys_are_stable():
 
 def test_transaction_list_and_search(client, db, user):
     account, category = make_account(db, user), make_category(db, names={"en-US": "Food"})
-    create_transaction(db, user.id, [TransactionEntryWrite(
+    create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal("42"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
         account_public_id=account.public_id, category_public_id=category.public_id,
     )], "en-US")

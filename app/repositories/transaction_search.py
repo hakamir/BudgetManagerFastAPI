@@ -6,13 +6,20 @@ from sqlalchemy import select, or_, func, case, and_, false, String, cast
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import aliased, Session
 
-from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
-from app.schemas.responses.transactions import SearchMatchField, TransactionSearchResponse
-from app.domain.errors import InvalidInputError
 from app.domain.i18n import FALLBACK_LOCALE
+from app.domain.transaction_search import (
+    SEARCH_FIELD_AMOUNT,
+    SEARCH_FIELD_CATEGORY,
+    SEARCH_FIELD_CATEGORY_GROUP,
+    SEARCH_FIELD_DATE,
+    SEARCH_FIELD_DESCRIPTION,
+    SEARCH_FIELD_LABEL,
+    SearchTerm,
+)
+from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
 from app.repositories.access import can_access_transaction
-from app.repositories.transaction.queries import transaction_load_options
-from app.serializers.transactions import serialize_search_result
+from app.repositories.transactions import transaction_load_options
+from app.schemas.responses.transactions import SearchMatchField
 
 # Weights for the various fields in the search query.
 WEIGHT_LABEL = 1.0
@@ -21,20 +28,6 @@ WEIGHT_CATEGORY_GROUP = 0.6
 WEIGHT_DESCRIPTION = 0.5
 WEIGHT_AMOUNT = 0.4
 WEIGHT_DATE = 0.3
-
-MAX_SEARCH_TERMS = 5
-
-SEARCH_FIELD_LABEL = "label"
-SEARCH_FIELD_DESCRIPTION = "description"
-SEARCH_FIELD_CATEGORY = "category"
-SEARCH_FIELD_CATEGORY_GROUP = "group"
-SEARCH_FIELD_AMOUNT = "amount"
-SEARCH_FIELD_DATE = "date"
-
-VALID_PREFIXES = {
-    SEARCH_FIELD_LABEL, SEARCH_FIELD_DESCRIPTION, SEARCH_FIELD_CATEGORY,
-    SEARCH_FIELD_CATEGORY_GROUP, SEARCH_FIELD_AMOUNT, SEARCH_FIELD_DATE,
-}
 
 # Ordered once, reused for badge mapping and for column ordering when reading
 # rows back -- keeps the field <-> SearchMatchField <-> SQL column mapping in
@@ -51,38 +44,12 @@ SEARCH_FIELD_ORDER = list(SEARCH_FIELD_TO_MATCH.keys())
 
 
 @dataclass
-class SearchTerm:
-    value: str
-    field: str | None  # None = match all fields
-
-
-@dataclass
 class TermExpressions:
     """SQL expressions produced for a single search term."""
     term_match: ColumnElement
     field_matches: dict[str, ColumnElement]
     score: ColumnElement
     joins: list[tuple] = field(default_factory=list)  # (join_target, join_condition)
-
-
-def _parse_search_terms(q: str) -> list[SearchTerm]:
-    """Parses a search query into a list of search terms."""
-    raw_terms = [t.strip() for t in q.split(",")]
-    parsed = []
-    for raw in raw_terms:
-        if not raw:
-            continue
-        if ":" in raw:
-            prefix, _, value = raw.partition(":")
-            prefix = prefix.strip().lower()
-            value = value.strip()
-            if prefix in VALID_PREFIXES and value:
-                parsed.append(SearchTerm(value=value, field=prefix))
-                continue
-        # No prefix recognized (or empty value): treated as a free term,
-        # including the ":" original if it was not consumed.
-        parsed.append(SearchTerm(value=raw, field=None))
-    return parsed
 
 
 def _build_term_expressions(term: SearchTerm, index: int, locale: str, amount_expr: ColumnElement) -> TermExpressions:
@@ -217,30 +184,24 @@ def _extract_matched_fields(row) -> list[SearchMatchField]:
 
 
 def _fetch_transactions_by_id(db: Session, ids: list[int]) -> dict[int, Transaction]:
+    if not ids:
+        return {}
+
     transactions = db.scalars(
         select(Transaction).where(Transaction.id.in_(ids)).options(*transaction_load_options())
     ).all()
     return {tx.id: tx for tx in transactions}
 
 
-def _empty_search_response(locale: str, q: str, limit: int, offset: int, total: int = 0) -> TransactionSearchResponse:
-    return TransactionSearchResponse(locale=locale, query=q, total=total, limit=limit, offset=offset, items=[])
-
-
-def search_transactions(
-    db: Session,
-    user_id: int,
-    q: str,
-    locale: str,
-    limit: int,
-    offset: int,
-) -> TransactionSearchResponse:
-    terms = _parse_search_terms(q)
-    if not terms:
-        return _empty_search_response(locale, q, limit, offset)
-    if len(terms) > MAX_SEARCH_TERMS:
-        raise InvalidInputError(f"Too many search terms (max {MAX_SEARCH_TERMS})")
-
+def load_search_page(
+        db: Session,
+        user_id: int,
+        terms: list[SearchTerm],
+        locale: str,
+        limit: int,
+        offset: int,
+) -> tuple[int, list[tuple[Transaction, list[SearchMatchField]]]]:
+    """(total matches, page of (transaction, matched fields)) ordered by relevance. `terms` must not be empty."""
     query_stmt, all_terms, score = _build_search_query(user_id, terms, locale)
 
     total = db.scalar(select(func.count()).select_from(query_stmt.subquery())) or 0
@@ -254,16 +215,7 @@ def search_transactions(
         .offset(offset)
     ).all()
 
-    if not page:
-        return _empty_search_response(locale, q, limit, offset, total=total)
+    transactions_by_id = _fetch_transactions_by_id(db, [row.id for row in page])
 
-    ordered_ids = [row.id for row in page]
-    matched_by_id = {row.id: _extract_matched_fields(row) for row in page}
-    transactions_by_id = _fetch_transactions_by_id(db, ordered_ids)
-
-    items = [
-        serialize_search_result(transactions_by_id[tx_id], locale, matched_by_id[tx_id])
-        for tx_id in ordered_ids  # re-applies the score-based order lost by `IN (...)`
-    ]
-
-    return TransactionSearchResponse(locale=locale, query=q, total=total, limit=limit, offset=offset, items=items)
+    # Re-applies the score-based order lost by `IN (...)`.
+    return total, [(transactions_by_id[row.id], _extract_matched_fields(row)) for row in page]
