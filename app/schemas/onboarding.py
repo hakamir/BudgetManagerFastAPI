@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from app.repositories.onboarding import OnboardingStep
+from app.domain.onboarding import OnboardingStep
 
 
 class OnboardingStatus(BaseModel):

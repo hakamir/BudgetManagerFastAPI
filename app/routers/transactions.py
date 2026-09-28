@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.params import Locale
 from app.api.deps import get_current_user, get_db
 from app.models.user import User
 
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
 @router.get("", response_model=TransactionListResponse)
 def list_user_transactions(
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
+        locale: Locale,
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
         account: UUID | None = Query(default=None),
@@ -42,8 +43,8 @@ def list_user_transactions(
 
 @router.get("/search", response_model=TransactionSearchResponse)
 def search_user_transactions(
+        locale: Locale,
         q: str = Query(..., min_length=1, max_length=120),
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         limit: int = Query(default=10, ge=1, le=50),
         offset: int = Query(default=0, ge=0),
         db: Session = Depends(get_db),
@@ -54,8 +55,8 @@ def search_user_transactions(
 
 @router.post("", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
 def add_transaction(
+        locale: Locale,
         payload: list[TransactionCreate],
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
@@ -69,8 +70,8 @@ def add_transaction(
 
 @router.get("/{public_id}", response_model=TransactionOut)
 def retrieve_transaction(
+        locale: Locale,
         public_id: UUID,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
@@ -84,9 +85,9 @@ def retrieve_transaction(
 
 @router.put("/{public_id}", response_model=TransactionOut)
 def edit_transaction(
+        locale: Locale,
         public_id: UUID,
         payload: TransactionReplace,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):

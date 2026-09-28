@@ -1,24 +1,15 @@
-import enum
 from collections.abc import Callable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.onboarding import OnboardingStep, is_profile_complete
 from app.models import AccountHolder, User
-
-
-class OnboardingStep(str, enum.Enum):
-    PROFILE = "profile"
-    ACCOUNT = "account"
 
 
 def _profile_step_complete(db: Session, user: User) -> bool:
     profile = user.profile
-    return bool(
-        profile
-        and profile.firstname and profile.firstname.strip()
-        and profile.lastname and profile.lastname.strip()
-    )
+    return profile is not None and is_profile_complete(profile.firstname, profile.lastname)
 
 
 def _account_step_complete(db: Session, user: User) -> bool:

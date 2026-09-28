@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Depends
 from sqlalchemy.orm import Session
 from starlette import status
 
+from app.api.params import Locale
 from app.api.deps import get_db, get_current_user
 from app.models import TransactionKind, User
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, \
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/api/recurring", tags=["recurring"])
 
 @router.get("", response_model=RecurringTransactionListResponse)
 def list_user_recurring(
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
+        locale: Locale,
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
         account: UUID | None = Query(default=None),
@@ -47,9 +48,9 @@ def list_user_recurring(
 
 @router.post("/{public_id}/revisions", response_model=RecurringTransactionRead, status_code=status.HTTP_201_CREATED)
 def create_user_recurring_revision(
+        locale: Locale,
         public_id: UUID,
         payload: RecurringRevisionCreate,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
@@ -58,10 +59,10 @@ def create_user_recurring_revision(
 
 @router.patch("/{public_id}/revisions/{revision_id}", response_model=RecurringTransactionRead)
 def correct_user_recurring_revision(
+        locale: Locale,
         public_id: UUID,
         revision_id: UUID,
         payload: RecurringRevisionCorrect,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
@@ -70,9 +71,9 @@ def correct_user_recurring_revision(
 
 @router.delete("/{public_id}/revisions/{revision_id}", response_model=RecurringTransactionRead)
 def delete_user_recurring_revision(
+        locale: Locale,
         public_id: UUID,
         revision_id: UUID,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
@@ -81,9 +82,9 @@ def delete_user_recurring_revision(
 
 @router.patch("/{public_id}", response_model=RecurringTransactionRead)
 def update_user_recurring_structural(
+        locale: Locale,
         public_id: UUID,
         payload: RecurringTransactionStructuralUpdate,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
@@ -101,8 +102,8 @@ def list_user_recurring_revisions(
 
 @router.post("", response_model=RecurringTransactionRead, status_code=status.HTTP_201_CREATED)
 def add_user_recurring(
+        locale: Locale,
         payload: RecurringTransactionCreate,
-        locale: str = Query(default="en-US", min_length=2, max_length=5),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):

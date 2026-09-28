@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.onboarding import is_profile_complete
 from app.models import User, UserProfile
 from app.schemas.responses.users import UserMeResponse
 from app.schemas.user import UpdateProfile
@@ -41,10 +42,7 @@ def update_user_profile(
     profile.locale = payload.locale
     profile.timezone = payload.timezone
 
-    profile.is_completed = (
-            bool(profile.firstname.strip())
-            and bool(profile.lastname.strip())
-    )
+    profile.is_completed = is_profile_complete(profile.firstname, profile.lastname)
 
     db.commit()
     db.refresh(user)
