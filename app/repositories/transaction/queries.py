@@ -1,33 +1,28 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
-from starlette import status
 
+from app.domain.errors import NotFoundError
 from app.models import Transaction, Posting, Category, CategoryGroup, Account
 from app.repositories.access import can_access_transaction
 from app.repositories.transaction.serializers import _transaction_options, _serialize
 
 
-def _get_owned(db: Session, user_id: int, public_id: UUID) -> Transaction:
+def get_accessible_transaction(db: Session, user_id: int, public_id: UUID) -> Transaction:
     """
-    404 and never 403: someone else's transaction must not be distinguishable
-    from one that does not exist.
+    Not found and never forbidden: someone else's transaction must not be
+    distinguishable from one that does not exist.
     """
     transaction = db.scalar(
         select(Transaction)
-        .where(Transaction.public_id == public_id)
-        .where(can_access_transaction(user_id))
+        .where(Transaction.public_id == public_id, can_access_transaction(user_id))
         .options(*_transaction_options())
     )
 
     if transaction is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Transaction not found",
-        )
+        raise NotFoundError("Transaction not found")
 
     return transaction
 
@@ -95,4 +90,4 @@ def list_transactions(
     }
 
 def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> dict:
-    return _serialize(_get_owned(db, user_id, public_id), locale)
+    return _serialize(get_accessible_transaction(db, user_id, public_id), locale)

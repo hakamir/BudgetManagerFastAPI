@@ -1,10 +1,8 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
-from starlette import status
 
 from app.models.category import Category
 from app.schemas.recurring import (
@@ -16,8 +14,10 @@ from app.schemas.recurring import (
     RecurringTransferWrite,
 )
 from app.domain.i18n import pick_translation
-from app.domain.ledger import TRANSFER_SIGNS, posting_signs
-from app.repositories.common import _resolve_account, _resolve_category
+from app.domain.errors import NotFoundError
+from app.domain.ledger import TRANSFER_SIGNS, ensure_kind_matches_group_type, posting_signs
+from app.repositories.account import get_accessible_account
+from app.repositories.category.category import get_accessible_category
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.domain.recurrence import due_occurrences, ensure_end_date_not_before_start
@@ -118,16 +118,17 @@ def _build_postings(
         payload: RecurringDefinition,
 ) -> list[RecurringPosting]:
     if payload.kind == TransactionKind.TRANSFER:
-        from_account = _resolve_account(db, user_id, payload.from_account_public_id)
-        to_account = _resolve_account(db, user_id, payload.to_account_public_id)
+        from_account = get_accessible_account(db, user_id, payload.from_account_public_id)
+        to_account = get_accessible_account(db, user_id, payload.to_account_public_id)
         source_sign, destination_sign = TRANSFER_SIGNS
         return [
             RecurringPosting(account_id=from_account.id, sign=source_sign),
             RecurringPosting(account_id=to_account.id, sign=destination_sign),
         ]
 
-    category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
-    account = _resolve_account(db, user_id, payload.account_public_id)
+    category = get_accessible_category(db, user_id, payload.category_public_id)
+    ensure_kind_matches_group_type(payload.kind, category.group.type)
+    account = get_accessible_account(db, user_id, payload.account_public_id)
     account_sign, category_sign = posting_signs(payload.kind)
 
     return [
@@ -193,7 +194,7 @@ def sync_schedule(
         recurring.is_active = False
 
 
-def _resolve_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
+def get_accessible_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
     stmt = (
         select(RecurringTransaction)
         .where(
@@ -205,7 +206,7 @@ def _resolve_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringT
     recurring = db.scalar(stmt)
 
     if recurring is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurring transaction not found")
+        raise NotFoundError("Recurring transaction not found")
 
     return recurring
 

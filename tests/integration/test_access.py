@@ -10,9 +10,9 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.domain.errors import NotFoundError
 from app.models import AccountHolder, RecurrenceUnit, Transaction, TransactionKind
 from app.repositories.account import list_accounts
 from app.repositories.recurring import create_recurring, list_recurring
@@ -64,9 +64,8 @@ def _found(db, user, q) -> set:
 
 
 def _assert_not_found(call):
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(NotFoundError):
         call()
-    assert error.value.status_code == 404
 
 
 # ---------------------------------------------------------------------------

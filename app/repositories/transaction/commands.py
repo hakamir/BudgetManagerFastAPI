@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Transaction
 from app.repositories.transaction.postings import _build_postings, _replace_postings
-from app.repositories.transaction.queries import _get_owned
+from app.repositories.transaction.queries import get_accessible_transaction
 from app.repositories.transaction.serializers import _serialize
 from app.schemas.transaction import TransactionCreate, TransactionReplace
 
@@ -41,7 +41,7 @@ def update_transaction(
         locale: str,
 ) -> dict:
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
-    transaction = _get_owned(db, user_id, public_id)
+    transaction = get_accessible_transaction(db, user_id, public_id)
 
     _replace_postings(db, user_id, transaction, payload)
 
@@ -58,7 +58,7 @@ def update_transaction(
 
 
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
-    transaction = _get_owned(db, user_id, public_id)
+    transaction = get_accessible_transaction(db, user_id, public_id)
 
     db.delete(transaction)
     db.commit()

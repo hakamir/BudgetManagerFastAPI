@@ -2,10 +2,9 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.domain.errors import InvalidInputError
+from app.domain.errors import InvalidInputError, NotFoundError
 from app.models import Transaction, TransactionKind
 from app.models.category import CategoryType
 from app.repositories.transaction import create_transaction, update_transaction
@@ -79,11 +78,9 @@ def test_kind_must_match_category_group_type(db, user, account):
 def test_cannot_book_on_someone_else_account(db, user):
     foreign_account = make_account(db, make_user(db))
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(NotFoundError):
         create_transaction(db, user.id, [_entry(TransactionKind.EXPENSE, "10", foreign_account, make_category(db))],
                            LOCALE)
-
-    assert error.value.status_code == 404
 
 
 def test_update_amount_rebuilds_postings(db, user, account):

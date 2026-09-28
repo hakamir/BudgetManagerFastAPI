@@ -15,9 +15,8 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 
-from app.domain.errors import InvalidInputError
+from app.domain.errors import InvalidInputError, NotFoundError
 from app.models import AccountHolder, TransactionKind
 from app.models.category import CategoryType
 from app.repositories.analytics import get_category_group_analytics, get_dashboard_analytics
@@ -174,10 +173,8 @@ def test_dashboard_rejects_inverted_period(db, data):
 
 
 def test_dashboard_rejects_foreign_account(db, data):
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(NotFoundError):
         _dashboard(db, data.user, account=make_account(db, make_user(db)))
-
-    assert error.value.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -240,10 +237,8 @@ def test_group_daily_series_fills_gaps(db, data):
 def test_group_of_another_user_is_not_found(db, data):
     foreign_group = make_category(db, owner=make_user(db)).group
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(NotFoundError):
         _group_analytics(db, data.user, foreign_group)
-
-    assert error.value.status_code == 404
 
 
 def test_group_weekly_series_uses_monday_buckets(db, data):

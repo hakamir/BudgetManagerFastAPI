@@ -19,10 +19,8 @@ from app.repositories.analytics.queries import (
 from app.domain.analytics_math import average, percentage_change, share
 from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
 from app.domain.i18n import localized
-from app.repositories.analytics.resolvers import (
-    resolve_category_group,
-    resolve_account_filter
-)
+from app.repositories.account import get_accessible_account
+from app.repositories.category.category import get_accessible_category_group
 from app.schemas.analytics import (
     AnalyticsComparison,
     AnalyticsHighlight,
@@ -215,7 +213,8 @@ def get_dashboard_analytics(
     no category time series are generated here.
     """
     ensure_valid_period(booked_from, booked_to)
-    account_id = resolve_account_filter(db, user_id, account_public_id)
+    # A supplied but inaccessible account is reported as not found rather than silently ignored.
+    account_id = get_accessible_account(db, user_id, account_public_id).id if account_public_id else None
 
     previous_start, previous_end = previous_period(booked_from, booked_to)
 
@@ -335,7 +334,7 @@ def get_category_group_analytics(
     """Build the detailed analytics page for one category group."""
     ensure_valid_period(booked_from, booked_to, granularity)
 
-    group = resolve_category_group(db=db, user_id=user_id, category_group_public_id=category_group_public_id)
+    group = get_accessible_category_group(db, user_id, category_group_public_id)
 
     previous_start, previous_end = previous_period(booked_from, booked_to, granularity)
 

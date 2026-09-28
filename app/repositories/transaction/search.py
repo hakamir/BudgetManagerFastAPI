@@ -2,13 +2,13 @@ import operator
 from dataclasses import dataclass, field
 from functools import reduce
 
-from fastapi import HTTPException
 from sqlalchemy import select, or_, func, case, and_, false, String, cast
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import aliased, Session
 
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
 from app.schemas.responses.transactions import SearchMatchField
+from app.domain.errors import InvalidInputError
 from app.domain.i18n import FALLBACK_LOCALE
 from app.repositories.access import can_access_transaction
 from app.repositories.transaction.serializers import _transaction_options, _serialize
@@ -238,7 +238,7 @@ def search_transactions(
     if not terms:
         return _empty_search_response(locale, q, limit, offset)
     if len(terms) > MAX_SEARCH_TERMS:
-        raise HTTPException(status_code=422, detail=f"Too many search terms (max {MAX_SEARCH_TERMS})")
+        raise InvalidInputError(f"Too many search terms (max {MAX_SEARCH_TERMS})")
 
     query_stmt, all_terms, score = _build_search_query(user_id, terms, locale)
 

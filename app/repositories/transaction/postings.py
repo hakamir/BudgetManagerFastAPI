@@ -4,8 +4,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models import Posting, Transaction, TransactionKind
-from app.domain.ledger import posting_amounts, transfer_amounts
-from app.repositories.common import _resolve_account, _resolve_category
+from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
+from app.repositories.account import get_accessible_account
+from app.repositories.category.category import get_accessible_category
 from app.schemas.transaction import TransactionCreate, TransactionEntryWrite, TransactionTransferWrite
 
 
@@ -19,8 +20,9 @@ def _build_entry_postings(
         category_public_id: UUID,
 ) -> list[Posting]:
     """Expense/income legs; the signs come from domain.ledger."""
-    category = _resolve_category(db, user_id, category_public_id, kind)
-    account = _resolve_account(db, user_id, account_public_id)
+    category = get_accessible_category(db, user_id, category_public_id)
+    ensure_kind_matches_group_type(kind, category.group.type)
+    account = get_accessible_account(db, user_id, account_public_id)
     account_amount, category_amount = posting_amounts(kind, amount)
 
     return [
@@ -33,8 +35,8 @@ def _build_transfer_postings(db: Session, user_id: int, amount: Decimal, currenc
                              counterparty_account_public_id: UUID,
                              ) -> list[Posting]:
     """Transfer legs; the signs come from domain.ledger."""
-    source = _resolve_account(db, user_id, account_public_id)
-    destination = _resolve_account(db, user_id, counterparty_account_public_id)
+    source = get_accessible_account(db, user_id, account_public_id)
+    destination = get_accessible_account(db, user_id, counterparty_account_public_id)
     source_amount, destination_amount = transfer_amounts(amount)
 
     return [
