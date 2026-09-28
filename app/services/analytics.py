@@ -10,6 +10,7 @@ from app.repositories import analytics as analytics_repo
 from app.domain.analytics_math import average, percentage_change, share
 from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
 from app.repositories.accounts import get_accessible_account
+from app.repositories.analytics import GroupBreakdownRow, PeriodTotals
 from app.repositories.categories import get_accessible_category_group
 from app.schemas.analytics import (
     AnalyticsComparison,
@@ -42,16 +43,16 @@ def _comparison(current: Decimal, previous: Decimal) -> AnalyticsComparison:
     )
 
 
-def _summary(total: Decimal, transaction_count: int, previous_total: Decimal) -> AnalyticsSummary:
+def _summary(totals: PeriodTotals) -> AnalyticsSummary:
     """Build a summary from aggregate values."""
     return AnalyticsSummary(
-        total=total,
-        transaction_count=transaction_count,
-        average_transaction=average(total, transaction_count),
+        total=totals.current_total,
+        transaction_count=totals.current_count,
+        average_transaction=average(totals.current_total, totals.current_count),
         # The dashboard overview does not currently require a median.
         # It is calculated in detailed category analytics where it provides more analytical value.
         median_transaction=None,
-        comparison=_comparison(total, previous_total),
+        comparison=_comparison(totals.current_total, totals.previous_total),
     )
 
 
@@ -61,85 +62,23 @@ def _series(rows, start: date, end: date, granularity: AnalyticsGranularity) -> 
     return [AnalyticsSeriesPoint(date=bucket, amount=amount) for bucket, amount in fill_series(amounts, start, end, granularity)]
 
 
-def _load_breakdown(
-        db: Session,
-        user_id: int,
-        start: date,
-        end: date,
-        previous_start: date,
-        previous_end: date,
-        category_type: CategoryType,
-        locale: str,
-        account_id: int | None,
-) -> DashboardCategoryBreakdown:
-    """
-    Build the dashboard category-group breakdown.
+def _breakdown(rows: list[GroupBreakdownRow], group_names: dict[int, str]) -> DashboardCategoryBreakdown:
+    """Dashboard breakdown of one category type, from its rows already ordered by current total."""
+    total = sum((row.totals.current_total for row in rows), start=Decimal("0"))
 
-    Current and previous period aggregates are loaded separately because
-    keeping the SQL straightforward is more valuable here than forcing both
-    periods into one complex query.
-    """
-    current_rows = db.execute(
-        analytics_repo.select_group_breakdown(
-            user_id=user_id,
-            booked_from=start,
-            booked_to=end,
-            category_type=category_type,
-            account_id=account_id,
-        )
-    ).all()
-
-    previous_rows = db.execute(
-        analytics_repo.select_group_breakdown(
-            user_id=user_id,
-            booked_from=previous_start,
-            booked_to=previous_end,
-            category_type=category_type,
-            account_id=account_id,
-        )
-    ).all()
-
-    previous_by_group = {row.group_id: row for row in previous_rows}
-
-    group_ids = [row.group_id for row in current_rows]
-
-    translations = analytics_repo.load_group_names(db, group_ids, locale)
-
-    total = sum((row.total or Decimal("0")for row in current_rows), start=Decimal("0"))
-
-    items: list[CategoryBreakdownItem] = []
-
-    for row in current_rows:
-        current_total = row.total or Decimal("0")
-        previous_row = previous_by_group.get(row.group_id)
-
-        previous_total = (
-            previous_row.total
-            if previous_row is not None and previous_row.total is not None
-            else Decimal("0")
-        )
-
-        percentage = share(current_total, total)
-
-        items.append(
+    return DashboardCategoryBreakdown(
+        total=total,
+        items=[
             CategoryBreakdownItem(
-                category_group=CategoryGroupRef(
-                    public_id=row.group_public_id,
-                    name=translations[row.group_id],
-                ),
-                total=current_total,
-                percentage=percentage,
-                transaction_count=int(
-                    row.transaction_count or 0
-                ),
-                comparison=_comparison(
-                    current_total,
-                    previous_total,
-                ),
+                category_group=CategoryGroupRef(public_id=row.group_public_id, name=group_names[row.group_id]),
+                total=row.totals.current_total,
+                percentage=share(row.totals.current_total, total),
+                transaction_count=row.totals.current_count,
+                comparison=_comparison(row.totals.current_total, row.totals.previous_total),
             )
-        )
-
-    return DashboardCategoryBreakdown(total=total, items=items)
+            for row in rows
+        ],
+    )
 
 
 def get_dashboard_analytics(
@@ -160,58 +99,28 @@ def get_dashboard_analytics(
     # A supplied but inaccessible account is reported as not found rather than silently ignored.
     account_id = get_accessible_account(db, user_id, account_public_id).id if account_public_id else None
 
-    previous_start, previous_end = previous_period(booked_from, booked_to)
+    # The previous period always ends the day before booked_from: each query below covers both periods in one scan.
+    previous_start, _ = previous_period(booked_from, booked_to)
+    periods = {"previous_start": previous_start, "current_start": booked_from, "current_end": booked_to,
+               "account_id": account_id}
 
-    rows = {
-        row.category_type: row
-        for row in db.execute(
-            analytics_repo.select_totals_by_type(
-                user_id=user_id,
-                previous_start=previous_start,
-                current_end=booked_to,
-                current_start=booked_from,
-                account_id=account_id,
-            )
-        ).all()
-    }
-    income_row = rows.get(CategoryType.INCOME)
-    expense_row = rows.get(CategoryType.EXPENSE)
+    totals = analytics_repo.load_totals_by_type(db, user_id, **periods)
+    groups = analytics_repo.load_group_breakdown(db, user_id, **periods)
+    group_names = analytics_repo.load_group_names(db, [row.group_id for row in groups], locale)
 
-    expenses = _load_breakdown(db=db, user_id=user_id, start=booked_from, end=booked_to,
-                               previous_start=previous_start, previous_end=previous_end,
-                               category_type=CategoryType.EXPENSE, locale=locale, account_id=account_id)
-    income = _load_breakdown(db=db, user_id=user_id, start=booked_from, end=booked_to,
-                             previous_start=previous_start, previous_end=previous_end,
-                             category_type=CategoryType.INCOME, locale=locale, account_id=account_id)
-
-    income_summary = _summary(
-        total=income_row.current_total if income_row else Decimal("0"),
-        transaction_count=income_row.current_count if income_row else 0,
-        previous_total=income_row.previous_total if income_row else Decimal("0"),
-    )
-    expense_summary = _summary(
-        total=expense_row.current_total if expense_row else Decimal("0"),
-        transaction_count=expense_row.current_count if expense_row else 0,
-        previous_total=expense_row.previous_total if expense_row else Decimal("0"),
-    )
-
-    highlights = _build_highlights(
-        expenses=expenses,
-    )
+    expenses = _breakdown([row for row in groups if row.category_type == CategoryType.EXPENSE], group_names)
+    income = _breakdown([row for row in groups if row.category_type == CategoryType.INCOME], group_names)
 
     return DashboardAnalyticsResponse(
-        period=AnalyticsPeriod(
-            start=booked_from,
-            end=booked_to,
-        ),
+        period=AnalyticsPeriod(start=booked_from, end=booked_to),
         overview=DashboardOverview(
-            income=income_summary,
-            expenses=expense_summary,
+            income=_summary(totals.get(CategoryType.INCOME, PeriodTotals())),
+            expenses=_summary(totals.get(CategoryType.EXPENSE, PeriodTotals())),
             balance=income.total - expenses.total,
         ),
         expenses=expenses,
         income=income,
-        highlights=highlights,
+        highlights=_build_highlights(expenses=expenses),
     )
 
 

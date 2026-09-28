@@ -54,7 +54,7 @@ exception handlers of `app/api/errors.py`, registered in `app/main.py`.
 | `list_*` | Returns a collection (paginated or not). | `list_transactions` |
 | `create_*` / `update_*` / `delete_*` / `archive_*` | Write operations (services). | `archive_account` |
 | `build_*` | Builds objects in memory. **No I/O.** | `build_entry_postings` |
-| `select_*` | Returns an **unexecuted** SQLAlchemy statement. | `select_group_breakdown` |
+| `select_*` | Returns an **unexecuted** SQLAlchemy statement. | `select_accessible_transaction_ids` |
 | `can_access_*` | SQL predicate (`ColumnElement[bool]`) for access control. | `can_access_transaction` |
 | `load_*` | Executes a query and returns an intermediate structure (dict, rows). | `load_group_names` |
 | `serialize_*` | ORM object -> Pydantic model. | `serialize_transaction` |

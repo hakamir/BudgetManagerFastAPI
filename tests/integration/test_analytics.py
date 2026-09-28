@@ -167,6 +167,14 @@ def test_dashboard_empty_period(db, data):
     assert dashboard.highlights == []
 
 
+def test_dashboard_breakdown_skips_groups_active_in_the_previous_period_only(db, data):
+    # February 2026 compares with January 4-31: the groceries and restaurant expenses, not the rent of January 1.
+    dashboard = _dashboard(db, data.user, period=(date(2026, 2, 1), date(2026, 2, 28)))
+
+    assert dashboard.expenses.items == []
+    assert dashboard.overview.expenses.comparison.previous_total == Decimal("180")
+
+
 def test_dashboard_rejects_inverted_period(db, data):
     with pytest.raises(InvalidInputError):
         _dashboard(db, data.user, period=(JANUARY[1], JANUARY[0]))

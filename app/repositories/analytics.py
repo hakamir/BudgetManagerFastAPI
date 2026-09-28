@@ -1,5 +1,7 @@
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Numeric, true
@@ -114,33 +116,98 @@ def _account_filter_expr(account_id: int | None):
     )
 
 
-def select_group_breakdown(
-        user_id: int,
-        booked_from: date,
-        booked_to: date,
-        category_type: CategoryType,
-        account_id: int | None,
-):
-    """Aggregate a period by category group. Used by the dashboard. """
+@dataclass(frozen=True)
+class PeriodTotals:
+    """Aggregates of a period and of the previous one."""
+    current_total: Decimal = Decimal("0")
+    previous_total: Decimal = Decimal("0")
+    current_count: int = 0
+
+
+@dataclass(frozen=True)
+class GroupBreakdownRow:
+    group_id: int
+    group_public_id: UUID
+    category_type: CategoryType
+    totals: PeriodTotals
+
+
+def _period_split_columns(current_start: date):
+    """
+    (current_total, previous_total, current_count) for a query spanning the
+    previous period then the current one, split on `current_start`: both periods
+    are aggregated in the same scan instead of one query each.
+    """
     amount = _display_amount_expr()
+    is_current = Transaction.booked_on >= current_start
 
     return (
-        _analytics_base(
-            user_id=user_id,
-            booked_from=booked_from,
-            booked_to=booked_to,
-            category_type=category_type,
-            account_id=account_id,
-        )
+        func.coalesce(func.sum(case((is_current, amount), else_=0)), 0).label("current_total"),
+        func.coalesce(func.sum(case((~is_current, amount), else_=0)), 0).label("previous_total"),
+        func.count(distinct(case((is_current, Posting.transaction_id), else_=None))).label("current_count"),
+    )
+
+
+def _period_totals(row) -> PeriodTotals:
+    return PeriodTotals(current_total=row.current_total, previous_total=row.previous_total,
+                        current_count=row.current_count)
+
+
+def load_totals_by_type(
+        db: Session,
+        user_id: int,
+        *,
+        previous_start: date,
+        current_start: date,
+        current_end: date,
+        account_id: int | None,
+) -> dict[CategoryType, PeriodTotals]:
+    """Income and expense totals of both periods; a type without any posting is absent."""
+    rows = db.execute(
+        _analytics_base(user_id, previous_start, current_end, account_id=account_id)
+        .add_columns(CategoryGroup.type.label("category_type"), *_period_split_columns(current_start))
+        .group_by(CategoryGroup.type)
+    ).all()
+
+    return {row.category_type: _period_totals(row) for row in rows}
+
+
+def load_group_breakdown(
+        db: Session,
+        user_id: int,
+        *,
+        previous_start: date,
+        current_start: date,
+        current_end: date,
+        account_id: int | None,
+) -> list[GroupBreakdownRow]:
+    """
+    Groups of both types with transactions in the current period, with their
+    totals of both periods, largest current total first.
+    """
+    current_total, previous_total, current_count = _period_split_columns(current_start)
+
+    rows = db.execute(
+        _analytics_base(user_id, previous_start, current_end, account_id=account_id)
         .add_columns(
             CategoryGroup.id.label("group_id"),
             CategoryGroup.public_id.label("group_public_id"),
-            func.sum(amount).label("total"),
-            func.count(distinct(Posting.transaction_id)).label("transaction_count"),
+            CategoryGroup.type.label("category_type"),
+            current_total, previous_total, current_count,
         )
-        .group_by(CategoryGroup.id, CategoryGroup.public_id)
-        .order_by(func.sum(amount).desc())
-    )
+        .group_by(CategoryGroup.id, CategoryGroup.public_id, CategoryGroup.type)
+        # A group active in the previous period only has nothing to show.
+        .having(current_count > 0)
+        .order_by(current_total.desc(), CategoryGroup.id)
+    ).all()
+
+    return [
+        GroupBreakdownRow(
+            group_id=row.group_id, group_public_id=row.group_public_id, category_type=row.category_type,
+            totals=_period_totals(row),
+        )
+        for row in rows
+    ]
 
 
 def select_totals(
@@ -213,50 +280,6 @@ def select_category_breakdown(
     )
 
     return query
-
-
-def select_totals_by_type(
-        user_id: int,
-        previous_start: date,
-        current_end: date,
-        current_start: date,
-        account_id: int | None,
-):
-    """Une requête unique : totaux/comptes courant+précédent pour income et expense."""
-    amount = _display_amount_expr()
-    is_current = Transaction.booked_on >= current_start
-
-    return (
-        select(
-            CategoryGroup.type.label("category_type"),
-            func.coalesce(
-                func.sum(case((is_current, amount), else_=0)), 0
-            ).label("current_total"),
-            func.coalesce(
-                func.sum(case((~is_current, amount), else_=0)), 0
-            ).label("previous_total"),
-            func.count(
-                distinct(case((is_current, Posting.transaction_id), else_=None))
-            ).label("current_count"),
-        )
-        .select_from(Posting)
-        .join(Transaction, Transaction.id == Posting.transaction_id)
-        .join(Category, Category.id == Posting.category_id)
-        .join(CategoryGroup, CategoryGroup.id == Category.group_id)
-        .where(
-            Posting.category_id.is_not(None),
-            Transaction.booked_on >= previous_start,
-            Transaction.booked_on <= current_end,
-            can_access_transaction(user_id),
-            can_access_category_group(user_id),
-            _account_filter_expr(account_id),
-            or_(
-                and_(CategoryGroup.type == CategoryType.EXPENSE, Transaction.kind == TransactionKind.EXPENSE),
-                and_(CategoryGroup.type == CategoryType.INCOME, Transaction.kind == TransactionKind.INCOME),
-            ),
-        )
-        .group_by(CategoryGroup.type)
-    )
 
 
 def _select_group_transaction_amounts(
