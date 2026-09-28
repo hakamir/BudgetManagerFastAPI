@@ -25,7 +25,7 @@ def category(db):
 
 
 def _group_names(db, user, locale) -> list[str]:
-    return [group["name"] for group in get_category_groups(db, user.id, locale)["system"]["expense"]]
+    return [group.name for group in get_category_groups(db, user.id, locale).system.expense]
 
 
 @pytest.mark.parametrize(
@@ -45,7 +45,7 @@ def test_untranslated_category_group_is_hidden(db, user):
 def test_group_categories_fall_back_to_en_us(db, user, category):
     [item] = get_group_categories(db, user.id, category.group.public_id, "de-DE")
 
-    assert item["name"] == "Food"
+    assert item.name == "Food"
 
 
 def test_dashboard_falls_back_to_en_us(db, user, category):

@@ -1,8 +1,8 @@
 from sqlalchemy.orm import selectinload
 
 from app.models import Posting, Category, Transaction, TransactionKind
-from app.repositories.account import serialize_account
-from app.repositories.category.serializers import serialize_category
+from app.serializers.accounts import serialize_account_item
+from app.serializers.categories import serialize_category
 
 def _transaction_options():
     return (
@@ -42,8 +42,8 @@ def _serialize(transaction: Transaction, locale: str) -> dict:
         "description": transaction.description,
         "booked_on": transaction.booked_on,
         "category": category,
-        "account": serialize_account(account),
-        "counterparty_account": serialize_account(counterparty_account) if counterparty_account else None,
+        "account": serialize_account_item(account),
+        "counterparty_account": serialize_account_item(counterparty_account) if counterparty_account else None,
         "recurring_transaction": (
             {
                 "public_id": transaction.recurring_transaction.public_id,

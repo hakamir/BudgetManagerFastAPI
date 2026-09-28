@@ -9,27 +9,8 @@ from app.domain.errors import ConflictError, NotFoundError
 from app.models import Account, AccountHolder, Posting
 from app.models.account import AccountStatus
 from app.repositories.access import can_access_account
-from app.schemas.account import AccountCreate
-
-
-def serialize_account(account: Account) -> dict:
-    """Nested form, shared with the transaction repository, hence public."""
-    return {
-        "public_id": account.public_id,
-        "label": account.label,
-        "currency": account.currency,
-        "status": account.status,
-        "archived_at": account.archived_at,
-    }
-
-
-def _serialize_with_balance(account: Account, posted: Decimal) -> dict:
-    return {
-        **serialize_account(account),
-        "initial_balance": account.initial_balance,
-        "balance": account.initial_balance + posted,
-        "created_at": account.created_at,
-    }
+from app.schemas.account import AccountCreate, AccountOut
+from app.serializers.accounts import serialize_account
 
 
 def _posted_totals():
@@ -60,7 +41,7 @@ def get_accessible_account(db: Session, user_id: int, public_id: UUID) -> Accoun
     return account
 
 
-def create_account(db: Session, user_id: int, payload: AccountCreate) -> dict:
+def create_account(db: Session, user_id: int, payload: AccountCreate) -> AccountOut:
     account = Account(
         label=payload.label,
         currency=payload.currency,
@@ -76,10 +57,10 @@ def create_account(db: Session, user_id: int, payload: AccountCreate) -> dict:
     db.refresh(account)
 
     # A brand new account has no postings, so its balance is its initial balance.
-    return _serialize_with_balance(account, Decimal("0"))
+    return serialize_account(account, Decimal("0"))
 
 
-def list_accounts(db: Session, user_id: int, status: AccountStatus = AccountStatus.ACTIVE) -> list[dict]:
+def list_accounts(db: Session, user_id: int, status: AccountStatus = AccountStatus.ACTIVE) -> list[AccountOut]:
     totals = _posted_totals()
 
     rows = db.execute(
@@ -92,7 +73,7 @@ def list_accounts(db: Session, user_id: int, status: AccountStatus = AccountStat
         .order_by(Account.id)
     ).all()
 
-    return [_serialize_with_balance(account, posted) for account, posted in rows]
+    return [serialize_account(account, posted) for account, posted in rows]
 
 
 def delete_account_by_id(db: Session, user_id: int, public_id: UUID) -> None:

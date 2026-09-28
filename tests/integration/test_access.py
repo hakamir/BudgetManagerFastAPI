@@ -143,8 +143,8 @@ def test_access_follows_holders_not_the_creator(db, world):
 
 
 def test_accounts_are_listed_for_every_holder(db, world):
-    assert {a["public_id"] for a in list_accounts(db, world.co_holder.id)} == {world.shared.public_id}
-    assert {a["public_id"] for a in list_accounts(db, world.owner.id)} == {world.shared.public_id, world.private.public_id}
+    assert {a.public_id for a in list_accounts(db, world.co_holder.id)} == {world.shared.public_id}
+    assert {a.public_id for a in list_accounts(db, world.owner.id)} == {world.shared.public_id, world.private.public_id}
     assert list_accounts(db, world.stranger.id) == []
 
 
@@ -164,7 +164,7 @@ def test_own_categories_can_be_used(db, world):
     entry = _entry(world, world.shared).model_copy(update={"category_public_id": own_category.public_id})
 
     [created] = create_transaction(db, world.owner.id, [entry], LOCALE)
-    assert created["category"]["public_id"] == own_category.public_id
+    assert created["category"].public_id == own_category.public_id
 
 
 def test_recurring_transactions_are_shared_like_transactions(db, world):

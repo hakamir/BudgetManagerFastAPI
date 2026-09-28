@@ -8,8 +8,9 @@ from app.domain.errors import NotFoundError
 from app.models import Category
 from app.models.category import CategoryGroup
 from app.repositories.access import can_access_category, can_access_category_group
-from app.repositories.category.serializers import _serialize_group, serialize_category
-from app.schemas.responses.category_groups import CategoryGroupsWithCategoriesResponse
+from app.schemas.category import CategoryItemOut
+from app.schemas.responses.category_groups import CategoryGroupsResponse, CategoryGroupsWithCategoriesResponse
+from app.serializers.categories import serialize_categories, serialize_category_groups, serialize_category_tree
 
 
 def get_accessible_category(db: Session, user_id: int, public_id: UUID) -> Category:
@@ -39,11 +40,7 @@ def get_accessible_category_group(db: Session, user_id: int, public_id: UUID, *o
     return group
 
 
-def get_category_groups(
-        db: Session,
-        user_id: int,
-        locale: str,
-) -> dict:
+def get_category_groups(db: Session, user_id: int, locale: str) -> CategoryGroupsResponse:
     groups = db.scalars(
         select(CategoryGroup)
         .where(can_access_category_group(user_id))
@@ -54,87 +51,30 @@ def get_category_groups(
         .order_by(CategoryGroup.type, CategoryGroup.id)
     ).all()
 
-    response = {
-        "locale": locale,
-        "system": {
-            "expense": [],
-            "income": [],
-        },
-        "user": {
-            "expense": [],
-            "income": [],
-        },
-    }
-
-    for group in groups:
-        group_data = _serialize_group(group, locale)
-
-        if group_data is None:
-            continue
-
-        response[group.source.value][group.type.value].append(group_data)
-    return response
+    return serialize_category_groups(groups, locale)
 
 
-def get_category_groups_with_categories(
-        db: Session,
-        user_id: int,
-        locale: str,
-) -> CategoryGroupsWithCategoriesResponse:
+def get_category_groups_with_categories(db: Session, user_id: int, locale: str) -> CategoryGroupsWithCategoriesResponse:
     groups = db.scalars(
         select(CategoryGroup)
         .where(can_access_category_group(user_id))
         .options(
             selectinload(CategoryGroup.icon),
             selectinload(CategoryGroup.translations),
-            selectinload(CategoryGroup.categories)
-            .selectinload(Category.translations),
-
-            selectinload(CategoryGroup.categories)
-            .selectinload(Category.icon),
+            selectinload(CategoryGroup.categories).selectinload(Category.translations),
+            selectinload(CategoryGroup.categories).selectinload(Category.icon),
         )
         .order_by(CategoryGroup.type, CategoryGroup.id)
     ).all()
 
-    response = {
-        "locale": locale,
-        "system": {
-            "expense": [],
-            "income": [],
-        },
-        "user": {
-            "expense": [],
-            "income": [],
-        },
-    }
-
-    for group in groups:
-        group_data = _serialize_group(group, locale, with_categories=True)
-
-        if group_data is None:
-            continue
-
-        response[group.source.value][group.type.value].append(group_data)
-    return response
+    return serialize_category_tree(groups, locale)
 
 
-def get_group_categories(
-        db: Session,
-        user_id: int,
-        group_public_id: UUID,
-        locale: str
-) -> list[dict]:
+def get_group_categories(db: Session, user_id: int, group_public_id: UUID, locale: str) -> list[CategoryItemOut]:
     group = get_accessible_category_group(
         db, user_id, group_public_id,
         selectinload(CategoryGroup.categories).selectinload(Category.translations),
         selectinload(CategoryGroup.categories).selectinload(Category.icon),
     )
 
-    categories = []
-
-    for category in group.categories:
-        data = serialize_category(category, locale)
-        if data:
-            categories.append(data)
-
-    return categories
+    return serialize_categories(group.categories, locale)
