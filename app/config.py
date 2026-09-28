@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     secret_key: str
     debug: bool = False
 
+    celery_broker_url: str
+
     jwt_algorithm: str = "RS256"
     access_token_expires_minutes: int = 15
     refresh_token_expires_days: int = 7

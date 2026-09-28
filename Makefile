@@ -47,3 +47,10 @@ perf-db:
 
 perf:
 	@.venv\Scripts\python -m scripts.perf $(args)
+
+worker-call:
+	@if "$(task)"=="" (echo Usage: make worker-call task="task-name" & exit /b 1)
+	@docker compose exec worker celery -A app.worker.celery_app call $(task)
+
+worker-dispatch:
+	@docker compose exec worker celery -A app.worker.celery_app call recurrences.dispatch_due

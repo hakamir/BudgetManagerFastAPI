@@ -13,7 +13,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UUID,
-    func,
+    func, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -58,6 +58,8 @@ class Transaction(Base):
             postgresql_ops={"description": "gin_trgm_ops"},
         ),
         Index("ix_transactions_recurring_transaction_id", "recurring_transaction_id"),
+        Index("uq_transactions_recurring_booked_on", "recurring_transaction_id", "booked_on", unique=True,
+              postgresql_where=text("recurring_transaction_id IS NOT NULL"))
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

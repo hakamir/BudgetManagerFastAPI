@@ -177,7 +177,7 @@ def update_recurring(
         today: date | None = None,
 ) -> RecurringTransactionRead:
     """Replaces the definition (schedule, label, accounts, category); amounts are revised separately."""
-    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id)
+    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id, for_update=True)
     _apply_definition(recurring, payload)
     recurring.postings = _build_postings(db, user_id, payload)
 
@@ -194,7 +194,7 @@ def create_recurring_revision(
         *,
         today: date | None = None,
 ) -> RecurringTransactionRead:
-    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id)
+    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id, for_update=True)
     _upsert_revision(user_id, recurring, payload.effective_from, payload.amount)
 
     reschedule(db, recurring, today=today or date.today(), backfill=payload.generate_previous_transactions)
@@ -211,7 +211,7 @@ def correct_recurring_revision(
         *,
         today: date | None = None,
 ) -> RecurringTransactionRead:
-    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id)
+    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id, for_update=True)
     revision = _get_revision(recurring, revision_id)
     ensure_effective_date_available(recurring.revisions, payload.effective_from, ignore=revision)
     revision.effective_from = payload.effective_from
@@ -230,7 +230,7 @@ def delete_recurring_revision(
         *,
         today: date | None = None,
 ) -> RecurringTransactionRead:
-    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id)
+    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id, for_update=True)
     ensure_revision_can_be_deleted(recurring.revisions)
     recurring.revisions.remove(_get_revision(recurring, revision_id))
     db.flush()
@@ -241,7 +241,7 @@ def delete_recurring_revision(
 
 def delete_recurring(db: Session, user_id: int, public_id: UUID, *, with_transactions: bool = False) -> None:
     """Generated transactions are kept by default: they are history, the rule is only their template."""
-    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id)
+    recurring = recurring_repo.get_accessible_recurring(db, user_id, public_id, for_update=True)
 
     if with_transactions:
         recurring_repo.delete_generated_transactions(db, recurring)

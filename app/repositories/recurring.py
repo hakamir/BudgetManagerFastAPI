@@ -14,16 +14,21 @@ from app.repositories.access import can_access_recurring
 # What serialize_recurring reads, loaded upfront for listings.
 RECURRING_LOAD_OPTIONS: tuple[ORMOption, ...] = (
     selectinload(RecurringTransaction.postings).selectinload(RecurringPosting.account),
-    selectinload(RecurringTransaction.postings).selectinload(RecurringPosting.category).selectinload(Category.translations),
+    selectinload(RecurringTransaction.postings).selectinload(RecurringPosting.category).selectinload(
+        Category.translations),
     selectinload(RecurringTransaction.postings).selectinload(RecurringPosting.attributed_to),
     selectinload(RecurringTransaction.revisions),
 )
 
 
-def get_accessible_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringTransaction:
-    recurring = db.scalar(
-        select(RecurringTransaction).where(RecurringTransaction.public_id == public_id, can_access_recurring(user_id))
+def get_accessible_recurring(db: Session, user_id: int, public_id: UUID, *, for_update: bool = False,) -> RecurringTransaction:
+    stmt = select(RecurringTransaction).where(
+RecurringTransaction.public_id == public_id, can_access_recurring(user_id)
     )
+    if for_update:
+        stmt = stmt.with_for_update(of=RecurringTransaction)
+
+    recurring = db.scalar(stmt)
 
     if recurring is None:
         raise NotFoundError("Recurring transaction not found")
@@ -103,3 +108,29 @@ def booked_occurrence_dates(db: Session, recurring: RecurringTransaction) -> set
 
 def delete_generated_transactions(db: Session, recurring: RecurringTransaction) -> None:
     db.execute(delete(Transaction).where(Transaction.recurring_transaction_id == recurring.id))
+
+
+def list_due_ids(db: Session, today: date) -> list[int]:
+    """Active rules whose next occurrence is due, oldest first."""
+    return list(db.scalars(
+        select(RecurringTransaction.id)
+        .where(RecurringTransaction.is_active.is_(True), RecurringTransaction.next_run_on <= today)
+        .order_by(RecurringTransaction.next_run_on.asc(), RecurringTransaction.id.asc())
+    ))
+
+
+def lock_due_recurring(db: Session, recurring_id: int, today: date) -> RecurringTransaction | None:
+    """
+    Locks a rule for the scheduled job, re-checking that it is still due: a rule already
+    processed, deactivated, or locked by a concurrent request is skipped (None).
+    """
+    return db.scalar(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.is_active.is_(True),
+            RecurringTransaction.next_run_on <= today,
+        )
+        .options(*RECURRING_LOAD_OPTIONS)
+        .with_for_update(skip_locked=True, of=RecurringTransaction)
+    )

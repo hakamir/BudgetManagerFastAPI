@@ -11,3 +11,5 @@ redis
 python-multipart
 starlette
 python-dateutil
+celery
+psycopg[binary]

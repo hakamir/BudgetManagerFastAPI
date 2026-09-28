@@ -9,7 +9,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.domain.recurrence import due_occurrences, ensure_end_date_not_before_start
+from app.domain.recurrence import ensure_end_date_not_before_start, due_occurrences
 from app.domain.revisions import initial_revision, revision_at
 from app.models import Posting, RecurringTransaction, Transaction
 from app.repositories import recurring as recurring_repo
@@ -40,11 +40,14 @@ def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -
     )
 
 
-def reschedule(db: Session, recurring: RecurringTransaction, *, today: date, backfill: bool) -> None:
+def reschedule(db: Session, recurring: RecurringTransaction, *, today: date, backfill: bool,
+               since: date | None = None) -> None:
     """
     Recompute next_run_on / is_active from the origin (first revision), and book
     the occurrences due up to `today` if `backfill`. To call after any mutation
     touching the revisions or the scheduling fields.
+    `since` restricts the booking to occurrences on or after that date: the scheduled job
+    passes the previous next_run_on so occurrences deleted by the user are not re-created.
     """
     origin = initial_revision(recurring.revisions).effective_from
     ensure_end_date_not_before_start(origin, recurring.end_date)
@@ -56,7 +59,7 @@ def reschedule(db: Session, recurring: RecurringTransaction, *, today: date, bac
 
     if backfill and due:
         already_booked = recurring_repo.booked_occurrence_dates(db, recurring)
-        new_occurrences = [day for day in due if day not in already_booked]
+        new_occurrences = [day for day in due if day not in already_booked and (since is None or day >= since)]
 
         if new_occurrences:
             db.add_all(_instantiate_transaction(recurring, day) for day in new_occurrences)
@@ -65,6 +68,8 @@ def reschedule(db: Session, recurring: RecurringTransaction, *, today: date, bac
 
     recurring.next_run_on = next_run
     recurring.is_active = not (
-        (recurring.max_occurrences is not None and recurring.occurrences_generated >= recurring.max_occurrences)
-        or (recurring.end_date is not None and next_run > recurring.end_date)
+            (recurring.max_occurrences is not None
+             and (recurring.occurrences_generated >= recurring.max_occurrences
+                  or len(due) >= recurring.max_occurrences))
+            or (recurring.end_date is not None and next_run > recurring.end_date)
     )

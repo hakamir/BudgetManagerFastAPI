@@ -1,3 +1,12 @@
+x-backend: &backend
+  build: .
+  env_file:
+    - .env
+  environment:
+    TZ: Europe/Paris
+  volumes:
+    - .:/app
+
 services:
   db:
     image: postgres:18-alpine
@@ -14,14 +23,10 @@ services:
     image: redis:7-alpine
 
   api:
-    build: .
-    env_file:
-      - .env
+    <<: *backend
     depends_on:
       - db
       - redis
-    volumes:
-      - .:/app
 
   frontend:
     build:
@@ -41,6 +46,18 @@ services:
     depends_on:
       - api
       - frontend
+
+  worker:
+    <<: *backend
+    command: celery -A app.worker.celery_app worker -l info -c 2
+    depends_on: [db, redis]
+    restart: unless-stopped
+
+  beat:
+    <<: *backend
+    command: celery -A app.worker.celery_app beat -l info -s /tmp/celerybeat-schedule
+    depends_on: [redis]
+    restart: unless-stopped
 
 volumes:
   postgres_data:
