@@ -6,7 +6,7 @@ import pytest
 
 from app.models import TransactionKind
 from app.repositories.analytics import get_dashboard_analytics
-from app.repositories.category import get_category_groups, get_group_categories
+from app.services.categories import get_category_groups, get_group_categories
 from app.repositories.transaction import create_transaction
 from app.schemas.transaction import TransactionEntryWrite
 from tests.factories import make_account, make_category, make_user

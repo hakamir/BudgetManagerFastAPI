@@ -6,7 +6,7 @@ from redis import Redis
 from sqlalchemy.orm import Session
 from uuid import uuid4
 from app.api.deps import get_db, get_redis
-from app.repositories.user import get_user_by_email, create_user
+from app.services import users as user_service
 from app.schemas.auth import Login, MessageResponse, Register, TokenResponse
 from app.utils.redis_service import (
     blacklist_access_token,
@@ -17,8 +17,6 @@ from app.utils.security import (
     create_access_token,
     create_refresh_token,
     decode_access_token,
-    dummy_verify,
-    verify_password,
 )
 from app.config import settings
 
@@ -43,13 +41,7 @@ def _set_refresh_cookie(response: Response,
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: Register,
              db: Session = Depends(get_db)):
-    if get_user_by_email(db, payload.email):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email already registered",
-        )
-
-    create_user(db, email=payload.email, password=payload.password)
+    user_service.register_user(db, email=payload.email, password=payload.password)
 
     return MessageResponse(message="User created")
 
@@ -59,16 +51,9 @@ def login(payload: Login,
           response: Response,
           db: Session = Depends(get_db),
           r: Redis = Depends(get_redis)):
-    user = get_user_by_email(db, payload.email)
+    user = user_service.authenticate(db, payload.email, payload.password)
 
-    if not user:
-        dummy_verify()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-        )
-
-    if not verify_password(user.password_hash, payload.password):
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",

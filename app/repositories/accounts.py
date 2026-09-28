@@ -65,5 +65,9 @@ def add_account(db: Session, user_id: int, payload: AccountCreate) -> Account:
     return account
 
 
+def holds_any_account(db: Session, user_id: int) -> bool:
+    return db.scalar(select(AccountHolder.id).where(AccountHolder.user_id == user_id).limit(1)) is not None
+
+
 def has_postings(db: Session, account: Account) -> bool:
     return db.scalar(select(Posting.id).where(Posting.account_id == account.id).limit(1)) is not None

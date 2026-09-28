@@ -20,7 +20,7 @@ from app.domain.analytics_math import average, percentage_change, share
 from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
 from app.domain.i18n import localized
 from app.repositories.accounts import get_accessible_account
-from app.repositories.category.category import get_accessible_category_group
+from app.repositories.categories import get_accessible_category_group
 from app.schemas.analytics import (
     AnalyticsComparison,
     AnalyticsHighlight,
