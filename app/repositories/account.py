@@ -110,7 +110,7 @@ def delete_account_by_id(db: Session, user_id: int, public_id: UUID) -> None:
     if account.status == AccountStatus.ARCHIVED:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Archived account cannot be deleted")
 
-    has_postings = (db.query(Posting.id).filter(Posting.account_id == account.id).first() is not None)
+    has_postings = db.scalar(select(Posting.id).where(Posting.account_id == account.id).limit(1)) is not None
 
     if has_postings:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Account has postings and cannot be deleted")

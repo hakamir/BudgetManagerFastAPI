@@ -25,6 +25,7 @@ from app.repositories.analytics.resolvers import (
     resolve_account_filter
 )
 from app.schemas.analytics import (
+    AnalyticsGranularity,
     AnalyticsComparison,
     AnalyticsHighlight,
     AnalyticsHighlightType,
@@ -196,14 +197,14 @@ def _load_translations(
     }
 
 
-def _load_group_translations(db, group_ids, locale):
+def _load_group_translations(db: Session, group_ids: list[int], locale: str) -> dict[int, str]:
     if not group_ids:
         return {}
     query = category_group_display_query(group_ids, locale, FALLBACK_LOCALE)
     return _load_translations(db, query, "group_id", locale)
 
 
-def _load_category_translations(db, category_ids, locale):
+def _load_category_translations(db: Session, category_ids: list[int], locale: str) -> dict[int, CategoryRef]:
     if not category_ids:
         return {}
     query = category_display_query(category_ids, locale, FALLBACK_LOCALE)
@@ -345,7 +346,7 @@ def get_category_group_analytics(
         category_group_public_id: UUID,
         booked_from: date,
         booked_to: date,
-        granularity,
+        granularity: AnalyticsGranularity,
 ) -> CategoryGroupAnalyticsResponse:
     """Build the detailed analytics page for one category group."""
     validate_period(booked_from, booked_to, granularity)
@@ -531,7 +532,13 @@ def get_category_group_analytics(
     )
 
 
-def _load_total_for_group(db, user_id, start, end, category_group_id):
+def _load_total_for_group(
+        db: Session,
+        user_id: int,
+        start: date,
+        end: date,
+        category_group_id: int,
+) -> tuple[Decimal, int]:
     row = db.execute(
         category_total_query(
             user_id=user_id, booked_from=start, booked_to=end,

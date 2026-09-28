@@ -1,3 +1,4 @@
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import User, UserProfile
@@ -8,7 +9,7 @@ def get_user_profile(
         db: Session,
         user: User
 ) -> ProfileResponse | None:
-    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
+    profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
     if not profile:
         return None
     return ProfileResponse(

@@ -10,7 +10,7 @@ from app.models import Transaction, Posting, Category, CategoryGroup, Account
 from app.repositories.transaction.serializers import _transaction_options, _serialize
 
 
-def _get_owned(db: Session, user_id: int, public_id: UUID) -> Transaction | None:
+def _get_owned(db: Session, user_id: int, public_id: UUID) -> Transaction:
     """
     404 and never 403: someone else's transaction must not be distinguishable
     from one that does not exist.

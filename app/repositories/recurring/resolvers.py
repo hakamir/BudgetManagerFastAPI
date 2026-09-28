@@ -8,15 +8,25 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models.category import Category
-from app.schemas.recurring import RecurringPostingRead, RecurringTransactionRead, RecurringEntryStructuralUpdate, \
-    RecurringTransferStructuralUpdate
+from app.schemas.recurring import (
+    RecurringEntryStructuralUpdate,
+    RecurringEntryWrite,
+    RecurringPostingRead,
+    RecurringTransactionRead,
+    RecurringTransferStructuralUpdate,
+    RecurringTransferWrite,
+)
 from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
-from app.schemas.recurring import RecurringEntryWrite, RecurringTransferWrite
 from app.repositories.recurring.queries import visible_to_user, compute_due_occurrences
 from app.repositories.recurring.revisions import resolve_value_for_date, current_revision, first_revision, \
     list_revisions
+
+# Creation and structural update payloads both carry the full recurring definition.
+type RecurringDefinition = (
+        RecurringEntryWrite | RecurringTransferWrite | RecurringEntryStructuralUpdate | RecurringTransferStructuralUpdate
+)
 
 
 def resolve_category_name(category: Category | None, locale: str) -> str | None:
@@ -105,7 +115,7 @@ def _instantiate_transaction(
 
 def _apply_structural_fields(
         recurring: RecurringTransaction,
-        payload: RecurringEntryStructuralUpdate | RecurringTransferStructuralUpdate,
+        payload: RecurringDefinition,
 ) -> None:
     recurring.kind = payload.kind
     recurring.label = payload.label
@@ -125,7 +135,7 @@ def _signs_for_kind(kind: TransactionKind) -> tuple[int, int]:
 def _build_postings(
         db: Session,
         user_id: int,
-        payload,
+        payload: RecurringDefinition,
 ) -> list[RecurringPosting]:
     if payload.kind == TransactionKind.TRANSFER:
         from_account = _resolve_account(db, user_id, payload.from_account_public_id)
@@ -176,13 +186,9 @@ def sync_schedule(db: Session, recurring: RecurringTransaction, *, generate_back
     )
 
     if generate_backfill and due_occurrences:
-        already_booked = {
-            booked_on for (booked_on,) in (
-                db.query(Transaction.booked_on)
-                .filter(Transaction.recurring_transaction_id == recurring.id)
-                .all()
-            )
-        }
+        already_booked = set(db.scalars(
+            select(Transaction.booked_on).where(Transaction.recurring_transaction_id == recurring.id)
+        ))
         new_occurrences = [d for d in due_occurrences if d not in already_booked]
         if new_occurrences:
             for booked_on in new_occurrences:

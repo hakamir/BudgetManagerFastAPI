@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models import Account, AccountHolder, CategoryGroup
+from app.models.category import CategorySource
 from app.schemas.analytics import AnalyticsGranularity
 
 FALLBACK_LOCALE = "fr-FR"
@@ -51,7 +52,7 @@ def resolve_category_group(db: Session, user_id: int, category_group_public_id: 
     group: CategoryGroup | None = db.scalar(
         select(CategoryGroup)
         .where(CategoryGroup.public_id == category_group_public_id,
-               ((CategoryGroup.source == "system")
+               ((CategoryGroup.source == CategorySource.SYSTEM)
                 | (CategoryGroup.owner_id == user_id)),
                )
     )

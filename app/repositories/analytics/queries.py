@@ -12,7 +12,7 @@ from app.models import (
     Posting,
     Transaction,
 )
-from app.models.category import CategoryType
+from app.models.category import CategorySource, CategoryType
 from app.models.transaction import TransactionKind
 from app.schemas.analytics import AnalyticsGranularity, AnalyticsSeriesPoint
 
@@ -115,7 +115,7 @@ def _analytics_base(
 def _category_group_ownership_expression(user_id: int):
     """Restrict to system groups or groups owned by the user."""
     return or_(
-        CategoryGroup.source == "system",
+        CategoryGroup.source == CategorySource.SYSTEM,
         CategoryGroup.owner_id == user_id,
     )
 
@@ -262,7 +262,7 @@ def category_breakdown_query(
         func.sum(amount).label("amount"),
         func.count(distinct(Posting.transaction_id)).label("transaction_count"),
     ]
-    group_by = [Category.id, Category.public_id]
+    group_by: list = [Category.id, Category.public_id]
 
     if granularity is not None:
         bucket = _bucket_column(granularity)
@@ -284,7 +284,7 @@ def dashboard_totals_query(
         previous_start: date,
         current_end: date,
         current_start: date,
-        account_id: int,
+        account_id: int | None,
 ):
     """Une requête unique : totaux/comptes courant+précédent pour income et expense."""
     amount = _display_amount_column()

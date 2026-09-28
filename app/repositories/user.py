@@ -1,3 +1,4 @@
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import User, UserProfile
@@ -22,8 +23,8 @@ def create_user(
     return user
 
 
-def get_user_by_email(db: Session, email: str) -> type[User] | None:
-    return db.query(User).filter(User.email == email).first()
+def get_user_by_email(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == email))
 
 
 def update_user_profile(
