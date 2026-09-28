@@ -42,10 +42,6 @@ def _build_transfer_postings(db: Session, user_id: int, amount: Decimal, currenc
     ]
 
 
-def _category_posting(transaction: Transaction) -> Posting:
-    return next(posting for posting in transaction.postings if posting.category_id is not None)
-
-
 def _build_postings(db: Session, user_id: int, item: TransactionCreate) -> list[Posting]:
     """Dispatches on the payload shape: create and replace share it, so both sign legs the same way."""
     match item:

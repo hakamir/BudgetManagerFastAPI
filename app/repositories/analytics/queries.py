@@ -1,6 +1,5 @@
 from datetime import date, timedelta
 from decimal import Decimal
-from uuid import UUID
 
 from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Numeric, true
 from sqlalchemy.orm import aliased
@@ -397,49 +396,6 @@ def category_group_series_query(
         .add_columns(bucket, func.sum(amount).label("amount"))
         .group_by(bucket)
         .order_by(bucket)
-    )
-
-
-def category_group_by_public_id_query(
-        user_id: int,
-        category_group_public_id: UUID,
-):
-    """
-    Resolve an accessible category group from its public UUID.
-
-    System groups are accessible to every user; user-owned groups are
-    accessible only to their owners.
-    """
-    return (
-        select(CategoryGroup)
-        .where(
-            CategoryGroup.public_id == category_group_public_id,
-            or_(
-                CategoryGroup.source == "system",
-                CategoryGroup.owner_id == user_id,
-            ),
-        )
-    )
-
-
-def category_by_public_ids_query(
-        user_id: int,
-        category_public_ids: list[UUID],
-):
-    """
-    Resolve explicitly requested categories.
-
-    System categories and categories owned by the current user are accepted.
-    """
-    return (
-        select(Category)
-        .where(
-            Category.public_id.in_(category_public_ids),
-            or_(
-                Category.source == "system",
-                Category.owner_id == user_id,
-            ),
-        )
     )
 
 

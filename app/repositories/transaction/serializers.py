@@ -4,18 +4,9 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Posting, Category, Transaction, TransactionKind
 from app.repositories.account import serialize_account
-from app.repositories.category.category import serialize_category
+from app.repositories.category.serializers import serialize_category
 
 FALLBACK_LOCALE = "en-US"
-
-def _category_options():
-    return (
-        selectinload(Posting.category).selectinload(Category.translations),
-        selectinload(Posting.category).selectinload(Category.icon),
-        # The direction of the amount lives on the group, not the category.
-        selectinload(Posting.category).selectinload(Category.group),
-    )
-
 
 
 def _transaction_options():
@@ -26,6 +17,7 @@ def _transaction_options():
         selectinload(Transaction.postings).joinedload(Posting.category).joinedload(Category.icon),
         selectinload(Transaction.recurring_transaction)
     )
+
 
 def _serialize(transaction: Transaction, locale: str) -> dict:
     category_posting = next((p for p in transaction.postings if p.category_id is not None), None)

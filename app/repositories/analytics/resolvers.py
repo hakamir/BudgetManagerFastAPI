@@ -1,4 +1,3 @@
-from calendar import monthrange
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -7,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette import status
 
-from app.models import Account, AccountHolder, Category, CategoryGroup
-from app.repositories.filters import accessible_category
+from app.models import Account, AccountHolder, CategoryGroup
 from app.schemas.analytics import AnalyticsGranularity
 
 FALLBACK_LOCALE = "fr-FR"
@@ -46,37 +44,6 @@ def resolve_account_filter(
     return account_id
 
 
-def resolve_requested_categories(
-        db: Session,
-        user_id: int,
-        category_public_ids: list[UUID] | None,
-) -> list[Category]:
-    """
-    Validate explicitly requested categories.
-    Both system categories and categories owned by the current user are accepted.
-    Every requested UUID must resolve to an accessible category.
-    """
-    if not category_public_ids:
-        return []
-
-    categories = db.scalars(
-        select(Category)
-        .where(Category.public_id.in_(category_public_ids))
-        .where(accessible_category(user_id))
-    ).all()
-
-    found_ids = {category.public_id for category in categories}
-    missing = set(category_public_ids) - found_ids
-
-    if missing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found",
-        )
-
-    return list(categories)
-
-
 def resolve_category_group(db: Session, user_id: int, category_group_public_id: UUID) -> CategoryGroup:
     """
     Resolve an accessible category group. System groups are globally accessible, user groups only to their owners.
@@ -96,50 +63,6 @@ def resolve_category_group(db: Session, user_id: int, category_group_public_id: 
         )
 
     return group
-
-
-def parse_analytics_date(
-        value: str | None,
-        granularity: AnalyticsGranularity,
-        *,
-        is_end: bool = False,
-) -> date | None:
-    """Parse a date according to the requested analytics granularity. (day/week: YYYY-MM-DD; month: YYYY-MM; year: YYYY)"""
-    if value is None:
-        return None
-
-    try:
-        match granularity:
-            case AnalyticsGranularity.DAY | AnalyticsGranularity.WEEK:
-                return date.fromisoformat(value)
-
-            case AnalyticsGranularity.MONTH:
-                year, month = map(int, value.split("-"))
-
-                if not 1 <= month <= 12:
-                    raise ValueError
-
-                if is_end:
-                    return date(year, month, monthrange(year, month)[1])
-
-                return date(year, month, 1)
-
-            case AnalyticsGranularity.YEAR:
-                year = int(value)
-
-                if is_end:
-                    return date(year, 12, 31)
-
-                return date(year, 1, 1)
-
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                f"Invalid date '{value}' for granularity "
-                f"'{granularity.value}'"
-            ),
-        )
 
 
 _MAX_SPAN_BY_GRANULARITY = {
