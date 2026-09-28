@@ -1,16 +1,17 @@
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
 from app.domain.transaction_search import parse_search_terms
-from app.models import Posting, Transaction, TransactionKind
+from app.models import Account, Category, Posting, Transaction
 from app.repositories import transaction_search as search_repo
 from app.repositories import transactions as transaction_repo
-from app.repositories.accounts import get_accessible_account
-from app.repositories.categories import get_accessible_category
+from app.repositories.accounts import get_accessible_accounts
+from app.repositories.categories import get_accessible_categories
 from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
 from app.schemas.transaction import (
     TransactionCreate,
@@ -27,57 +28,56 @@ from app.serializers.transactions import serialize_search_result, serialize_tran
 # ---------------------------------------------------------------------------
 
 
-def _build_entry_postings(
-        db: Session,
-        user_id: int,
-        kind: TransactionKind,
-        amount: Decimal,
-        currency: str,
-        account_public_id: UUID,
-        category_public_id: UUID,
-) -> list[Posting]:
-    """Expense/income legs; the signs come from domain.ledger."""
-    category = get_accessible_category(db, user_id, category_public_id)
-    ensure_kind_matches_group_type(kind, category.group.type)
-    account = get_accessible_account(db, user_id, account_public_id)
-    account_amount, category_amount = posting_amounts(kind, amount)
-
-    return [
-        Posting(category_id=category.id, amount=category_amount, currency=currency),
-        Posting(account_id=account.id, amount=account_amount, currency=currency),
-    ]
+@dataclass(frozen=True)
+class _References:
+    """Accounts and categories named by a batch of payloads, resolved together."""
+    accounts: dict[UUID, Account]
+    categories: dict[UUID, Category]
 
 
-def _build_transfer_postings(
-        db: Session,
-        user_id: int,
-        amount: Decimal,
-        currency: str,
-        source_public_id: UUID,
-        destination_public_id: UUID,
-) -> list[Posting]:
-    """Transfer legs; the signs come from domain.ledger."""
-    source = get_accessible_account(db, user_id, source_public_id)
-    destination = get_accessible_account(db, user_id, destination_public_id)
-    source_amount, destination_amount = transfer_amounts(amount)
+def _resolve_references(db: Session, user_id: int, items: Iterable[TransactionCreate]) -> _References:
+    """
+    One query for all the accounts and one for all the categories of the batch,
+    instead of two per item. Any inaccessible reference rejects the batch.
+    """
+    account_ids: set[UUID] = set()
+    category_ids: set[UUID] = set()
+    for item in items:
+        match item:
+            case TransactionTransferWrite():
+                account_ids |= {item.from_account_public_id, item.to_account_public_id}
+            case TransactionEntryWrite():
+                account_ids.add(item.account_public_id)
+                category_ids.add(item.category_public_id)
+            case _:
+                raise ValueError(f"Unsupported payload type: {type(item)}")
 
-    return [
-        Posting(account_id=source.id, amount=source_amount, currency=currency),
-        Posting(account_id=destination.id, amount=destination_amount, currency=currency),
-    ]
+    return _References(
+        accounts=get_accessible_accounts(db, user_id, account_ids),
+        categories=get_accessible_categories(db, user_id, category_ids),
+    )
 
 
-def _build_postings(db: Session, user_id: int, item: TransactionCreate) -> list[Posting]:
+def _build_postings(references: _References, item: TransactionCreate) -> list[Posting]:
     """Dispatches on the payload shape: create and replace share it, so both sign legs the same way."""
     match item:
         case TransactionTransferWrite():
-            return _build_transfer_postings(
-                db, user_id, item.amount, item.currency, item.from_account_public_id, item.to_account_public_id,
-            )
+            source = references.accounts[item.from_account_public_id]
+            destination = references.accounts[item.to_account_public_id]
+            source_amount, destination_amount = transfer_amounts(item.amount)
+            return [
+                Posting(account_id=source.id, amount=source_amount, currency=item.currency),
+                Posting(account_id=destination.id, amount=destination_amount, currency=item.currency),
+            ]
         case TransactionEntryWrite():
-            return _build_entry_postings(
-                db, user_id, item.kind, item.amount, item.currency, item.account_public_id, item.category_public_id,
-            )
+            category = references.categories[item.category_public_id]
+            ensure_kind_matches_group_type(item.kind, category.group.type)
+            account = references.accounts[item.account_public_id]
+            account_amount, category_amount = posting_amounts(item.kind, item.amount)
+            return [
+                Posting(category_id=category.id, amount=category_amount, currency=item.currency),
+                Posting(account_id=account.id, amount=account_amount, currency=item.currency),
+            ]
         case _:
             raise ValueError(f"Unsupported payload type: {type(item)}")
 
@@ -90,7 +90,7 @@ def _replace_postings(db: Session, user_id: int, transaction: Transaction, item:
     reasoning about transitions between shapes.
     """
     # Built first: a 404/422 while resolving must not leave the transaction without postings.
-    postings = _build_postings(db, user_id, item)
+    postings = _build_postings(_resolve_references(db, user_id, [item]), item)
 
     # cascade="all, delete-orphan" on Transaction.postings: clearing the
     # collection deletes the old rows on flush.
@@ -152,6 +152,7 @@ def create_transactions(
         locale: str,
 ) -> list[TransactionOut]:
     """All or nothing: one inaccessible account or category rejects the whole batch."""
+    references = _resolve_references(db, user_id, payload)
     transactions = [
         Transaction(
             created_by_id=user_id,
@@ -160,18 +161,21 @@ def create_transactions(
             label=item.label,
             description=item.description,
             booked_on=item.booked_on,
-            postings=_build_postings(db, user_id, item),
+            postings=_build_postings(references, item),
         )
         for item in payload
     ]
 
     db.add_all(transactions)
+    # Ids read before the commit: once it has expired the objects, each read would reload its row.
+    db.flush()
+    ids = [transaction.id for transaction in transactions]
     db.commit()
 
-    for transaction in transactions:
-        db.refresh(transaction)
-
-    return serialize_transactions(transactions, locale)
+    # One reload of the whole batch, relations included, instead of a refresh per transaction followed by lazy
+    # loads during serialization.
+    loaded = transaction_repo.load_transactions(db, ids)
+    return serialize_transactions([loaded[transaction_id] for transaction_id in ids], locale)
 
 
 def update_transaction(

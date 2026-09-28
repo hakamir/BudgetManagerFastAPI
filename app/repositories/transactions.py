@@ -40,6 +40,27 @@ def get_accessible_transaction(db: Session, user_id: int, public_id: UUID) -> Tr
     return transaction
 
 
+def load_transactions(db: Session, ids: Sequence[int]) -> dict[int, Transaction]:
+    """
+    Transactions by internal id, with everything the serializers read, in one
+    round of queries. No access check: `ids` come from a query that already
+    applied one, or from transactions just created.
+
+    populate_existing: objects already in the session (created, then expired by
+    the commit) are refreshed by this query instead of one refresh each.
+    """
+    if not ids:
+        return {}
+
+    transactions = db.scalars(
+        select(Transaction)
+        .where(Transaction.id.in_(ids))
+        .options(*transaction_load_options())
+        .execution_options(populate_existing=True)
+    ).all()
+    return {transaction.id: transaction for transaction in transactions}
+
+
 def load_transaction_page(
         db: Session,
         user_id: int,

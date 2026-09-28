@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from decimal import Decimal
 from uuid import UUID
 
@@ -22,6 +23,20 @@ def get_accessible_account(db: Session, user_id: int, public_id: UUID) -> Accoun
         raise NotFoundError("Account not found")
 
     return account
+
+
+def get_accessible_accounts(db: Session, user_id: int, public_ids: Iterable[UUID]) -> dict[UUID, Account]:
+    """get_accessible_account for a batch, in one query: one missing or inaccessible account rejects them all."""
+    wanted = set(public_ids)
+    if not wanted:
+        return {}
+
+    accounts = db.scalars(select(Account).where(Account.public_id.in_(wanted), can_access_account(user_id))).all()
+
+    if len(accounts) != len(wanted):
+        raise NotFoundError("Account not found")
+
+    return {account.public_id: account for account in accounts}
 
 
 def _posted_total_expr():

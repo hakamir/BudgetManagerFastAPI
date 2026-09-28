@@ -18,7 +18,7 @@ from app.domain.transaction_search import (
 )
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
 from app.repositories.access import select_accessible_transaction_ids
-from app.repositories.transactions import transaction_load_options
+from app.repositories.transactions import load_transactions
 from app.schemas.responses.transactions import SearchMatchField
 
 # Weights for the various fields in the search query.
@@ -183,16 +183,6 @@ def _extract_matched_fields(row) -> list[SearchMatchField]:
     ]
 
 
-def _fetch_transactions_by_id(db: Session, ids: list[int]) -> dict[int, Transaction]:
-    if not ids:
-        return {}
-
-    transactions = db.scalars(
-        select(Transaction).where(Transaction.id.in_(ids)).options(*transaction_load_options())
-    ).all()
-    return {tx.id: tx for tx in transactions}
-
-
 def load_search_page(
         db: Session,
         user_id: int,
@@ -215,7 +205,7 @@ def load_search_page(
         .offset(offset)
     ).all()
 
-    transactions_by_id = _fetch_transactions_by_id(db, [row.id for row in page])
+    transactions_by_id = load_transactions(db, [row.id for row in page])
 
     # Re-applies the score-based order lost by `IN (...)`.
     return total, [(transactions_by_id[row.id], _extract_matched_fields(row)) for row in page]

@@ -83,6 +83,28 @@ def test_cannot_book_on_someone_else_account(db, user):
                            LOCALE)
 
 
+def test_batch_returns_the_transactions_in_payload_order(db, user, account):
+    savings = make_account(db, user, label="Savings")
+    category = make_category(db)
+    payload = [_entry(TransactionKind.EXPENSE, "10", account, category), _transfer("20", account, savings),
+               _entry(TransactionKind.EXPENSE, "30", account, category)]
+
+    created = create_transactions(db, user.id, payload, LOCALE)
+
+    assert [item.amount for item in created] == [Decimal("10"), Decimal("20"), Decimal("30")]
+
+
+def test_one_inaccessible_reference_rejects_the_whole_batch(db, user, account):
+    category = make_category(db)
+    foreign_account = make_account(db, make_user(db))
+    payload = [_entry(TransactionKind.EXPENSE, "10", account, category),
+               _entry(TransactionKind.EXPENSE, "20", foreign_account, category)]
+
+    with pytest.raises(NotFoundError):
+        create_transactions(db, user.id, payload, LOCALE)
+    assert db.scalars(select(Transaction).where(Transaction.created_by_id == user.id)).all() == []
+
+
 def test_update_amount_rebuilds_postings(db, user, account):
     category = make_category(db)
     [created] = create_transactions(db, user.id, [_entry(TransactionKind.EXPENSE, "50", account, category)], LOCALE)

@@ -13,6 +13,7 @@ import argparse
 import re
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, event, make_url, select, text
@@ -31,6 +32,8 @@ from app.models import (
     User,
 )
 from app.models.category import CategorySource, CategoryType
+from app.models.transaction import TransactionKind
+from app.schemas.transaction import TransactionEntryWrite
 from app.services import accounts as account_service
 from app.services import analytics as analytics_service
 from app.services import transactions as transaction_service
@@ -121,6 +124,18 @@ def scenarios(db: Session) -> dict[str, Callable[[], object]]:
     # The first user holds two accounts, one of them shared with the second user.
     user_id = db.scalar(select(User.id).order_by(User.id).limit(1))
     group = db.scalar(select(CategoryGroup).order_by(CategoryGroup.id).limit(1))
+    account_ids = db.scalars(
+        select(Account.public_id).join(AccountHolder).where(AccountHolder.user_id == user_id).order_by(Account.id)
+    ).all()
+    category_ids = db.scalars(select(Category.public_id).order_by(Category.id).limit(4)).all()
+    batch = [
+        TransactionEntryWrite(
+            kind=TransactionKind.EXPENSE, amount=Decimal("12.50"), currency="EUR", label=f"Batch {i}",
+            booked_on=PERIOD[0], account_public_id=account_ids[i % len(account_ids)],
+            category_public_id=category_ids[i % len(category_ids)],
+        )
+        for i in range(20)
+    ]
 
     return {
         "accounts": lambda: account_service.list_accounts(db, user_id),
@@ -131,6 +146,7 @@ def scenarios(db: Session) -> dict[str, Callable[[], object]]:
         "group": lambda: analytics_service.get_category_group_analytics(
             db, user_id, LOCALE, group.public_id, *PERIOD, AnalyticsGranularity.MONTH,
         ),
+        "create": lambda: transaction_service.create_transactions(db, user_id, batch, LOCALE),
     }
 
 
@@ -152,12 +168,16 @@ def explain(db: Session, name: str, call: Callable[[], object], verbose: bool) -
     total = 0.0
     print(f"\n=== {name}: {len(captured)} statement(s)")
     for index, (statement, parameters) in enumerate(captured, 1):
+        head = " ".join(statement.split())[:90]
+        # Writes are counted, not replayed: replaying an INSERT would duplicate its generated public_id.
+        if not statement.lstrip().upper().startswith(("SELECT", "WITH")):
+            print(f"[{index}] {'not explained':>34}  {head}")
+            continue
         plan = [row[0] for row in connection.exec_driver_sql(
             f"EXPLAIN (ANALYZE, BUFFERS) {statement}", parameters,
         )]
         timings = {key: float(value) for key, value in re.findall(r"(Planning|Execution) Time: ([\d.]+)", "\n".join(plan))}
         total += sum(timings.values())
-        head = " ".join(statement.split())[:90]
         print(f"[{index}] plan {timings.get('Planning', 0):7.2f} ms  exec {timings.get('Execution', 0):8.2f} ms  {head}")
         if verbose:
             print("\n".join(plan))
@@ -183,9 +203,15 @@ def main() -> None:
         db.execute(text("ANALYZE"))
         db.commit()
 
+    # Same trick as the integration tests: the services' commits become savepoint releases inside a transaction
+    # rolled back at the end, so scenarios that write leave the dataset unchanged.
+    with engine.connect() as connection, connection.begin() as outer:
+        db = Session(bind=connection, join_transaction_mode="create_savepoint")
         available = scenarios(db)
         for name in args.names or available:
             explain(db, name, available[name], args.verbose)
+        db.close()
+        outer.rollback()
 
 
 if __name__ == "__main__":
