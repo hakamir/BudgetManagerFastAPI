@@ -4,16 +4,15 @@ from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Nume
 from sqlalchemy.orm import aliased
 
 from app.models import (
-    Account,
-    AccountHolder,
     Category,
     CategoryGroup,
     Posting,
     Transaction,
 )
-from app.models.category import CategorySource, CategoryType
+from app.models.category import CategoryType
 from app.models.transaction import TransactionKind
 from app.domain.i18n import lookup_locales
+from app.repositories.access import can_access_category_group, can_access_transaction
 from app.domain.periods import AnalyticsGranularity
 
 
@@ -45,28 +44,6 @@ def _display_amount_column():
     return case((CategoryGroup.type == CategoryType.INCOME, -Posting.amount,), else_=Posting.amount)
 
 
-def _category_transaction_access_expression(user_id: int):
-    """
-    Restrict analytics to transactions involving an account held by the user.
-
-    A category posting does not carry an account_id because Posting enforces
-    account/category XOR. The account leg therefore has to be resolved through
-    another posting belonging to the same transaction.
-    """
-    account_posting = aliased(Posting, name="access_account_posting")
-
-    return (
-        select(account_posting.id)
-        .join(Account, Account.id == account_posting.account_id)
-        .join(AccountHolder, AccountHolder.account_id == Account.id)
-        .where(
-            account_posting.transaction_id == Transaction.id,
-            AccountHolder.user_id == user_id,
-        )
-        .exists()
-    )
-
-
 def _analytics_base(
         user_id: int,
         booked_from: date,
@@ -94,8 +71,8 @@ def _analytics_base(
             Transaction.booked_on >= booked_from,
             Transaction.booked_on <= booked_to,
             _account_filter_expression(account_id),
-            _category_transaction_access_expression(user_id),
-            _category_group_ownership_expression(user_id),
+            can_access_transaction(user_id),
+            can_access_category_group(user_id),
             or_(
                 and_(CategoryGroup.type == CategoryType.EXPENSE, Transaction.kind == TransactionKind.EXPENSE),
                 and_(CategoryGroup.type == CategoryType.INCOME, Transaction.kind == TransactionKind.INCOME),
@@ -110,14 +87,6 @@ def _analytics_base(
         query = query.where(CategoryGroup.id == category_group_id)
 
     return query
-
-
-def _category_group_ownership_expression(user_id: int):
-    """Restrict to system groups or groups owned by the user."""
-    return or_(
-        CategoryGroup.source == CategorySource.SYSTEM,
-        CategoryGroup.owner_id == user_id,
-    )
 
 
 def _account_filter_expression(account_id: int | None):
@@ -276,8 +245,8 @@ def dashboard_totals_query(
             Posting.category_id.is_not(None),
             Transaction.booked_on >= previous_start,
             Transaction.booked_on <= current_end,
-            _category_transaction_access_expression(user_id),
-            _category_group_ownership_expression(user_id),
+            can_access_transaction(user_id),
+            can_access_category_group(user_id),
             _account_filter_expression(account_id),
             or_(
                 and_(CategoryGroup.type == CategoryType.EXPENSE, Transaction.kind == TransactionKind.EXPENSE),

@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased, Session
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
 from app.schemas.responses.transactions import SearchMatchField
 from app.domain.i18n import FALLBACK_LOCALE
+from app.repositories.access import can_access_transaction
 from app.repositories.transaction.serializers import _transaction_options, _serialize
 
 # Weights for the various fields in the search query.
@@ -184,7 +185,7 @@ def _build_search_query(user_id: int, terms: list[SearchTerm], locale: str):
             query_stmt = query_stmt.outerjoin(join_target, join_condition)
 
     query_stmt = query_stmt.where(
-        Transaction.created_by_id == user_id,
+        can_access_transaction(user_id),
         *[t.term_match for t in all_terms],
     )
 
@@ -245,8 +246,8 @@ def search_transactions(
 
     page = db.execute(
         query_stmt.add_columns(*_union_match_columns(all_terms), score)
-        # Matches ix_transactions_owner_booked_on for the tiebreak; score
-        # takes priority so the most relevant results surface first.
+        # Score first so the most relevant results surface first; booked_on
+        # and id make the order deterministic across pages.
         .order_by(score.desc(), Transaction.booked_on.desc(), Transaction.id.desc())
         .limit(limit)
         .offset(offset)

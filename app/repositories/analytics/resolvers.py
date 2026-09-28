@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette import status
 
-from app.models import Account, AccountHolder, CategoryGroup
-from app.models.category import CategorySource
+from app.models import Account, CategoryGroup
+from app.repositories.access import can_access_account, can_access_category_group
 
 
 def resolve_account_filter(
@@ -24,12 +24,7 @@ def resolve_account_filter(
         return None
 
     account_id = db.scalar(
-        select(Account.id)
-        .join(AccountHolder, AccountHolder.account_id == Account.id)
-        .where(
-            Account.public_id == account_public_id,
-            AccountHolder.user_id == user_id,
-        )
+        select(Account.id).where(Account.public_id == account_public_id, can_access_account(user_id))
     )
 
     if account_id is None:
@@ -42,15 +37,9 @@ def resolve_account_filter(
 
 
 def resolve_category_group(db: Session, user_id: int, category_group_public_id: UUID) -> CategoryGroup:
-    """
-    Resolve an accessible category group. System groups are globally accessible, user groups only to their owners.
-    """
     group: CategoryGroup | None = db.scalar(
         select(CategoryGroup)
-        .where(CategoryGroup.public_id == category_group_public_id,
-               ((CategoryGroup.source == CategorySource.SYSTEM)
-                | (CategoryGroup.owner_id == user_id)),
-               )
+        .where(CategoryGroup.public_id == category_group_public_id, can_access_category_group(user_id))
     )
 
     if group is None:

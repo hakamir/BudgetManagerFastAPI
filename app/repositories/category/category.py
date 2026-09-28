@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.models import Category
 from app.models.category import CategoryGroup
-from app.repositories.filters import accessible_category_group
+from app.repositories.access import can_access_category_group
 from app.repositories.category.serializers import _serialize_group, serialize_category
 from app.schemas.responses.category_groups import CategoryGroupsWithCategoriesResponse
 
@@ -16,7 +16,7 @@ def get_category_groups(
 ) -> dict:
     groups = db.scalars(
         select(CategoryGroup)
-        .where(accessible_category_group(user_id))
+        .where(can_access_category_group(user_id))
         .options(
             selectinload(CategoryGroup.translations),
             selectinload(CategoryGroup.icon),
@@ -53,7 +53,7 @@ def get_category_groups_with_categories(
 ) -> CategoryGroupsWithCategoriesResponse:
     groups = db.scalars(
         select(CategoryGroup)
-        .where(accessible_category_group(user_id))
+        .where(can_access_category_group(user_id))
         .options(
             selectinload(CategoryGroup.icon),
             selectinload(CategoryGroup.translations),
@@ -97,7 +97,7 @@ def get_group_categories(
     group = db.scalar(
         select(CategoryGroup)
         .where(CategoryGroup.public_id == group_public_id)
-        .where(accessible_category_group(user_id))
+        .where(can_access_category_group(user_id))
         .options(
             selectinload(CategoryGroup.categories)
             .selectinload(Category.translations),

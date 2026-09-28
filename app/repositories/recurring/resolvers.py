@@ -22,7 +22,7 @@ from app.models.recurring import RecurringPosting, RecurringTransaction, Recurri
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.domain.recurrence import due_occurrences, ensure_end_date_not_before_start
 from app.domain.revisions import initial_revision, revision_at
-from app.repositories.recurring.queries import visible_to_user
+from app.repositories.access import can_access_recurring
 
 # Creation and structural update payloads both carry the full recurring definition.
 type RecurringDefinition = (
@@ -198,7 +198,7 @@ def _resolve_recurring(db: Session, user_id: int, public_id: UUID) -> RecurringT
         select(RecurringTransaction)
         .where(
             RecurringTransaction.public_id == public_id,
-            visible_to_user(user_id)
+            can_access_recurring(user_id)
         )
     )
 

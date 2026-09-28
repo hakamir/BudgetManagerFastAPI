@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models import Account, AccountHolder, Posting
-from app.repositories.filters import accessible_account
+from app.repositories.access import can_access_account
 from app.schemas.account import AccountCreate
 from app.repositories.common import _resolve_account
 from app.models.account import AccountStatus
@@ -57,7 +57,7 @@ def get_owned_account(db: Session, user_id: int, public_id: UUID) -> Account:
     account = db.scalar(
         select(Account)
         .where(Account.public_id == public_id)
-        .where(accessible_account(user_id))
+        .where(can_access_account(user_id))
     )
 
     if account is None:
@@ -77,7 +77,7 @@ def create_account(db: Session, user_id: int, payload: AccountCreate) -> dict:
     )
 
     # The holder row is what makes the account reachable by its creator; without
-    # it the account exists but accessible_account() would never match it.
+    # it the account exists but can_access_account() would never match it.
     account.holders.append(AccountHolder(user_id=user_id))
 
     db.add(account)
@@ -95,7 +95,7 @@ def list_accounts(db: Session, user_id: int, status: AccountStatus = AccountStat
         select(Account, func.coalesce(totals.c.posted, 0))
         .outerjoin(totals, totals.c.account_id == Account.id)
         .where(
-            accessible_account(user_id),
+            can_access_account(user_id),
             Account.status == status,
         )
         .order_by(Account.id)

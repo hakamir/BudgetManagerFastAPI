@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.models import Transaction, Posting, Category, CategoryGroup, Account
+from app.repositories.access import can_access_transaction
 from app.repositories.transaction.serializers import _transaction_options, _serialize
 
 
@@ -18,7 +19,7 @@ def _get_owned(db: Session, user_id: int, public_id: UUID) -> Transaction:
     transaction = db.scalar(
         select(Transaction)
         .where(Transaction.public_id == public_id)
-        .where(Transaction.created_by_id == user_id)
+        .where(can_access_transaction(user_id))
         .options(*_transaction_options())
     )
 
@@ -42,7 +43,7 @@ def list_transactions(
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
 ) -> dict:
-    conditions = [Transaction.created_by_id == user_id]
+    conditions = [can_access_transaction(user_id)]
 
     if booked_from is not None:
         conditions.append(Transaction.booked_on >= booked_from)
