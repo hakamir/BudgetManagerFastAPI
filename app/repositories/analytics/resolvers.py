@@ -1,4 +1,3 @@
-from datetime import date, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -8,7 +7,6 @@ from starlette import status
 
 from app.models import Account, AccountHolder, CategoryGroup
 from app.models.category import CategorySource
-from app.schemas.analytics import AnalyticsGranularity
 
 FALLBACK_LOCALE = "fr-FR"
 
@@ -64,51 +62,3 @@ def resolve_category_group(db: Session, user_id: int, category_group_public_id: 
         )
 
     return group
-
-
-_MAX_SPAN_BY_GRANULARITY = {
-    AnalyticsGranularity.DAY: timedelta(days=730),
-    AnalyticsGranularity.WEEK: timedelta(days=365 * 5),
-    AnalyticsGranularity.MONTH: timedelta(days=365 * 10),
-    AnalyticsGranularity.YEAR: None,  # no limits
-}
-
-
-def validate_period(
-        start: date,
-        end: date,
-        granularity: AnalyticsGranularity | None = None,
-) -> None:
-    if start > end:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Analytics start date must be before or equal to end date",
-        )
-
-    max_span = _MAX_SPAN_BY_GRANULARITY.get(granularity) if granularity else timedelta(days=730)
-    if max_span is not None and (end - start) > max_span:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Requested period exceeds the maximum allowed span for granularity '{granularity.value if granularity else 'unknown'}'",
-        )
-
-
-def previous_period(
-        start: date,
-        end: date,
-        granularity: AnalyticsGranularity | None = None,
-) -> tuple[date, date]:
-    validate_period(start, end, granularity)
-
-    if granularity == AnalyticsGranularity.MONTH:
-        previous_end = start - timedelta(days=1)
-        previous_start = previous_end.replace(day=1)
-        return previous_start, previous_end
-
-    if granularity == AnalyticsGranularity.YEAR:
-        return date(start.year - 1, 1, 1), date(start.year - 1, 12, 31)
-
-    duration = end - start
-    previous_end = start - timedelta(days=1)
-    previous_start = previous_end - duration
-    return previous_start, previous_end

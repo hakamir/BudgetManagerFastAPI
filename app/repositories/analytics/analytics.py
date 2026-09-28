@@ -12,25 +12,24 @@ from app.repositories.analytics.queries import (
     category_group_display_query,
     category_group_period_stats_query,
     category_group_series_query,
-    _fill_series_gaps,
     dashboard_totals_query,
     category_total_query,
     category_breakdown_query
 )
+from app.domain.analytics_math import average, percentage_change, share
+from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
 from app.repositories.analytics.resolvers import (
     FALLBACK_LOCALE,
-    previous_period,
     resolve_category_group,
-    validate_period,
     resolve_account_filter
 )
 from app.schemas.analytics import (
-    AnalyticsGranularity,
     AnalyticsComparison,
     AnalyticsHighlight,
     AnalyticsHighlightType,
     AnalyticsPeriod,
     AnalyticsPeriodStats,
+    AnalyticsSeriesPoint,
     AnalyticsSummary,
     CategoryAnalyticsDetail,
     CategoryAnalyticsSummary,
@@ -44,19 +43,6 @@ from app.schemas.analytics import (
 )
 
 
-def _percentage_change(current: Decimal, previous: Decimal) -> Decimal | None:
-    """
-    Calculate percentage variation from previous to current.
-
-    Returns None when the previous value is zero because the percentage
-    variation is undefined in that case.
-    """
-    if previous == Decimal('0'):
-        return None
-
-    return ((current - previous) / previous) * Decimal("100")
-
-
 def _comparison(current: Decimal, previous: Decimal) -> AnalyticsComparison:
     """Build a normalized period comparison."""
     absolute_change = current - previous
@@ -64,21 +50,16 @@ def _comparison(current: Decimal, previous: Decimal) -> AnalyticsComparison:
     return AnalyticsComparison(
         previous_total=previous,
         absolute_change=absolute_change,
-        percentage_change=_percentage_change(current, previous),
+        percentage_change=percentage_change(current, previous),
     )
 
 
 def _summary(total: Decimal, transaction_count: int, previous_total: Decimal) -> AnalyticsSummary:
     """Build a summary from aggregate values."""
-    if transaction_count:
-        average_transaction = (total / Decimal(transaction_count))
-    else:
-        average_transaction = Decimal("0")
-
     return AnalyticsSummary(
         total=total,
         transaction_count=transaction_count,
-        average_transaction=average_transaction,
+        average_transaction=average(total, transaction_count),
         # The dashboard overview does not currently require a median.
         # It is calculated in detailed category analytics where it provides more analytical value.
         median_transaction=None,
@@ -86,7 +67,10 @@ def _summary(total: Decimal, transaction_count: int, previous_total: Decimal) ->
     )
 
 
-
+def _series(rows, start: date, end: date, granularity: AnalyticsGranularity) -> list[AnalyticsSeriesPoint]:
+    """Series points for `rows` (bucket, amount), with the buckets without transaction set to zero."""
+    amounts = {row.bucket: row.amount or Decimal("0") for row in rows}
+    return [AnalyticsSeriesPoint(date=bucket, amount=amount) for bucket, amount in fill_series(amounts, start, end, granularity)]
 
 
 def _load_breakdown(
@@ -147,7 +131,7 @@ def _load_breakdown(
             else Decimal("0")
         )
 
-        percentage = ((current_total / total) * Decimal("100") if total else Decimal("0"))
+        percentage = share(current_total, total)
 
         items.append(
             CategoryBreakdownItem(
@@ -230,7 +214,7 @@ def get_dashboard_analytics(
     The dashboard deliberately contains aggregated information only:
     no category time series are generated here.
     """
-    validate_period(booked_from, booked_to)
+    ensure_valid_period(booked_from, booked_to)
     account_id = resolve_account_filter(db, user_id, account_public_id)
 
     previous_start, previous_end = previous_period(booked_from, booked_to)
@@ -349,7 +333,7 @@ def get_category_group_analytics(
         granularity: AnalyticsGranularity,
 ) -> CategoryGroupAnalyticsResponse:
     """Build the detailed analytics page for one category group."""
-    validate_period(booked_from, booked_to, granularity)
+    ensure_valid_period(booked_from, booked_to, granularity)
 
     group = resolve_category_group(db=db, user_id=user_id, category_group_public_id=category_group_public_id)
 
@@ -402,12 +386,7 @@ def get_category_group_analytics(
         )
     ).all()
 
-    series = _fill_series_gaps(
-        rows=series_rows,
-        start=booked_from,
-        end=booked_to,
-        granularity=granularity,
-    )
+    series = _series(series_rows, booked_from, booked_to, granularity)
 
     # ---------------------------------------------------------------------
     # Category details
@@ -456,23 +435,19 @@ def get_category_group_analytics(
         # Each row represents a temporal bucket, distinct for a given category, so transaction_count by bucket can be summed without double counting.
         transaction_count = sum(int(row.transaction_count or 0) for row in rows)
 
-        average_transaction = (total / Decimal(transaction_count) if transaction_count else Decimal("0"))
-
-        percentage = ((total / current_total) * Decimal("100") if current_total else Decimal("0"))
-
         category_details.append(
             CategoryAnalyticsDetail(
                 category=category_ref,
                 total=total,
-                percentage=percentage,
+                percentage=share(total, current_total),
                 transaction_count=transaction_count,
-                average_transaction=average_transaction,
+                average_transaction=average(total, transaction_count),
                 median_transaction=None,
                 comparison=_comparison(
                     total,
                     previous_category_totals.get(category_id, Decimal("0")),
                 ),
-                series=_fill_series_gaps(rows, booked_from, booked_to, granularity),
+                series=_series(rows, booked_from, booked_to, granularity),
             )
         )
 

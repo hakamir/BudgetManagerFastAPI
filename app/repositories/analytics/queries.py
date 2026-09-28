@@ -1,5 +1,4 @@
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import date
 
 from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Numeric, true
 from sqlalchemy.orm import aliased
@@ -14,7 +13,7 @@ from app.models import (
 )
 from app.models.category import CategorySource, CategoryType
 from app.models.transaction import TransactionKind
-from app.schemas.analytics import AnalyticsGranularity, AnalyticsSeriesPoint
+from app.domain.periods import AnalyticsGranularity
 
 
 def _bucket_column(granularity: AnalyticsGranularity):
@@ -203,41 +202,6 @@ def category_total_query(
             func.count(distinct(Posting.transaction_id)).label("transaction_count")
         )
     )
-
-
-def _fill_series_gaps(
-        rows,
-        start: date,
-        end: date,
-        granularity: AnalyticsGranularity,
-) -> list[AnalyticsSeriesPoint]:
-    """Complete buckets without transaction with a zero amount."""
-    amounts_by_bucket = {row.bucket: row.amount or Decimal("0") for row in rows}
-
-    buckets: list[date] = []
-    current = start
-    if granularity == AnalyticsGranularity.YEAR:
-        current = current.replace(month=1, day=1)
-        while current <= end:
-            buckets.append(current)
-            current = date(current.year + 1, 1, 1)
-    elif granularity == AnalyticsGranularity.MONTH:
-        current = current.replace(day=1)
-        while current <= end:
-            buckets.append(current)
-            year = current.year + (current.month // 12)
-            month = current.month % 12 + 1
-            current = date(year, month, 1)
-    else:  # DAY / WEEK
-        step = timedelta(days=1 if granularity == AnalyticsGranularity.DAY else 7)
-        while current <= end:
-            buckets.append(current)
-            current += step
-
-    return [
-        AnalyticsSeriesPoint(date=bucket, amount=amounts_by_bucket.get(bucket, Decimal("0")))
-        for bucket in buckets
-    ]
 
 
 def category_breakdown_query(

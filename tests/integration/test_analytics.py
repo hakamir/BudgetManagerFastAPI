@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.domain.errors import InvalidInputError
 from app.models import AccountHolder, TransactionKind
 from app.models.category import CategoryType
 from app.repositories.analytics import get_category_group_analytics, get_dashboard_analytics
@@ -168,10 +169,8 @@ def test_dashboard_empty_period(db, data):
 
 
 def test_dashboard_rejects_inverted_period(db, data):
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(InvalidInputError):
         _dashboard(db, data.user, period=(JANUARY[1], JANUARY[0]))
-
-    assert error.value.status_code == 422
 
 
 def test_dashboard_rejects_foreign_account(db, data):
@@ -245,3 +244,14 @@ def test_group_of_another_user_is_not_found(db, data):
         _group_analytics(db, data.user, foreign_group)
 
     assert error.value.status_code == 404
+
+
+def test_group_weekly_series_uses_monday_buckets(db, data):
+    # January 1st 2026 is a Thursday; PostgreSQL's date_trunc('week') buckets on Mondays.
+    analytics = _group_analytics(db, data.user, data.food, granularity=AnalyticsGranularity.WEEK)
+    amounts = {point.date: point.amount for point in analytics.series}
+
+    assert list(amounts) == [date(2025, 12, 29), date(2026, 1, 5), date(2026, 1, 12), date(2026, 1, 19), date(2026, 1, 26)]
+    assert amounts[date(2026, 1, 5)] == Decimal("130")  # 100 on Jan 5 + 30 on Jan 10
+    assert amounts[date(2026, 1, 19)] == Decimal("50")
+    assert sum(amounts.values()) == Decimal("180")
