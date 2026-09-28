@@ -242,6 +242,19 @@ def test_group_daily_series_fills_gaps(db, data):
     assert sum(point.amount for point in groceries.series) == Decimal("150")
 
 
+def test_group_yearly_comparison_ignores_the_days_between_both_periods(db, data):
+    # From January 10th, a year granularity compares with the whole of 2025: the groceries of January 5th fall in
+    # neither period.
+    analytics = get_category_group_analytics(
+        db, data.user.id, LOCALE, category_group_public_id=data.food.public_id,
+        booked_from=date(2026, 1, 10), booked_to=JANUARY[1], granularity=AnalyticsGranularity.YEAR,
+    )
+
+    assert (analytics.summary.total, analytics.summary.transaction_count) == (Decimal("80"), 2)
+    assert analytics.comparison.previous_total == Decimal("120")
+    assert [(p.date, p.amount) for p in analytics.series] == [(date(2026, 1, 1), Decimal("80"))]
+
+
 def test_group_of_another_user_is_not_found(db, data):
     foreign_group = make_category(db, owner=make_user(db)).group
 

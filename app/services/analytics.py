@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -8,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.models.category import CategoryType
 from app.repositories import analytics as analytics_repo
 from app.domain.analytics_math import average, percentage_change, share
-from app.domain.periods import AnalyticsGranularity, ensure_valid_period, fill_series, previous_period
+from app.domain.periods import AnalyticsGranularity, ComparedPeriods, compared_periods, ensure_valid_period, fill_series
 from app.repositories.accounts import get_accessible_account
-from app.repositories.analytics import GroupBreakdownRow, PeriodTotals
+from app.repositories.analytics import CategoryBucketRow, GroupBreakdownRow, PeriodTotals
 from app.repositories.categories import get_accessible_category_group
 from app.schemas.analytics import (
     AnalyticsComparison,
@@ -56,9 +57,10 @@ def _summary(totals: PeriodTotals) -> AnalyticsSummary:
     )
 
 
-def _series(rows, start: date, end: date, granularity: AnalyticsGranularity) -> list[AnalyticsSeriesPoint]:
-    """Series points for `rows` (bucket, amount), with the buckets without transaction set to zero."""
-    amounts = {row.bucket: row.amount or Decimal("0") for row in rows}
+def _series(
+        amounts: Mapping[date, Decimal], start: date, end: date, granularity: AnalyticsGranularity,
+) -> list[AnalyticsSeriesPoint]:
+    """Series points for `amounts` by bucket, with the buckets without transaction set to zero."""
     return [AnalyticsSeriesPoint(date=bucket, amount=amount) for bucket, amount in fill_series(amounts, start, end, granularity)]
 
 
@@ -99,13 +101,10 @@ def get_dashboard_analytics(
     # A supplied but inaccessible account is reported as not found rather than silently ignored.
     account_id = get_accessible_account(db, user_id, account_public_id).id if account_public_id else None
 
-    # The previous period always ends the day before booked_from: each query below covers both periods in one scan.
-    previous_start, _ = previous_period(booked_from, booked_to)
-    periods = {"previous_start": previous_start, "current_start": booked_from, "current_end": booked_to,
-               "account_id": account_id}
+    periods = compared_periods(booked_from, booked_to)
 
-    totals = analytics_repo.load_totals_by_type(db, user_id, **periods)
-    groups = analytics_repo.load_group_breakdown(db, user_id, **periods)
+    totals = analytics_repo.load_totals_by_type(db, user_id, periods, account_id)
+    groups = analytics_repo.load_group_breakdown(db, user_id, periods, account_id)
     group_names = analytics_repo.load_group_names(db, [row.group_id for row in groups], locale)
 
     expenses = _breakdown([row for row in groups if row.category_type == CategoryType.EXPENSE], group_names)
@@ -175,6 +174,32 @@ def _build_highlights(expenses: DashboardCategoryBreakdown) -> list[AnalyticsHig
     return highlights
 
 
+def _category_detail(
+        category: CategoryRef,
+        rows: list[CategoryBucketRow],
+        previous_total: Decimal,
+        group_total: Decimal,
+        periods: ComparedPeriods,
+        granularity: AnalyticsGranularity,
+) -> CategoryAnalyticsDetail:
+    """Detail of one category, from its rows of the current period (one per bucket)."""
+    total = sum((row.amount for row in rows), start=Decimal("0"))
+    # A transaction falls in a single bucket: counts by bucket add up without double counting.
+    transaction_count = sum(row.transaction_count for row in rows)
+
+    return CategoryAnalyticsDetail(
+        category=category,
+        total=total,
+        percentage=share(total, group_total),
+        transaction_count=transaction_count,
+        average_transaction=average(total, transaction_count),
+        median_transaction=None,
+        comparison=_comparison(total, previous_total),
+        series=_series({row.bucket: row.amount for row in rows}, periods.current_start, periods.current_end,
+                       granularity),
+    )
+
+
 def get_category_group_analytics(
         db: Session,
         user_id: int,
@@ -184,201 +209,62 @@ def get_category_group_analytics(
         booked_to: date,
         granularity: AnalyticsGranularity,
 ) -> CategoryGroupAnalyticsResponse:
-    """Build the detailed analytics page for one category group."""
+    """
+    Build the detailed analytics page for one category group.
+
+    Totals, comparison and series of the group and of its categories all derive
+    from the per-category, per-bucket rows; only the per-transaction statistics
+    (median) need a query of their own.
+    """
     ensure_valid_period(booked_from, booked_to, granularity)
 
     group = get_accessible_category_group(db, user_id, category_group_public_id)
+    periods = compared_periods(booked_from, booked_to, granularity)
 
-    previous_start, previous_end = previous_period(booked_from, booked_to, granularity)
+    buckets = analytics_repo.load_category_buckets(db, user_id, periods, group.id, granularity)
+    stats = analytics_repo.load_transaction_stats(db, user_id, booked_from, booked_to, group.id)
+    previous_by_category = buckets.previous_totals
 
-    # ---------------------------------------------------------------------
-    # Current / previous group totals
-    # ---------------------------------------------------------------------
+    group_series: dict[date, Decimal] = defaultdict(Decimal)
+    rows_by_category: dict[int, list[CategoryBucketRow]] = defaultdict(list)
+    for row in buckets.current:
+        group_series[row.bucket] += row.amount
+        rows_by_category[row.category_id].append(row)
 
-    current_total, current_count = _load_total_for_group(
-        db=db,
-        user_id=user_id,
-        start=booked_from,
-        end=booked_to,
-        category_group_id=group.id,
-    )
+    current_total = sum(group_series.values(), start=Decimal("0"))
+    previous_total = sum(previous_by_category.values(), start=Decimal("0"))
 
-    previous_total, _ = _load_total_for_group(
-        db=db,
-        user_id=user_id,
-        start=previous_start,
-        end=previous_end,
-        category_group_id=group.id,
-    )
-
-    # ---------------------------------------------------------------------
-    # Transaction-level statistics
-    # ---------------------------------------------------------------------
-
-    stats_row = db.execute(
-        analytics_repo.select_group_transaction_stats(
-            user_id=user_id,
-            booked_from=booked_from,
-            booked_to=booked_to,
-            category_group_id=group.id,
+    category_names = analytics_repo.load_category_names(db, list(rows_by_category), locale)
+    categories = [
+        _category_detail(
+            CategoryRef(public_id=category_names[category_id][0], name=category_names[category_id][1]),
+            category_rows, previous_by_category.get(category_id, Decimal("0")), current_total, periods, granularity,
         )
-    ).one()
-
-    # ---------------------------------------------------------------------
-    # Group series
-    # ---------------------------------------------------------------------
-
-    series_rows = db.execute(
-        analytics_repo.select_group_series(
-            user_id=user_id,
-            booked_from=booked_from,
-            booked_to=booked_to,
-            granularity=granularity,
-            category_group_id=group.id,
-        )
-    ).all()
-
-    series = _series(series_rows, booked_from, booked_to, granularity)
-
-    # ---------------------------------------------------------------------
-    # Category details
-    # ---------------------------------------------------------------------
-
-    category_rows = db.execute(
-        analytics_repo.select_category_breakdown(
-            user_id=user_id,
-            booked_from=booked_from,
-            booked_to=booked_to,
-            category_group_id=group.id,
-            granularity=granularity,
-        )
-    ).all()
-
-    category_ids = sorted({row.category_id for row in category_rows})
-
-    category_refs = {
-        category_id: CategoryRef(public_id=public_id, name=name)
-        for category_id, (public_id, name) in analytics_repo.load_category_names(db, category_ids, locale).items()
-    }
-
-    grouped_rows: dict[int, list] = defaultdict(list)
-
-    for row in category_rows:
-        grouped_rows[row.category_id].append(row)
-
-    category_details: list[CategoryAnalyticsDetail] = []
-
-    previous_category_totals = {
-        row.category_id: row.amount or Decimal("0") for row in db.execute(
-            analytics_repo.select_category_breakdown(
-                user_id=user_id,
-                booked_from=previous_start,
-                booked_to=previous_end,
-                category_group_id=group.id,
-            )
-        ).all()
-    }
-
-    for category_id, rows in grouped_rows.items():
-        category_ref = category_refs.get(category_id)
-
-        if category_ref is None:
-            continue
-
-        total = sum((row.amount or Decimal("0") for row in rows), start=Decimal("0"))
-
-        # Each row represents a temporal bucket, distinct for a given category, so transaction_count by bucket can be summed without double counting.
-        transaction_count = sum(int(row.transaction_count or 0) for row in rows)
-
-        category_details.append(
-            CategoryAnalyticsDetail(
-                category=category_ref,
-                total=total,
-                percentage=share(total, current_total),
-                transaction_count=transaction_count,
-                average_transaction=average(total, transaction_count),
-                median_transaction=None,
-                comparison=_comparison(
-                    total,
-                    previous_category_totals.get(category_id, Decimal("0")),
-                ),
-                series=_series(rows, booked_from, booked_to, granularity),
-            )
-        )
-
-    category_details.sort(
-        key=lambda category: category.total,
-        reverse=True,
-    )
-
-    summary = CategoryAnalyticsSummary(
-        total=current_total,
-        transaction_count=current_count,
-        average_transaction=(
-            Decimal(stats_row.average_period or 0)
-        ),
-        median_transaction=(
-            Decimal(str(stats_row.median_period))
-            if stats_row.median_period is not None else None
-        ),
-        period_stats=AnalyticsPeriodStats(
-            average_period=(
-                Decimal(stats_row.average_period or 0)
-            ),
-            median_period=(
-                Decimal(str(stats_row.median_period))
-                if stats_row.median_period is not None
-                else None
-            ),
-            minimum_period=(
-                Decimal(stats_row.minimum_period or 0)
-            ),
-            maximum_period=(
-                Decimal(stats_row.maximum_period or 0)
-            ),
-        ),
-    )
+        for category_id, category_rows in rows_by_category.items()
+        # A category translated in neither locale is left out of the details, not of the group totals.
+        if category_id in category_names
+    ]
+    categories.sort(key=lambda category: category.total, reverse=True)
 
     return CategoryGroupAnalyticsResponse(
         category_group=CategoryGroupRef(
             public_id=group.public_id,
-            name=_load_single_group_name(
-                db=db,
-                group_id=group.id,
-                locale=locale,
+            name=analytics_repo.load_group_names(db, [group.id], locale).get(group.id, ""),
+        ),
+        period=AnalyticsPeriod(start=booked_from, end=booked_to),
+        summary=CategoryAnalyticsSummary(
+            total=current_total,
+            transaction_count=stats.transaction_count,
+            average_transaction=stats.average,
+            median_transaction=stats.median,
+            period_stats=AnalyticsPeriodStats(
+                average_period=stats.average,
+                median_period=stats.median,
+                minimum_period=stats.minimum,
+                maximum_period=stats.maximum,
             ),
         ),
-        period=AnalyticsPeriod(
-            start=booked_from,
-            end=booked_to,
-        ),
-        summary=summary,
-        comparison=_comparison(
-            current_total,
-            previous_total,
-        ),
-        series=series,
-        categories=category_details,
+        comparison=_comparison(current_total, previous_total),
+        series=_series(group_series, booked_from, booked_to, granularity),
+        categories=categories,
     )
-
-
-def _load_total_for_group(
-        db: Session,
-        user_id: int,
-        start: date,
-        end: date,
-        category_group_id: int,
-) -> tuple[Decimal, int]:
-    row = db.execute(
-        analytics_repo.select_totals(
-            user_id=user_id, booked_from=start, booked_to=end,
-            category_group_id=category_group_id,
-        )
-    ).one()
-    return row.total or Decimal("0"), int(row.transaction_count or 0)
-
-
-def _load_single_group_name(db: Session, group_id: int, locale: str) -> str:
-    """Resolve a single category-group display name."""
-    translations = analytics_repo.load_group_names(db, [group_id], locale)
-    return translations.get(group_id, "")

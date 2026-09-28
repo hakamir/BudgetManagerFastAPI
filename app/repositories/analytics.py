@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, aliased
 from app.models import (
     Category,
     CategoryGroup,
+    CategoryGroupTranslation,
+    CategoryTranslation,
     Posting,
     Transaction,
 )
@@ -17,7 +19,48 @@ from app.models.category import CategoryType
 from app.models.transaction import TransactionKind
 from app.domain.i18n import localized, lookup_locales
 from app.repositories.access import can_access_category_group, can_access_transaction
-from app.domain.periods import AnalyticsGranularity
+from app.domain.periods import AnalyticsGranularity, ComparedPeriods
+
+
+@dataclass(frozen=True)
+class PeriodTotals:
+    """Aggregates of a period and of the previous one."""
+    current_total: Decimal = Decimal("0")
+    previous_total: Decimal = Decimal("0")
+    current_count: int = 0
+
+
+@dataclass(frozen=True)
+class GroupBreakdownRow:
+    group_id: int
+    group_public_id: UUID
+    category_type: CategoryType
+    totals: PeriodTotals
+
+
+@dataclass(frozen=True)
+class CategoryBucketRow:
+    """A category's aggregate over one bucket of the current period."""
+    category_id: int
+    bucket: date
+    amount: Decimal
+    transaction_count: int
+
+
+@dataclass(frozen=True)
+class CategoryBuckets:
+    current: list[CategoryBucketRow]
+    previous_totals: dict[int, Decimal]  # category id -> total of the previous period
+
+
+@dataclass(frozen=True)
+class TransactionStats:
+    """Statistics of the per-transaction amounts of a period."""
+    transaction_count: int
+    average: Decimal
+    median: Decimal | None
+    minimum: Decimal
+    maximum: Decimal
 
 
 def _bucket_expr(granularity: AnalyticsGranularity):
@@ -27,7 +70,7 @@ def _bucket_expr(granularity: AnalyticsGranularity):
     The enum is controlled by the application, so only known PostgreSQL
     date_trunc values can reach this expression.
     """
-    return cast(func.date_trunc(granularity.value, Transaction.booked_on), Date).label("bucket")
+    return cast(func.date_trunc(granularity.value, Transaction.booked_on), Date)
 
 
 def _display_amount_expr():
@@ -53,7 +96,6 @@ def _analytics_base(
         booked_from: date,
         booked_to: date,
         *,
-        category_type: CategoryType | None = None,
         category_group_id: int | None = None,
         account_id: int | None = None,
 ):
@@ -84,13 +126,26 @@ def _analytics_base(
         )
     )
 
-    if category_type is not None:
-        query = query.where(CategoryGroup.type == category_type)
-
     if category_group_id is not None:
         query = query.where(CategoryGroup.id == category_group_id)
 
     return query
+
+
+def _compared_base(user_id: int, periods: ComparedPeriods, **filters):
+    """
+    Analytics base over both periods at once, so each query aggregates them in
+    the same scan (split with _is_current). The days between them, if any, are
+    excluded.
+    """
+    return _analytics_base(user_id, periods.previous_start, periods.current_end, **filters).where(
+        or_(Transaction.booked_on >= periods.current_start, Transaction.booked_on <= periods.previous_end),
+    )
+
+
+def _is_current(periods: ComparedPeriods):
+    """Within a _compared_base query: the row belongs to the current period, else to the previous one."""
+    return Transaction.booked_on >= periods.current_start
 
 
 def _account_filter_expr(account_id: int | None):
@@ -116,30 +171,10 @@ def _account_filter_expr(account_id: int | None):
     )
 
 
-@dataclass(frozen=True)
-class PeriodTotals:
-    """Aggregates of a period and of the previous one."""
-    current_total: Decimal = Decimal("0")
-    previous_total: Decimal = Decimal("0")
-    current_count: int = 0
-
-
-@dataclass(frozen=True)
-class GroupBreakdownRow:
-    group_id: int
-    group_public_id: UUID
-    category_type: CategoryType
-    totals: PeriodTotals
-
-
-def _period_split_columns(current_start: date):
-    """
-    (current_total, previous_total, current_count) for a query spanning the
-    previous period then the current one, split on `current_start`: both periods
-    are aggregated in the same scan instead of one query each.
-    """
+def _period_split_columns(periods: ComparedPeriods):
+    """(current_total, previous_total, current_count) of a _compared_base query."""
     amount = _display_amount_expr()
-    is_current = Transaction.booked_on >= current_start
+    is_current = _is_current(periods)
 
     return (
         func.coalesce(func.sum(case((is_current, amount), else_=0)), 0).label("current_total"),
@@ -153,19 +188,21 @@ def _period_totals(row) -> PeriodTotals:
                         current_count=row.current_count)
 
 
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
+
 def load_totals_by_type(
         db: Session,
         user_id: int,
-        *,
-        previous_start: date,
-        current_start: date,
-        current_end: date,
+        periods: ComparedPeriods,
         account_id: int | None,
 ) -> dict[CategoryType, PeriodTotals]:
     """Income and expense totals of both periods; a type without any posting is absent."""
     rows = db.execute(
-        _analytics_base(user_id, previous_start, current_end, account_id=account_id)
-        .add_columns(CategoryGroup.type.label("category_type"), *_period_split_columns(current_start))
+        _compared_base(user_id, periods, account_id=account_id)
+        .add_columns(CategoryGroup.type.label("category_type"), *_period_split_columns(periods))
         .group_by(CategoryGroup.type)
     ).all()
 
@@ -175,20 +212,17 @@ def load_totals_by_type(
 def load_group_breakdown(
         db: Session,
         user_id: int,
-        *,
-        previous_start: date,
-        current_start: date,
-        current_end: date,
+        periods: ComparedPeriods,
         account_id: int | None,
 ) -> list[GroupBreakdownRow]:
     """
     Groups of both types with transactions in the current period, with their
     totals of both periods, largest current total first.
     """
-    current_total, previous_total, current_count = _period_split_columns(current_start)
+    current_total, previous_total, current_count = _period_split_columns(periods)
 
     rows = db.execute(
-        _analytics_base(user_id, previous_start, current_end, account_id=account_id)
+        _compared_base(user_id, periods, account_id=account_id)
         .add_columns(
             CategoryGroup.id.label("group_id"),
             CategoryGroup.public_id.label("group_public_id"),
@@ -210,163 +244,89 @@ def load_group_breakdown(
     ]
 
 
-def select_totals(
+# ---------------------------------------------------------------------------
+# Category group page
+# ---------------------------------------------------------------------------
+
+
+def load_category_buckets(
+        db: Session,
         user_id: int,
-        booked_from: date,
-        booked_to: date,
-        *,
-        category_type: CategoryType | None = None,
-        category_group_id: int | None = None,
-        account_id: int | None = None,
-):
-    """
-    Total+number of distinct transactions.
-
-    Filter by category_type (all income from the dashboard, for example) OR by category_group_id
-    (total from a specific group). At least one of these filters must be provided.
-    """
-    amount = _display_amount_expr()
-
-    return (
-        _analytics_base(
-            user_id=user_id,
-            booked_from=booked_from,
-            booked_to=booked_to,
-            category_type=category_type,
-            category_group_id=category_group_id,
-            account_id=account_id,
-        )
-        .add_columns(
-            func.coalesce(func.sum(amount), 0).label("total"),
-            func.count(distinct(Posting.transaction_id)).label("transaction_count")
-        )
-    )
-
-
-def select_category_breakdown(
-        user_id: int,
-        booked_from: date,
-        booked_to: date,
+        periods: ComparedPeriods,
         category_group_id: int,
-        *,
-        granularity: AnalyticsGranularity | None = None,
-):
-    """
-    Aggregate categories from a group.
-
-    Without granularity: total from category (period compare)
-    With granularity: total from category AND by bucket temporal
-    """
-    amount = _display_amount_expr()
-
-    columns = [
-        Category.id.label("category_id"),
-        Category.public_id.label("category_public_id"),
-        func.sum(amount).label("amount"),
-        func.count(distinct(Posting.transaction_id)).label("transaction_count"),
-    ]
-    group_by: list = [Category.id, Category.public_id]
-
-    if granularity is not None:
-        bucket = _bucket_expr(granularity)
-        columns.append(bucket)
-        group_by.append(bucket)
-
-    query = (
-        _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
-        .add_columns(*columns)
-        .group_by(*group_by)
-        .order_by(*group_by)
-    )
-
-    return query
-
-
-def _select_group_transaction_amounts(
-        user_id: int,
-        booked_from: date,
-        booked_to: date,
-        category_group_id: int,
-):
-    """
-    Return one aggregated amount per transaction for a category group.
-
-    This is used to calculate average and median transaction amounts.
-
-    A transaction can contain several category postings; therefore, we first
-    aggregate postings by transaction.
-    """
-    amount = _display_amount_expr()
-
-    return (
-        _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
-        .add_columns(
-            Posting.transaction_id.label("transaction_id"),
-            func.sum(amount).label("amount"),
-        )
-        .group_by(Posting.transaction_id)
-    )
-
-
-def select_group_transaction_stats(
-        user_id: int,
-        booked_from: date,
-        booked_to: date,
-        category_group_id: int,
-):
-    """
-    Calculate period-level statistics for a category group.
-
-    The median is calculated by PostgreSQL using percentile_cont.
-    """
-    transaction_values = _select_group_transaction_amounts(
-        user_id=user_id,
-        booked_from=booked_from,
-        booked_to=booked_to,
-        category_group_id=category_group_id,
-    ).subquery()
-
-    return select(
-        func.coalesce(func.avg(transaction_values.c.amount), 0).label("average_period"),
-        func.percentile_cont(0.5)
-        .within_group(transaction_values.c.amount)
-        .cast(Numeric)
-        .label("median_period"),
-        func.coalesce(func.min(transaction_values.c.amount), 0).label("minimum_period"),
-        func.coalesce(func.max(transaction_values.c.amount), 0).label("maximum_period"),
-    )
-
-
-def select_group_series(
-        user_id: int,
-        booked_from: date,
-        booked_to: date,
         granularity: AnalyticsGranularity,
-        category_group_id: int,
-):
+) -> CategoryBuckets:
     """
-    Return a time series for one category group.
+    For each category of the group: its aggregates per bucket of the current
+    period, and its total of the previous period. Everything the page shows per
+    category, per bucket or for the whole group derives from them: one query
+    instead of one per view (the previous period is the NULL bucket).
     """
-    bucket = _bucket_expr(granularity)
-    amount = _display_amount_expr()
+    bucket = case((_is_current(periods), _bucket_expr(granularity)), else_=None).label("bucket")
 
-    return (
-        _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
-        .add_columns(bucket, func.sum(amount).label("amount"))
-        .group_by(bucket)
-        .order_by(bucket)
+    rows = db.execute(
+        _compared_base(user_id, periods, category_group_id=category_group_id)
+        .add_columns(
+            Category.id.label("category_id"),
+            bucket,
+            func.sum(_display_amount_expr()).label("amount"),
+            func.count(distinct(Posting.transaction_id)).label("transaction_count"),
+        )
+        .group_by(Category.id, bucket)
+        .order_by(Category.id, bucket)
+    ).all()
+
+    return CategoryBuckets(
+        current=[
+            CategoryBucketRow(category_id=row.category_id, bucket=row.bucket, amount=row.amount,
+                              transaction_count=row.transaction_count)
+            for row in rows if row.bucket is not None
+        ],
+        previous_totals={row.category_id: row.amount for row in rows if row.bucket is None},
     )
 
 
-def _select_category_translations(
-        category_ids: list[int],
-        locale: str,
-):
+def load_transaction_stats(
+        db: Session,
+        user_id: int,
+        booked_from: date,
+        booked_to: date,
+        category_group_id: int,
+) -> TransactionStats:
     """
-    Retrieve category translations required by serializers.
-    """
-    from app.models.category import CategoryTranslation
+    Count, average, median (PostgreSQL percentile_cont), minimum and maximum of
+    the group's transactions over the period.
 
+    A transaction can contain several category postings: they are first summed
+    per transaction.
+    """
+    per_transaction = (
+        _analytics_base(user_id, booked_from, booked_to, category_group_id=category_group_id)
+        .add_columns(func.sum(_display_amount_expr()).label("amount"))
+        .group_by(Posting.transaction_id)
+        .subquery()
+    )
+
+    row = db.execute(
+        select(
+            func.count().label("transaction_count"),
+            func.coalesce(func.avg(per_transaction.c.amount), 0).label("average"),
+            func.percentile_cont(0.5).within_group(per_transaction.c.amount).cast(Numeric).label("median"),
+            func.coalesce(func.min(per_transaction.c.amount), 0).label("minimum"),
+            func.coalesce(func.max(per_transaction.c.amount), 0).label("maximum"),
+        )
+    ).one()
+
+    return TransactionStats(transaction_count=row.transaction_count, average=row.average, median=row.median,
+                            minimum=row.minimum, maximum=row.maximum)
+
+
+# ---------------------------------------------------------------------------
+# Display names
+# ---------------------------------------------------------------------------
+
+
+def _select_category_translations(category_ids: list[int], locale: str):
     return (
         select(
             Category.id.label("category_id"),
@@ -374,41 +334,20 @@ def _select_category_translations(
             CategoryTranslation.locale,
             CategoryTranslation.name,
         )
-        .join(
-            CategoryTranslation,
-            CategoryTranslation.category_id == Category.id,
-        )
-        .where(
-            Category.id.in_(category_ids),
-            CategoryTranslation.locale.in_(lookup_locales(locale)),
-        )
+        .join(CategoryTranslation, CategoryTranslation.category_id == Category.id)
+        .where(Category.id.in_(category_ids), CategoryTranslation.locale.in_(lookup_locales(locale)))
     )
 
 
-def _select_group_translations(
-        category_group_ids: list[int],
-        locale: str,
-):
-    """
-    Retrieve category-group translations required by serializers.
-    """
-    from app.models.category import CategoryGroupTranslation
-
+def _select_group_translations(category_group_ids: list[int], locale: str):
     return (
         select(
             CategoryGroup.id.label("group_id"),
-            CategoryGroup.public_id.label("public_id"),
             CategoryGroupTranslation.locale,
             CategoryGroupTranslation.name,
         )
-        .join(
-            CategoryGroupTranslation,
-            CategoryGroupTranslation.group_id == CategoryGroup.id,
-        )
-        .where(
-            CategoryGroup.id.in_(category_group_ids),
-            CategoryGroupTranslation.locale.in_(lookup_locales(locale)),
-        )
+        .join(CategoryGroupTranslation, CategoryGroupTranslation.group_id == CategoryGroup.id)
+        .where(CategoryGroup.id.in_(category_group_ids), CategoryGroupTranslation.locale.in_(lookup_locales(locale)))
     )
 
 

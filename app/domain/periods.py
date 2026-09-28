@@ -1,6 +1,7 @@
 """Analytics periods: validation, comparison period and time buckets."""
 import enum
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -56,6 +57,25 @@ def previous_period(
 
     previous_end = start - timedelta(days=1)
     return previous_end - (end - start), previous_end
+
+
+@dataclass(frozen=True)
+class ComparedPeriods:
+    """
+    A requested period and the one it is compared with, which always ends
+    before it starts -- not always the day before: a year granularity started
+    mid-year compares with the whole previous calendar year.
+    """
+    current_start: date
+    current_end: date
+    previous_start: date
+    previous_end: date
+
+
+def compared_periods(start: date, end: date, granularity: AnalyticsGranularity | None = None) -> ComparedPeriods:
+    """The period and its previous_period(). Expects a period already checked by ensure_valid_period."""
+    previous_start, previous_end = previous_period(start, end, granularity)
+    return ComparedPeriods(current_start=start, current_end=end, previous_start=previous_start, previous_end=previous_end)
 
 
 def bucket_start(day: date, granularity: AnalyticsGranularity) -> date:
