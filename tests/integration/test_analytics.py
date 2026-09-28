@@ -141,7 +141,6 @@ def test_dashboard_highlights(db, data):
     assert highlights[AnalyticsHighlightType.LARGEST_INCREASE].category_group.public_id == data.food.public_id
 
 
-@pytest.mark.xfail(strict=True, reason="_account_filter_expression reuses the outer Posting table: auto-correlation leaves its EXISTS without FROM")
 def test_dashboard_filtered_by_account(db, data):
     dashboard = _dashboard(db, data.user, account=data.savings)
 

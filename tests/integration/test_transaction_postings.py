@@ -97,8 +97,6 @@ def test_update_amount_rebuilds_postings(db, user, account):
     assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-80"), (None, category.id): Decimal("80")}
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="update reads account_public_id/counterparty_account_public_id, not from_/to_account_public_id")
 def test_update_transfer_changes_destination(db, user, account):
     first, second = make_account(db, user, label="A"), make_account(db, user, label="B")
     [created] = create_transaction(db, user.id, [_transfer("30", account, first)], LOCALE)
@@ -108,7 +106,6 @@ def test_update_transfer_changes_destination(db, user, account):
     assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-30"), (second.id, None): Decimal("30")}
 
 
-@pytest.mark.xfail(strict=True, reason="same field-name mismatch: an expense cannot be turned into a transfer")
 def test_update_expense_into_transfer(db, user, account):
     destination = make_account(db, user, label="Savings")
     [created] = create_transaction(db, user.id, [_entry(TransactionKind.EXPENSE, "50", account, make_category(db))],

@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import Date, and_, case, cast, distinct, func, select, or_, Numeric, true
+from sqlalchemy.orm import aliased
 
 from app.models import (
     Account,
@@ -53,19 +54,18 @@ def _category_transaction_access_expression(user_id: int):
     account/category XOR. The account leg therefore has to be resolved through
     another posting belonging to the same transaction.
     """
-    account_posting = (
-        select(Posting.id)
-        .join(Account, Account.id == Posting.account_id)
+    account_posting = aliased(Posting, name="access_account_posting")
+
+    return (
+        select(account_posting.id)
+        .join(Account, Account.id == account_posting.account_id)
         .join(AccountHolder, AccountHolder.account_id == Account.id)
         .where(
-            Posting.transaction_id == Transaction.id,
-            Posting.account_id.is_not(None),
+            account_posting.transaction_id == Transaction.id,
             AccountHolder.user_id == user_id,
         )
         .exists()
     )
-
-    return account_posting
 
 
 def _analytics_base(
@@ -122,15 +122,23 @@ def _category_group_ownership_expression(user_id: int):
 
 
 def _account_filter_expression(account_id: int | None):
-    """Restreint aux transactions dont la jambe compte correspond à account_id (no-op si None)."""
+    """
+    Restrict to transactions whose account leg is `account_id` (no-op if None).
+
+    The outer query already selects from Posting (the category leg): the account
+    leg must be an alias, otherwise the EXISTS is auto-correlated with the outer
+    Posting and left without any FROM clause.
+    """
     if account_id is None:
-        return true()  # from sqlalchemy import true
+        return true()
+
+    account_posting = aliased(Posting, name="filter_account_posting")
 
     return (
-        select(Posting.id)
+        select(account_posting.id)
         .where(
-            Posting.transaction_id == Transaction.id,
-            Posting.account_id == account_id,
+            account_posting.transaction_id == Transaction.id,
+            account_posting.account_id == account_id,
         )
         .exists()
     )

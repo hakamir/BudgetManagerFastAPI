@@ -134,7 +134,7 @@ def parse_analytics_date(
 
     except (ValueError, TypeError):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"Invalid date '{value}' for granularity "
                 f"'{granularity.value}'"
@@ -157,14 +157,14 @@ def validate_period(
 ) -> None:
     if start > end:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Analytics start date must be before or equal to end date",
         )
 
     max_span = _MAX_SPAN_BY_GRANULARITY.get(granularity) if granularity else timedelta(days=730)
     if max_span is not None and (end - start) > max_span:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Requested period exceeds the maximum allowed span for granularity '{granularity.value if granularity else 'unknown'}'",
         )
 

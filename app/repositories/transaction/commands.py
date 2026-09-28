@@ -1,40 +1,16 @@
-# Nullable in the payload only because TransactionUpdate is partial -- an
-# explicit null on any of these would hit a NOT NULL constraint.
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from starlette import status
 
 from app.models import Transaction, Posting, TransactionKind
-from app.repositories.transaction.postings import _build_transfer_postings, _build_entry_postings, _rebuild_postings
+from app.repositories.transaction.postings import _build_postings, _replace_postings
 from app.repositories.transaction.queries import _get_owned
 from app.repositories.common import _resolve_category, _resolve_account, _signed_amounts
 from app.repositories.transaction.serializers import _serialize
-from app.schemas.transaction import TransactionCreate, TransactionTransferWrite, TransactionEntryWrite, TransactionReplace
+from app.schemas.transaction import TransactionCreate, TransactionReplace
 
-NON_NULLABLE_FIELDS = ("category_public_id", "amount", "label", "booked_on")
-
-POSTING_FIELDS = {
-    "kind", "amount", "currency",
-    "category_public_id", "account_public_id", "counterparty_account_public_id",
-}
 
 def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Transaction:
-    match item:
-        case TransactionTransferWrite():
-            postings = _build_transfer_postings(
-                db, user_id, item.amount, item.currency,
-                item.from_account_public_id, item.to_account_public_id,
-            )
-        case TransactionEntryWrite():
-            postings = _build_entry_postings(
-                db, user_id, item.kind, item.amount, item.currency,
-                item.account_public_id, item.category_public_id,
-            )
-        case _:
-            raise ValueError(f"Unsupported payload type: {type(item)}")
-
     return Transaction(
         created_by_id=user_id,
         kind=item.kind,
@@ -42,7 +18,7 @@ def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Tr
         label=item.label,
         description=item.description,
         booked_on=item.booked_on,
-        postings=postings,
+        postings=_build_postings(db, user_id, item),
     )
 
 def create_transaction(db: Session, user_id: int, payload: list[TransactionCreate], locale: str) -> list[dict]:
@@ -119,23 +95,16 @@ def update_transaction(
         payload: TransactionReplace,
         locale: str,
 ) -> dict:
+    """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = _get_owned(db, user_id, public_id)
 
-    changes = payload.model_dump(exclude_unset=True)
+    _replace_postings(db, user_id, transaction, payload)
 
-    nulled = [field for field in NON_NULLABLE_FIELDS if field in changes and changes[field] is None]
-    if nulled:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"These fields cannot be null: {', '.join(nulled)}",
-        )
-
-    if POSTING_FIELDS & changes.keys():
-        _rebuild_postings(db, user_id, transaction, changes)
-
-    for field in ("label", "description", "booked_on"):
-        if field in changes:
-            setattr(transaction, field, changes[field])
+    transaction.kind = payload.kind
+    transaction.currency = payload.currency
+    transaction.label = payload.label
+    transaction.description = payload.description
+    transaction.booked_on = payload.booked_on
 
     db.commit()
     db.refresh(transaction)
