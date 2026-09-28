@@ -2,12 +2,27 @@ from datetime import date
 from uuid import UUID
 
 from sqlalchemy import select, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.interfaces import ORMOption
 
 from app.domain.errors import NotFoundError
 from app.models import Transaction, Posting, Category, CategoryGroup, Account
 from app.repositories.access import can_access_transaction
-from app.repositories.transaction.serializers import _transaction_options, _serialize
+from app.schemas.responses.transactions import TransactionListResponse
+from app.schemas.transaction import TransactionOut
+from app.serializers.transactions import serialize_transaction, serialize_transactions
+
+
+def transaction_load_options() -> tuple[ORMOption, ...]:
+    """Everything serialize_transaction reads, loaded upfront instead of lazily per transaction."""
+    category = selectinload(Transaction.postings).joinedload(Posting.category)
+    return (
+        selectinload(Transaction.postings).joinedload(Posting.account),
+        category.joinedload(Category.group),
+        category.joinedload(Category.translations),
+        category.joinedload(Category.icon),
+        selectinload(Transaction.recurring_transaction),
+    )
 
 
 def get_accessible_transaction(db: Session, user_id: int, public_id: UUID) -> Transaction:
@@ -18,7 +33,7 @@ def get_accessible_transaction(db: Session, user_id: int, public_id: UUID) -> Tr
     transaction = db.scalar(
         select(Transaction)
         .where(Transaction.public_id == public_id, can_access_transaction(user_id))
-        .options(*_transaction_options())
+        .options(*transaction_load_options())
     )
 
     if transaction is None:
@@ -37,7 +52,7 @@ def list_transactions(
         booked_from: date | None = None,
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
-) -> dict:
+) -> TransactionListResponse:
     conditions = [can_access_transaction(user_id)]
 
     if booked_from is not None:
@@ -71,23 +86,20 @@ def list_transactions(
 
     query = select(Transaction).where(*conditions)
 
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
 
     transactions = db.scalars(
         query
-        .options(*_transaction_options())
+        .options(*transaction_load_options())
         .order_by(Transaction.booked_on.desc(), Transaction.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
 
-    return {
-        "locale": locale,
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-        "items": [_serialize(transaction, locale) for transaction in transactions],
-    }
+    return TransactionListResponse(
+        locale=locale, total=total, limit=limit, offset=offset, items=serialize_transactions(transactions, locale),
+    )
 
-def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> dict:
-    return _serialize(get_accessible_transaction(db, user_id, public_id), locale)
+
+def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> TransactionOut:
+    return serialize_transaction(get_accessible_transaction(db, user_id, public_id), locale)

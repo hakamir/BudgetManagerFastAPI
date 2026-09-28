@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 from app.models import Transaction
 from app.repositories.transaction.postings import _build_postings, _replace_postings
 from app.repositories.transaction.queries import get_accessible_transaction
-from app.repositories.transaction.serializers import _serialize
-from app.schemas.transaction import TransactionCreate, TransactionReplace
+from app.serializers.transactions import serialize_transaction, serialize_transactions
+from app.schemas.transaction import TransactionCreate, TransactionOut, TransactionReplace
 
 
 def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Transaction:
@@ -21,7 +21,7 @@ def _build_transaction(db: Session, user_id: int, item: TransactionCreate) -> Tr
     )
 
 
-def create_transaction(db: Session, user_id: int, payload: list[TransactionCreate], locale: str) -> list[dict]:
+def create_transaction(db: Session, user_id: int, payload: list[TransactionCreate], locale: str) -> list[TransactionOut]:
     transactions = [_build_transaction(db, user_id, item) for item in payload]
 
     db.add_all(transactions)
@@ -30,7 +30,7 @@ def create_transaction(db: Session, user_id: int, payload: list[TransactionCreat
     for transaction in transactions:
         db.refresh(transaction)
 
-    return [_serialize(transaction, locale) for transaction in transactions]
+    return serialize_transactions(transactions, locale)
 
 
 def update_transaction(
@@ -39,7 +39,7 @@ def update_transaction(
         public_id: UUID,
         payload: TransactionReplace,
         locale: str,
-) -> dict:
+) -> TransactionOut:
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = get_accessible_transaction(db, user_id, public_id)
 
@@ -54,7 +54,7 @@ def update_transaction(
     db.commit()
     db.refresh(transaction)
 
-    return _serialize(transaction, locale)
+    return serialize_transaction(transaction, locale)
 
 
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:

@@ -7,11 +7,12 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import aliased, Session
 
 from app.models import Transaction, Category, CategoryGroup, CategoryGroupTranslation, CategoryTranslation, Posting
-from app.schemas.responses.transactions import SearchMatchField
+from app.schemas.responses.transactions import SearchMatchField, TransactionSearchResponse
 from app.domain.errors import InvalidInputError
 from app.domain.i18n import FALLBACK_LOCALE
 from app.repositories.access import can_access_transaction
-from app.repositories.transaction.serializers import _transaction_options, _serialize
+from app.repositories.transaction.queries import transaction_load_options
+from app.serializers.transactions import serialize_search_result
 
 # Weights for the various fields in the search query.
 WEIGHT_LABEL = 1.0
@@ -217,13 +218,13 @@ def _extract_matched_fields(row) -> list[SearchMatchField]:
 
 def _fetch_transactions_by_id(db: Session, ids: list[int]) -> dict[int, Transaction]:
     transactions = db.scalars(
-        select(Transaction).where(Transaction.id.in_(ids)).options(*_transaction_options())
+        select(Transaction).where(Transaction.id.in_(ids)).options(*transaction_load_options())
     ).all()
     return {tx.id: tx for tx in transactions}
 
 
-def _empty_search_response(locale: str, q: str, limit: int, offset: int, total: int = 0) -> dict:
-    return {"locale": locale, "query": q, "total": total, "limit": limit, "offset": offset, "items": []}
+def _empty_search_response(locale: str, q: str, limit: int, offset: int, total: int = 0) -> TransactionSearchResponse:
+    return TransactionSearchResponse(locale=locale, query=q, total=total, limit=limit, offset=offset, items=[])
 
 
 def search_transactions(
@@ -233,7 +234,7 @@ def search_transactions(
     locale: str,
     limit: int,
     offset: int,
-) -> dict:
+) -> TransactionSearchResponse:
     terms = _parse_search_terms(q)
     if not terms:
         return _empty_search_response(locale, q, limit, offset)
@@ -242,7 +243,7 @@ def search_transactions(
 
     query_stmt, all_terms, score = _build_search_query(user_id, terms, locale)
 
-    total = db.scalar(select(func.count()).select_from(query_stmt.subquery()))
+    total = db.scalar(select(func.count()).select_from(query_stmt.subquery())) or 0
 
     page = db.execute(
         query_stmt.add_columns(*_union_match_columns(all_terms), score)
@@ -261,8 +262,8 @@ def search_transactions(
     transactions_by_id = _fetch_transactions_by_id(db, ordered_ids)
 
     items = [
-        {**_serialize(transactions_by_id[tx_id], locale), "matched_fields": matched_by_id[tx_id]}
+        serialize_search_result(transactions_by_id[tx_id], locale, matched_by_id[tx_id])
         for tx_id in ordered_ids  # re-applies the score-based order lost by `IN (...)`
     ]
 
-    return {"locale": locale, "query": q, "total": total, "limit": limit, "offset": offset, "items": items}
+    return TransactionSearchResponse(locale=locale, query=q, total=total, limit=limit, offset=offset, items=items)

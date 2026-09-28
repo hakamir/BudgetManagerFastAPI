@@ -87,7 +87,7 @@ def test_transaction(client, db, user):
         account_public_id=account.public_id, category_public_id=category.public_id,
     )], "en-US")
 
-    body = client.get(f"/api/transactions/{created['public_id']}", params=LOCALE).json()
+    body = client.get(f"/api/transactions/{created.public_id}", params=LOCALE).json()
 
     assert body.keys() == {
         "public_id", "kind", "amount", "currency", "label", "description", "booked_on", "category", "account",
@@ -108,3 +108,22 @@ def test_domain_errors_reach_the_client(client, db):
 def test_icon_keys_are_stable():
     """IconOut is embedded in categories and groups; its keys are part of the contract."""
     assert set(IconOut.model_fields) == ICON_KEYS
+
+
+def test_transaction_list_and_search(client, db, user):
+    account, category = make_account(db, user), make_category(db, names={"en-US": "Food"})
+    create_transaction(db, user.id, [TransactionEntryWrite(
+        kind=TransactionKind.EXPENSE, amount=Decimal("42"), currency="EUR", label="Lunch", booked_on=date(2026, 1, 5),
+        account_public_id=account.public_id, category_public_id=category.public_id,
+    )], "en-US")
+
+    listing = client.get("/api/transactions", params=LOCALE).json()
+    assert listing.keys() == {"locale", "total", "limit", "offset", "items"}
+    assert (listing["total"], [item["label"] for item in listing["items"]]) == (1, ["Lunch"])
+
+    search = client.get("/api/transactions/search", params={**LOCALE, "q": "lunch"}).json()
+    assert search.keys() == {"locale", "query", "total", "limit", "offset", "items"}
+    assert search["items"][0]["matched_fields"] == ["label"]
+
+    empty = client.get("/api/transactions/search", params={**LOCALE, "q": " , "}).json()
+    assert (empty["total"], empty["items"]) == (0, [])

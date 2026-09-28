@@ -52,15 +52,15 @@ def _entry(world, account, label="Groceries", amount="42"):
 
 def _book(db, world, account, label="Groceries"):
     [created] = create_transaction(db, world.owner.id, [_entry(world, account, label)], LOCALE)
-    return created["public_id"]
+    return created.public_id
 
 
 def _listed(db, user) -> set:
-    return {item["public_id"] for item in list_transactions(db, user.id, LOCALE, limit=50, offset=0)["items"]}
+    return {item.public_id for item in list_transactions(db, user.id, LOCALE, limit=50, offset=0).items}
 
 
 def _found(db, user, q) -> set:
-    return {item["public_id"] for item in search_transactions(db, user.id, q, LOCALE, limit=50, offset=0)["items"]}
+    return {item.public_id for item in search_transactions(db, user.id, q, LOCALE, limit=50, offset=0).items}
 
 
 def _assert_not_found(call):
@@ -76,7 +76,7 @@ def _assert_not_found(call):
 def test_co_holder_sees_transactions_of_the_shared_account(db, world):
     public_id = _book(db, world, world.shared)
 
-    assert get_transaction(db, world.co_holder.id, public_id, LOCALE)["public_id"] == public_id
+    assert get_transaction(db, world.co_holder.id, public_id, LOCALE).public_id == public_id
     assert public_id in _listed(db, world.co_holder)
     assert public_id in _found(db, world.co_holder, "Groceries")
 
@@ -104,14 +104,14 @@ def test_transfer_is_visible_through_either_leg(db, world):
         from_account_public_id=world.private.public_id, to_account_public_id=world.shared.public_id,
     )], LOCALE)
 
-    assert transfer["public_id"] in _listed(db, world.co_holder)
+    assert transfer.public_id in _listed(db, world.co_holder)
 
 
 def test_co_holder_can_update_and_delete(db, world):
     public_id = _book(db, world, world.shared)
 
     updated = update_transaction(db, world.co_holder.id, public_id, _entry(world, world.shared, "Market", "50"), LOCALE)
-    assert (updated["label"], updated["amount"]) == ("Market", Decimal("50"))
+    assert (updated.label, updated.amount) == ("Market", Decimal("50"))
 
     delete_transaction(db, world.co_holder.id, public_id)
     assert db.scalar(select(Transaction).where(Transaction.public_id == public_id)) is None
@@ -134,7 +134,7 @@ def test_access_follows_holders_not_the_creator(db, world):
     db.expire_all()
 
     _assert_not_found(lambda: get_transaction(db, world.owner.id, public_id, LOCALE))
-    assert get_transaction(db, world.co_holder.id, public_id, LOCALE)["public_id"] == public_id
+    assert get_transaction(db, world.co_holder.id, public_id, LOCALE).public_id == public_id
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ def test_own_categories_can_be_used(db, world):
     entry = _entry(world, world.shared).model_copy(update={"category_public_id": own_category.public_id})
 
     [created] = create_transaction(db, world.owner.id, [entry], LOCALE)
-    assert created["category"].public_id == own_category.public_id
+    assert created.category.public_id == own_category.public_id
 
 
 def test_recurring_transactions_are_shared_like_transactions(db, world):

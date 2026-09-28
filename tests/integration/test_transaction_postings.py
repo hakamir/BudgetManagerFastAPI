@@ -50,21 +50,21 @@ def test_expense_debits_account_and_credits_category(db, user, account):
     category = make_category(db)
     [created] = create_transaction(db, user.id, [_entry(TransactionKind.EXPENSE, "50", account, category)], LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-50"), (None, category.id): Decimal("50")}
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("-50"), (None, category.id): Decimal("50")}
 
 
 def test_income_credits_account_and_debits_category(db, user, account):
     category = make_category(db, category_type=CategoryType.INCOME)
     [created] = create_transaction(db, user.id, [_entry(TransactionKind.INCOME, "100", account, category)], LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("100"), (None, category.id): Decimal("-100")}
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("100"), (None, category.id): Decimal("-100")}
 
 
 def test_transfer_moves_amount_between_accounts(db, user, account):
     destination = make_account(db, user, label="Savings")
     [created] = create_transaction(db, user.id, [_transfer("30", account, destination)], LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-30"),
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("-30"),
                                                (destination.id, None): Decimal("30")}
 
 
@@ -87,19 +87,19 @@ def test_update_amount_rebuilds_postings(db, user, account):
     category = make_category(db)
     [created] = create_transaction(db, user.id, [_entry(TransactionKind.EXPENSE, "50", account, category)], LOCALE)
 
-    update_transaction(db, user.id, created["public_id"], _entry(TransactionKind.EXPENSE, "80", account, category),
+    update_transaction(db, user.id, created.public_id, _entry(TransactionKind.EXPENSE, "80", account, category),
                        LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-80"), (None, category.id): Decimal("80")}
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("-80"), (None, category.id): Decimal("80")}
 
 
 def test_update_transfer_changes_destination(db, user, account):
     first, second = make_account(db, user, label="A"), make_account(db, user, label="B")
     [created] = create_transaction(db, user.id, [_transfer("30", account, first)], LOCALE)
 
-    update_transaction(db, user.id, created["public_id"], _transfer("30", account, second), LOCALE)
+    update_transaction(db, user.id, created.public_id, _transfer("30", account, second), LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-30"), (second.id, None): Decimal("30")}
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("-30"), (second.id, None): Decimal("30")}
 
 
 def test_update_expense_into_transfer(db, user, account):
@@ -107,7 +107,7 @@ def test_update_expense_into_transfer(db, user, account):
     [created] = create_transaction(db, user.id, [_entry(TransactionKind.EXPENSE, "50", account, make_category(db))],
                                    LOCALE)
 
-    update_transaction(db, user.id, created["public_id"], _transfer("50", account, destination), LOCALE)
+    update_transaction(db, user.id, created.public_id, _transfer("50", account, destination), LOCALE)
 
-    assert _legs(db, created["public_id"]) == {(account.id, None): Decimal("-50"),
+    assert _legs(db, created.public_id) == {(account.id, None): Decimal("-50"),
                                                (destination.id, None): Decimal("50")}
