@@ -11,8 +11,7 @@ from app.models import TransactionKind, User
 from app.schemas.recurring import RecurringTransactionListResponse, RecurringTransactionRead, \
     RecurringTransactionCreate, RecurringTransactionRevisionRead, RecurringRevisionCorrect, \
     RecurringTransactionStructuralUpdate, RecurringRevisionCreate
-from app.repositories.recurring import list_recurring, create_recurring, delete_recurring, \
-    list_recurring_revisions, correct_recurring_revision, delete_recurring_revision, update_recurring_structural, create_recurring_revision
+from app.services import recurring as recurring_service
 
 router = APIRouter(prefix="/api/recurring", tags=["recurring"])
 
@@ -31,7 +30,7 @@ def list_user_recurring(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return list_recurring(
+    return recurring_service.list_recurring(
         db=db,
         user_id=current_user.id,
         locale=locale,
@@ -54,7 +53,7 @@ def create_user_recurring_revision(
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
-    return create_recurring_revision(db, current_user.id, public_id, payload, locale)
+    return recurring_service.create_recurring_revision(db, current_user.id, public_id, payload, locale)
 
 
 @router.patch("/{public_id}/revisions/{revision_id}", response_model=RecurringTransactionRead)
@@ -66,7 +65,7 @@ def correct_user_recurring_revision(
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
-    return correct_recurring_revision(db, current_user.id, public_id, revision_id, payload, locale)
+    return recurring_service.correct_recurring_revision(db, current_user.id, public_id, revision_id, payload, locale)
 
 
 @router.delete("/{public_id}/revisions/{revision_id}", response_model=RecurringTransactionRead)
@@ -77,7 +76,7 @@ def delete_user_recurring_revision(
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
-    return delete_recurring_revision(db, current_user.id, public_id, revision_id, locale)
+    return recurring_service.delete_recurring_revision(db, current_user.id, public_id, revision_id, locale)
 
 
 @router.patch("/{public_id}", response_model=RecurringTransactionRead)
@@ -88,7 +87,7 @@ def update_user_recurring_structural(
         db=Depends(get_db),
         current_user=Depends(get_current_user),
 ):
-    return update_recurring_structural(db, current_user.id, public_id, payload, locale)
+    return recurring_service.update_recurring(db, current_user.id, public_id, payload, locale)
 
 
 @router.get("/{public_id}/revisions", response_model=list[RecurringTransactionRevisionRead])
@@ -97,7 +96,7 @@ def list_user_recurring_revisions(
         db=Depends(get_db),
         current_user=Depends(get_current_user)
 ):
-    return list_recurring_revisions(db=db, user_id=current_user.id, public_id=public_id)
+    return recurring_service.list_recurring_revisions(db=db, user_id=current_user.id, public_id=public_id)
 
 
 @router.post("", response_model=RecurringTransactionRead, status_code=status.HTTP_201_CREATED)
@@ -107,7 +106,7 @@ def add_user_recurring(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ):
-    return create_recurring(
+    return recurring_service.create_recurring(
         db=db,
         user_id=current_user.id,
         payload=payload,
@@ -121,9 +120,6 @@ def delete_user_recurring(
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ) -> None:
-    delete_recurring(
-        db=db,
-        user_id=current_user.id,
-        public_id=public_id,
-        delete_transactions=delete_transactions,
+    recurring_service.delete_recurring(
+        db, current_user.id, public_id, with_transactions=delete_transactions,
     )
