@@ -1,5 +1,6 @@
 import axios, {type AxiosError, type InternalAxiosRequestConfig} from 'axios';
 import {useAuthStore} from "@stores/auth.ts";
+import {getLocale} from "@utils/locale.ts";
 
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -18,6 +19,8 @@ api.interceptors.request.use((config) => {
     if (authStore.accessToken) {
         config.headers.Authorization = `Bearer ${authStore.accessToken}`;
     }
+    // Localized endpoints require it; a locale passed explicitly by a call takes precedence.
+    config.params = {locale: getLocale(), ...config.params};
     return config;
 })
 

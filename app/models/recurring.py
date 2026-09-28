@@ -22,7 +22,6 @@ class RecurringTransaction(Base):
     __tablename__ = "recurring_transactions"
     __table_args__ = (
         CheckConstraint("interval_count > 0", name="ck_recurring_interval_positive"),
-        CheckConstraint("end_date IS NULL OR end_date >= start_date", name="ck_recurring_end_after_start"),
         Index("ix_recurring_transactions_next_run_on", "next_run_on", "is_active"),
         Index("ix_recurring_transactions_created_by_id", "created_by_id")
     )

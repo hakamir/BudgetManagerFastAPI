@@ -35,3 +35,15 @@ log-db:
 
 log-redis:
 	@docker compose logs redis -f
+
+test-db:
+	@docker compose exec db sh -c 'createdb -U "$$POSTGRES_USER" budget_test 2>/dev/null && echo "budget_test created" || echo "budget_test already exists"'
+
+test:
+	@.venv\Scripts\python -m pytest $(args)
+
+perf-db:
+	@docker compose exec db sh -c 'createdb -U "$$POSTGRES_USER" budget_perf 2>/dev/null && echo "budget_perf created" || echo "budget_perf already exists"'
+
+perf:
+	@.venv\Scripts\python -m scripts.perf $(args)

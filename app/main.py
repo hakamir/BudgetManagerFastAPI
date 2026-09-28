@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.api.errors import register_exception_handlers
 from app.config import settings
 from app.routers import accounts
 from app.routers import auth
@@ -10,6 +11,7 @@ from app.routers import analytics
 from app.routers import recurring
 
 app = FastAPI(debug=settings.debug)
+register_exception_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,

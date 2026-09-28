@@ -5,17 +5,13 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+# Defined in the domain, which must not depend on schemas; re-exported for API modules.
+from app.domain.periods import AnalyticsGranularity as AnalyticsGranularity
+
 
 # ============================================================================
 # Common
 # ============================================================================
-
-
-class AnalyticsGranularity(str, enum.Enum):
-    DAY = "day"
-    WEEK = "week"
-    MONTH = "month"
-    YEAR = "year"
 
 
 class AnalyticsPeriod(BaseModel):
