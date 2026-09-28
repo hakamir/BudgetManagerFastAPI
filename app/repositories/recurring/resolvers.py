@@ -1,5 +1,4 @@
 from datetime import date
-from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -16,7 +15,8 @@ from app.schemas.recurring import (
     RecurringTransferStructuralUpdate,
     RecurringTransferWrite,
 )
-from app.repositories.common import _resolve_account, _resolve_category, _signed_amounts
+from app.domain.ledger import TRANSFER_SIGNS, posting_signs
+from app.repositories.common import _resolve_account, _resolve_category
 from app.models.recurring import RecurringPosting, RecurringTransaction, RecurringTransactionRevision
 from app.models.transaction import TransactionKind, Transaction, Posting
 from app.repositories.recurring.queries import visible_to_user, compute_due_occurrences
@@ -127,11 +127,6 @@ def _apply_structural_fields(
     recurring.max_occurrences = payload.max_occurrences
 
 
-def _signs_for_kind(kind: TransactionKind) -> tuple[int, int]:
-    account_amount, category_amount = _signed_amounts(kind, Decimal("1"))
-    return (1 if account_amount >= 0 else -1), (1 if category_amount >= 0 else -1)
-
-
 def _build_postings(
         db: Session,
         user_id: int,
@@ -140,14 +135,15 @@ def _build_postings(
     if payload.kind == TransactionKind.TRANSFER:
         from_account = _resolve_account(db, user_id, payload.from_account_public_id)
         to_account = _resolve_account(db, user_id, payload.to_account_public_id)
+        source_sign, destination_sign = TRANSFER_SIGNS
         return [
-            RecurringPosting(account_id=from_account.id, sign=-1),
-            RecurringPosting(account_id=to_account.id, sign=1),
+            RecurringPosting(account_id=from_account.id, sign=source_sign),
+            RecurringPosting(account_id=to_account.id, sign=destination_sign),
         ]
 
     category = _resolve_category(db, user_id, payload.category_public_id, payload.kind)
     account = _resolve_account(db, user_id, payload.account_public_id)
-    account_sign, category_sign = _signs_for_kind(payload.kind)
+    account_sign, category_sign = posting_signs(payload.kind)
 
     return [
         RecurringPosting(category_id=category.id, sign=category_sign),

@@ -36,8 +36,8 @@ routers  ->  services  ->  repositories  ->  models
 
 ## 2. Errors
 
-Domain errors live in `app/domain/errors.py` and are translated to HTTP by
-exception handlers registered in `app/main.py`.
+Domain errors live in `app/domain/errors.py` and are translated to HTTP by the
+exception handlers of `app/api/errors.py`, registered in `app/main.py`.
 
 | Exception | HTTP status | When |
 |---|---|---|

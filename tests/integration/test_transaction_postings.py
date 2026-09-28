@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.domain.errors import InvalidInputError
 from app.models import Transaction, TransactionKind
 from app.models.category import CategoryType
 from app.repositories.transaction import create_transaction, update_transaction
@@ -71,10 +72,8 @@ def test_transfer_moves_amount_between_accounts(db, user, account):
 def test_kind_must_match_category_group_type(db, user, account):
     expense_category = make_category(db)
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(InvalidInputError):
         create_transaction(db, user.id, [_entry(TransactionKind.INCOME, "10", account, expense_category)], LOCALE)
-
-    assert error.value.status_code == 422
 
 
 def test_cannot_book_on_someone_else_account(db, user):
