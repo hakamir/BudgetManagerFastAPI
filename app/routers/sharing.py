@@ -5,9 +5,10 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from app.api.deps import get_db, get_current_user
-from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member
+from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, respond_to_invitation
 from app.models import User
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationRespond, \
+    SharingInvitationResponse
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -44,6 +45,21 @@ def invite_user_sharing_member(
         current_user: User = Depends(get_current_user),
 ) -> SharingGroupOut:
     return invite_sharing_member(
+        db=db,
+        user_id=current_user.id,
+        group_public_id=public_id,
+        payload=payload,
+    )
+
+
+@router.patch("/groups/{public_id}/members/me", response_model=SharingInvitationRespond)
+def respond_to_user_sharing_invitation(
+        public_id: UUID,
+        payload: SharingInvitationResponse,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingInvitationRespond:
+    return respond_to_invitation(
         db=db,
         user_id=current_user.id,
         group_public_id=public_id,

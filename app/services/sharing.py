@@ -4,11 +4,13 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationRespond, \
+    SharingInvitationResponse
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember
-from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited
+from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
+    ensure_can_respond_to_invitation
 from app.domain.errors import NotFoundError
 import app.repositories.users as user_repo
 
@@ -110,7 +112,7 @@ def invite_sharing_member(
         group_public_id: UUID,
         payload: SharingInviteWrite,
         today: date | None = None,
-)-> SharingGroupOut:
+) -> SharingGroupOut:
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
 
     # Accessible group: the caller is necessarily one of its (non-departed) members.
@@ -134,3 +136,30 @@ def invite_sharing_member(
 
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def respond_to_invitation(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingInvitationResponse,
+        now: datetime | None = None,
+) -> SharingInvitationRespond:
+    now = now or datetime.now(timezone.utc)
+
+    group = sharing_repo.get_sharing_group_for_member(db, user_id, group_public_id)
+
+    actor = _find_membership(group, user_id)
+    ensure_can_respond_to_invitation(actor.status, archived=group.archived_at is not None)
+
+    if payload.response == "accept":
+        actor.status = SharingMemberStatus.ACTIVE
+        actor.joined_at = now
+        actor.left_at = None
+    elif payload.response == "decline":
+        actor.status = SharingMemberStatus.LEFT
+        actor.joined_at = None
+        actor.left_at = now
+    db.commit()
+    return SharingInvitationRespond(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)

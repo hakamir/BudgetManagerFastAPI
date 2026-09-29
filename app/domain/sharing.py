@@ -177,3 +177,12 @@ def ensure_can_be_invited(current_status: SharingMemberStatus | None) -> None:
             raise ConflictError("User is already a member of the group")
         case SharingMemberStatus.INVITED:
             raise ConflictError("User has already been invited")
+
+
+def ensure_can_respond_to_invitation(current_status: SharingMemberStatus, *, archived: bool) -> None:
+    """Only INVITED members can respond to invitations"""
+    if archived:
+        raise ConflictError("Sharing group is archived")
+
+    if current_status is not SharingMemberStatus.INVITED:
+        raise ConflictError("Only invited members can respond to invitations")

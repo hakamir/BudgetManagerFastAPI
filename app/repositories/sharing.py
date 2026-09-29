@@ -189,3 +189,26 @@ def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID) -> 
     if group is None:
         raise NotFoundError("Sharing group not found")
     return group
+
+
+def get_sharing_group_for_member(db: Session, user_id: int, public_id: UUID) ->SharingGroup:
+    group = db.scalar(
+        select(SharingGroup)
+        .join(SharingGroupMember)
+        .where(
+            SharingGroup.public_id == public_id,
+            SharingGroupMember.user_id == user_id,
+            SharingGroupMember.status.in_(
+                (
+                    SharingMemberStatus.INVITED,
+                    SharingMemberStatus.ACTIVE,
+                )
+            ),
+        )
+        .options(*SHARING_GROUPS_DISPLAY_OPTIONS)
+        .execution_options(populate_existing=True)
+    )
+
+    if group is None:
+        raise NotFoundError("Sharing group not found")
+    return group

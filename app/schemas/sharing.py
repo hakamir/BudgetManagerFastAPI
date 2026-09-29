@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, StringConstraints
@@ -106,3 +106,17 @@ class SharingInviteWrite(BaseModel):
     model_config = {"extra": "forbid"}
 
     email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=120)]
+
+
+class SharingInvitationResponse(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    response: Literal["accept", "decline"]
+
+
+class SharingInvitationRespond(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    status: SharingMemberStatus
+    joined_at: datetime | None
+    left_at: datetime | None

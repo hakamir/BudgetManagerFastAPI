@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.errors import NotFoundError
+from app.domain.errors import NotFoundError, ConflictError
 from app.models import (
     Account,
     AccountHolder,
@@ -32,7 +32,7 @@ from app.models import (
     SharingTermsShare,
 )
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationResponse
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -438,6 +438,11 @@ def invite(db, actor, group, email):
     )
 
 
+def respond_to_invitation(db, actor, group, response: SharingInvitationResponse, now: datetime | None = None):
+    return sharing_service.respond_to_invitation(db=db, user_id=actor.id, group_public_id=group.public_id,
+                                                 payload=response, now=now)
+
+
 def test_inviting_adds_an_invited_member_without_touching_the_terms(db, group, alice, bob):
     out = invite(db, alice, group, bob.email)
 
@@ -446,7 +451,8 @@ def test_inviting_adds_an_invited_member_without_touching_the_terms(db, group, a
     assert member.joined_at is None
     assert [share.user_public_id for share in out.current_terms.shares] == [alice.public_id]
     assert out.pending_terms is None
-    assert [g.public_id for g in sharing_service.list_sharing_groups(db=db, user_id=bob.id, today=TODAY)] == [group.public_id]
+    assert [g.public_id for g in sharing_service.list_sharing_groups(db=db, user_id=bob.id, today=TODAY)] == [
+        group.public_id]
 
 
 def test_inviting_a_member_who_left_reuses_their_row(db, group, alice, bob):
@@ -456,3 +462,98 @@ def test_inviting_a_member_who_left_reuses_their_row(db, group, alice, bob):
 
     assert len(out.members) == 2
     assert next(m for m in out.members if m.user_public_id == bob.public_id).status is SharingMemberStatus.INVITED
+
+
+def test_accept_invitation_to_group(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    payload = SharingInvitationResponse(response="accept")
+
+    out = respond_to_invitation(db, bob, group, payload)
+
+    assert out.status is SharingMemberStatus.ACTIVE
+    assert out.joined_at is not None
+    assert out.left_at is None
+
+
+def test_decline_invitation_to_group(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    payload = SharingInvitationResponse(response="decline")
+
+    out = respond_to_invitation(db, bob, group, payload)
+
+    assert out.status is SharingMemberStatus.LEFT
+    assert out.joined_at is None
+    assert out.left_at is not None
+
+
+def test_active_member_cannot_respond_to_invitation(db, group, alice, bob):
+    payload = SharingInvitationResponse(response="accept")
+
+    with pytest.raises(ConflictError, match="Only invited members can respond to invitations"):
+        respond_to_invitation(db, alice, group, payload)
+
+
+def test_left_member_cannot_respond_to_invitation(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    payload = SharingInvitationResponse(response="accept")
+
+    out = respond_to_invitation(db, bob, group, SharingInvitationResponse(response="decline"))
+
+    assert out.status is SharingMemberStatus.LEFT
+
+    with pytest.raises(NotFoundError, match="Sharing group not found"):
+        respond_to_invitation(db, bob, group, payload)
+
+
+def test_cannot_respond_to_invitation_in_archived_group(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    group.archived_at = datetime.now(timezone.utc)
+    db.commit()
+
+    payload = SharingInvitationResponse(response="accept")
+
+    with pytest.raises(ConflictError, match="Sharing group is archived"):
+        respond_to_invitation(db, bob, group, payload)
+
+
+def test_declined_member_can_be_reinvited(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    respond_to_invitation(
+        db,
+        bob,
+        group,
+        SharingInvitationResponse(response="decline"),
+    )
+
+    out = invite(db, alice, group, bob.email)
+
+    member = next(
+        member
+        for member in out.members
+        if member.user_public_id == bob.public_id
+    )
+
+    assert member.status is SharingMemberStatus.INVITED
+
+
+def test_accept_invitation_uses_provided_timestamp(db, group, alice, bob):
+    invite(db, alice, group, bob.email)
+
+    now = datetime(2026, 9, 30, 12, 30, tzinfo=timezone.utc)
+
+    out = respond_to_invitation(
+        db,
+        bob,
+        group,
+        SharingInvitationResponse(response="accept"),
+        now=now,
+    )
+
+    assert out.status is SharingMemberStatus.ACTIVE
+    assert out.joined_at == now
+    assert out.left_at is None
