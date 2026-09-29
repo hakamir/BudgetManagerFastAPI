@@ -4,11 +4,13 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
-from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit
-from app.domain.sharing import build_first_period
+from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember
+from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited
+from app.domain.errors import NotFoundError
+import app.repositories.users as user_repo
 
 
 def list_sharing_groups(
@@ -94,4 +96,41 @@ def create_sharing_group(
 
     db.commit()
 
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def _find_membership(group: SharingGroup, user_id: int) -> SharingGroupMember | None:
+    return next((member for member in group.members if member.user_id == user_id), None)
+
+
+def invite_sharing_member(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingInviteWrite,
+        today: date | None = None,
+)-> SharingGroupOut:
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
+
+    # Accessible group: the caller is necessarily one of its (non-departed) members.
+    actor = _find_membership(group, user_id)
+    ensure_can_invite_members(actor.status, archived=group.archived_at is not None)
+
+    invitee = user_repo.find_user_by_email(db, payload.email)
+    if invitee is None or not invitee.is_active:
+        raise NotFoundError("User not found")
+
+    existing = _find_membership(group, invitee.id)
+    ensure_can_be_invited(existing.status if existing else None)
+
+    if existing is None:
+        sharing_repo.add_sharing_group_member(db, group_id=group.id, user_id=invitee.id, invited_by_id=user_id)
+    else:
+        existing.status = SharingMemberStatus.INVITED
+        existing.invited_by_id = user_id
+        existing.joined_at = None
+        existing.left_at = None
+
+    db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)

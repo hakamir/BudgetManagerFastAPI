@@ -100,3 +100,9 @@ class SharingGroupWrite(BaseModel):
         if not value.isalpha():
             raise ValueError("Currency must be a 3-letter ISO 4217 code")
         return value.upper()
+
+
+class SharingInviteWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=120)]

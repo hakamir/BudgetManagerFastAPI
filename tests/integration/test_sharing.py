@@ -32,7 +32,7 @@ from app.models import (
     SharingTermsShare,
 )
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -425,3 +425,34 @@ def test_a_period_longer_than_one_year_or_empty_is_rejected(db, group, unit, cou
 
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+# ---------------------------------------------------------------------------
+# Invitations
+# ---------------------------------------------------------------------------
+
+
+def invite(db, actor, group, email):
+    return sharing_service.invite_sharing_member(
+        db=db, user_id=actor.id, group_public_id=group.public_id, payload=SharingInviteWrite(email=email), today=TODAY,
+    )
+
+
+def test_inviting_adds_an_invited_member_without_touching_the_terms(db, group, alice, bob):
+    out = invite(db, alice, group, bob.email)
+
+    member = next(m for m in out.members if m.user_public_id == bob.public_id)
+    assert member.status is SharingMemberStatus.INVITED
+    assert member.joined_at is None
+    assert [share.user_public_id for share in out.current_terms.shares] == [alice.public_id]
+    assert out.pending_terms is None
+    assert [g.public_id for g in sharing_service.list_sharing_groups(db=db, user_id=bob.id, today=TODAY)] == [group.public_id]
+
+
+def test_inviting_a_member_who_left_reuses_their_row(db, group, alice, bob):
+    add_member(db, group, bob, SharingMemberStatus.LEFT)
+
+    out = invite(db, alice, group, bob.email)
+
+    assert len(out.members) == 2
+    assert next(m for m in out.members if m.user_public_id == bob.public_id).status is SharingMemberStatus.INVITED

@@ -131,8 +131,9 @@ def add_sharing_group_member(
         user_id: int,
         status: SharingMemberStatus = SharingMemberStatus.INVITED,
         joined_at: datetime | None = None,
+        invited_by_id: int | None = None,
 ) -> SharingGroupMember:
-    member = SharingGroupMember(group_id=group_id, user_id=user_id, status=status, joined_at=joined_at)
+    member = SharingGroupMember(group_id=group_id, user_id=user_id, status=status, joined_at=joined_at, invited_by_id=invited_by_id)
     db.add(member)
     db.flush()
     return member

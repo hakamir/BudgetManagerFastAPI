@@ -8,7 +8,8 @@ from uuid import UUID
 from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
-    SharingPeriodUnit
+    SharingPeriodUnit, SharingMemberStatus
+from app.domain.errors import ConflictError
 
 
 @dataclass(frozen=True)
@@ -158,3 +159,21 @@ def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> Peri
         case SharingPeriodUnit.MONTH:
             following = starts_on + relativedelta(months=count)
     return PeriodBounds(starts_on, following - timedelta(days=1))
+
+
+def ensure_can_invite_members(actor_status: SharingMemberStatus,  *,  archived: bool) -> None:
+    """Only active members bring people in: an invitee has no accepted the group's rules yet."""
+    if archived:
+        raise ConflictError("Sharing group is archived")
+
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can invite")
+
+
+def ensure_can_be_invited(current_status: SharingMemberStatus | None) -> None:
+    """`None`: Never part of the group. A member who left can be invited again"""
+    match current_status:
+        case SharingMemberStatus.ACTIVE:
+            raise ConflictError("User is already a member of the group")
+        case SharingMemberStatus.INVITED:
+            raise ConflictError("User has already been invited")
