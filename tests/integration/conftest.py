@@ -26,6 +26,7 @@ def engine() -> Iterator[Engine]:
     engine = create_engine(url)
     with engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS btree_gist"))
 
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)

@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from starlette import status
 
 from app.api.deps import get_db, get_current_user
-from app.services.sharing import list_sharing_groups
+from app.services.sharing import list_sharing_groups, create_sharing_group
 from app.models import User
-from app.schemas.sharing import SharingGroupOut
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -17,4 +18,17 @@ def list_user_sharing_groups(
     return list_sharing_groups(
         db=db,
         user_id=current_user.id,
+    )
+
+
+@router.post("", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+def create_user_sharing_groups(
+        payload: SharingGroupWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return create_sharing_group(
+        db=db,
+        user_id=current_user.id,
+        payload=payload,
     )

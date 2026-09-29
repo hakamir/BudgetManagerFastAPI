@@ -1,8 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator, StringConstraints
 
 from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUnit, SharingSplitMode, SharingTermsStatus
 
@@ -75,3 +76,27 @@ class SharingGroupOut(BaseModel):
     current_terms: SharingTermsOut | None
     pending_terms: SharingTermsOut | None
     current_period: SharingPeriodOut | None
+
+
+class SharingGroupWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    currency: str = Field(min_length=3, max_length=3)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Name cannot be empty")
+
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def _upper(cls, value: str) -> str:
+        if not value.isalpha():
+            raise ValueError("Currency must be a 3-letter ISO 4217 code")
+        return value.upper()

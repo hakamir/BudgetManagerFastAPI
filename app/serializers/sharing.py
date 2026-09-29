@@ -111,10 +111,13 @@ def serialize_sharing_period(
 def serialize_sharing_group(
         group: SharingGroup,
         current_period: SharingPeriod | None,
-        paid_by_member: dict[int, Decimal],
+        paid_by_user_id: dict[int, Decimal],
         today: date,
         current_user_id: int,
 ) -> SharingGroupOut:
+    member_id_by_user_id = {member.user_id: member.id for member in group.members}
+    paid_by_member_id = {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user_id.items()}
+
     current_terms = pick_current_terms(group.terms, today)
     pending_terms = pick_pending_terms(group.terms)
     member_public_ids = build_member_public_ids(group)
@@ -137,7 +140,7 @@ def serialize_sharing_group(
         current_period=serialize_sharing_period(
             period=current_period,
             terms=current_terms,
-            paid_by_member=paid_by_member,
+            paid_by_member=paid_by_member_id,
             member_public_ids=member_public_ids,
         ),
     )

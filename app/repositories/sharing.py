@@ -1,15 +1,18 @@
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
-    SharingTermsVote, SharingPeriodBalance, Transaction, Posting
+    SharingTermsVote, SharingPeriodBalance, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
+    SharingSplitMode, SharingPeriodUnit
 from app.repositories.access import can_access_sharing_group
+from app.domain.errors import NotFoundError
 
 """Load members, -> user -> profile and terms -> settlement and votes"""
 SHARING_GROUPS_DISPLAY_OPTIONS: tuple[ORMOption, ...] = (
@@ -81,24 +84,107 @@ def load_paid_totals(
 
     rows = db.execute(
         select(
-            Transaction.sharing_period_id,
-            Posting.attributed_to_id,
-            func.coalesce(-func.sum(Posting.amount), Decimal("0")),
-        )
-    .join(Posting, Posting.transaction_id == Transaction.id)
-    .where(
-        Transaction.sharing_period_id.in_(period_ids),
-        Posting.attributed_to_id.is_not(None),
-    )
-    .group_by(
+            Transaction.sharing_period_id, Posting.attributed_to_id,
+            -func.sum(Posting.amount))
+        .select_from(Transaction)
+        .join(Posting, Posting.transaction_id == Transaction.id)
+        .where(
             Transaction.sharing_period_id.in_(period_ids),
             Posting.attributed_to_id.is_not(None),
+            Posting.account_id.is_not(None),
+        )
+        .group_by(
+            Transaction.sharing_period_id,
+            Posting.attributed_to_id
         )
     ).all()
 
-    totals = defaultdict(dict)
-
-    for period_id, member_id, amount in rows:
-        totals[period_id][member_id] = amount
+    totals: defaultdict[int, dict[int, Decimal]] = defaultdict(dict)
+    for period_id, user_id, paid in rows:
+        totals[period_id][user_id] = paid
 
     return dict(totals)
+
+
+def add_sharing_group(
+        db: Session,
+        *,
+        user_id: int,
+        name: str,
+        currency: str,
+) -> SharingGroup:
+    group = SharingGroup(
+        name=name,
+        currency=currency,
+        created_by_id=user_id,
+    )
+    db.add(group)
+    db.flush()
+
+    return group
+
+
+def add_sharing_group_member(
+        db: Session,
+        *,
+        group_id: int,
+        user_id: int,
+        status: SharingMemberStatus = SharingMemberStatus.INVITED,
+        joined_at: datetime | None = None,
+) -> SharingGroupMember:
+    member = SharingGroupMember(group_id=group_id, user_id=user_id, status=status, joined_at=joined_at)
+    db.add(member)
+    db.flush()
+    return member
+
+
+def add_initial_terms(
+        db: Session,
+        *,
+        group_id: int,
+        member_id: int,
+        effective_from: date,
+        now: datetime,
+) -> SharingTerms:
+    """Default rules of a new group: equal split, monthly periods, accepted by its only member"""
+    terms = SharingTerms(
+        group_id=group_id,
+        status=SharingTermsStatus.ACCEPTED,
+        split_mode=SharingSplitMode.EQUAL,
+        period_unit=SharingPeriodUnit.MONTH,
+        period_count=1,
+        effective_from=effective_from,
+        proposed_by_id=member_id,
+        decided_at=now,
+        shares=[SharingTermsShare(member_id=member_id)],
+        votes=[SharingTermsVote(member_id=member_id, approved=True)],
+    )
+    db.add(terms)
+    db.flush()
+    return terms
+
+
+def add_sharing_period(
+        db: Session,
+        *,
+        group_id: int,
+        terms_id: int,
+        starts_on: date,
+        ends_on: date,
+) -> SharingPeriod:
+    period = SharingPeriod(group_id=group_id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
+    db.add(period)
+    db.flush()
+    return period
+
+
+def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID) -> SharingGroup:
+    group = db.scalar(
+        select(SharingGroup)
+        .where(SharingGroup.public_id == public_id, can_access_sharing_group(user_id))
+        .options(*SHARING_GROUPS_DISPLAY_OPTIONS)
+        .execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise NotFoundError("Sharing group not found")
+    return group
