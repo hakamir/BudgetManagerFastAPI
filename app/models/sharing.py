@@ -74,6 +74,7 @@ class SharingGroup(Base):
     periods: Mapped[list["SharingPeriod"]] = relationship(back_populates="group", cascade="all, delete-orphan",
                                                           order_by="SharingPeriod.starts_on")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="sharing_group")
+    created_by: Mapped["User"] = relationship(foreign_keys=[created_by_id])
 
 
 class SharingGroupMember(Base):
@@ -141,6 +142,7 @@ class SharingTerms(Base):
     group: Mapped["SharingGroup"] = relationship(back_populates="terms")
     shares: Mapped[list["SharingTermsShare"]] = relationship(back_populates="terms", cascade="all, delete-orphan")
     votes: Mapped[list["SharingTermsVote"]] = relationship(back_populates="terms", cascade="all, delete-orphan")
+    proposed_by: Mapped["SharingGroupMember"] = relationship(foreign_keys=[proposed_by_id])
 
 
 class SharingTermsShare(Base):

@@ -9,6 +9,7 @@ from app.routers import transactions
 from app.routers import users
 from app.routers import analytics
 from app.routers import recurring
+from app.routers import sharing
 
 app = FastAPI(debug=settings.debug)
 register_exception_handlers(app)
@@ -28,3 +29,4 @@ app.include_router(transactions.router)
 app.include_router(users.router)
 app.include_router(analytics.router)
 app.include_router(recurring.router)
+app.include_router(sharing.router)

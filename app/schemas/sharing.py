@@ -1,0 +1,77 @@
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUnit, SharingSplitMode, SharingTermsStatus
+
+
+class SharingMemberOut(BaseModel):
+    user_public_id: UUID
+    first_name: str | None      # None if anonymized or no profile
+    last_name: str | None
+    avatar_url: str | None
+    status: SharingMemberStatus
+    joined_at: datetime | None  # None while invited
+    left_at: datetime | None
+    is_me: bool
+
+
+class SharingBalanceOut(BaseModel):
+    user_public_id: UUID
+    paid_amount: Decimal
+    due_amount: Decimal
+    carried_in_amount: Decimal
+    settled_amount: Decimal
+    net_amount: Decimal         # paid - due + carried_in
+
+
+class SharingPeriodOut(BaseModel):
+    public_id: UUID
+    status: SharingPeriodStatus
+    starts_on: date
+    ends_on: date
+    closed_at: datetime | None
+    settled_at: datetime | None
+    balances: list[SharingBalanceOut]  # snapshot if closed, computed live if open
+
+
+class SharingTermsShareOut(BaseModel):
+    user_public_id: UUID
+    declared_income: Decimal | None
+    weight: Decimal | None
+
+
+class SharingTermsVoteOut(BaseModel):
+    user_public_id: UUID
+    approved: bool
+    voted_at: datetime
+
+
+class SharingTermsOut(BaseModel):
+    public_id: UUID
+    status: SharingTermsStatus
+    split_mode: SharingSplitMode
+    period_unit: SharingPeriodUnit
+    period_count: int
+    effective_from: date
+    proposed_by_public_id: UUID
+    created_at: datetime
+    decided_at: datetime | None
+    shares: list[SharingTermsShareOut]
+    votes: list[SharingTermsVoteOut]
+
+
+class SharingGroupOut(BaseModel):
+    public_id: UUID
+    name: str
+    currency: str
+    created_by_public_id: UUID | None   # created_by_id is SET NULL
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    members: list[SharingMemberOut]
+    current_terms: SharingTermsOut | None
+    pending_terms: SharingTermsOut | None
+    current_period: SharingPeriodOut | None

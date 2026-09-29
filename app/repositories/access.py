@@ -5,12 +5,13 @@ Every predicate returns a SQL boolean expression to add to a WHERE clause. An
 inaccessible entity is filtered out, never distinguished from a missing one: the
 caller reports both as NotFoundError. See docs/CONVENTIONS.md, "Access control".
 """
-from sqlalchemy import ColumnElement, Select, or_, select
+from sqlalchemy import ColumnElement, Select, or_, select, and_
 from sqlalchemy.orm import aliased
 
 from app.models import Account, AccountHolder, Category, CategoryGroup, Posting, RecurringPosting, RecurringTransaction, \
     Transaction
 from app.models.category import CategorySource
+from app.models.sharing import SharingGroup, SharingGroupMember, SharingMemberStatus
 
 
 def can_access_account(user_id: int) -> ColumnElement[bool]:
@@ -76,3 +77,10 @@ def can_access_category_group(user_id: int) -> ColumnElement[bool]:
 def can_access_category(user_id: int) -> ColumnElement[bool]:
     """System categories, or the user's own (ck_category_owner_source guarantees user categories have an owner)."""
     return or_(Category.source == CategorySource.SYSTEM, Category.owner_id == user_id)
+
+
+def can_access_sharing_group(user_id: int) -> ColumnElement[bool]:
+    """Check if the user is a member of the sharing group and has not left."""
+    return SharingGroup.members.any(
+        and_(SharingGroupMember.user_id == user_id, SharingGroupMember.status != SharingMemberStatus.LEFT)
+    )

@@ -1,0 +1,159 @@
+from datetime import date
+from decimal import Decimal
+from typing import Iterable
+from uuid import UUID
+
+from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, User
+from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
+    SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut
+from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids
+from app.domain.sharing import build_split_weights, build_balance_lines
+
+
+def serialize_sharing_member(member: SharingGroupMember, current_user_id: int) -> SharingMemberOut:
+    profile = member.user.profile
+
+    return SharingMemberOut(
+        user_public_id=member.user.public_id,
+        first_name=profile.firstname if profile else None,
+        last_name=profile.lastname if profile else None,
+        avatar_url=profile.avatar_url if profile else None,
+        status=member.status,
+        joined_at=member.joined_at,
+        left_at=member.left_at,
+        is_me=member.user_id == current_user_id
+    )
+
+
+def serialize_sharing_members(members: Iterable[SharingGroupMember], current_user_id: int) -> list[SharingMemberOut]:
+    return [
+        serialize_sharing_member(member, current_user_id)
+        for member in members
+    ]
+
+
+def serialize_sharing_terms(terms: SharingTerms | None) -> SharingTermsOut | None:
+    if terms is None:
+        return None
+
+    return SharingTermsOut(
+        public_id=terms.public_id,
+        status=terms.status,
+        split_mode=terms.split_mode,
+        period_unit=terms.period_unit,
+        period_count=terms.period_count,
+        effective_from=terms.effective_from,
+        proposed_by_public_id=terms.proposed_by.user.public_id,
+        created_at=terms.created_at,
+        decided_at=terms.decided_at,
+        shares=[
+            SharingTermsShareOut(
+                user_public_id=share.member.user.public_id,
+                declared_income=share.declared_income,
+                weight=share.weight
+            )
+            for share in terms.shares
+        ],
+        votes=[
+            SharingTermsVoteOut(
+                user_public_id=vote.member.user.public_id,
+                approved=vote.approved,
+                voted_at=vote.voted_at,
+            )
+            for vote in terms.votes
+        ],
+    )
+
+
+def serialize_sharing_period(
+        period: SharingPeriod | None,
+        terms: SharingTerms | None,
+        paid_by_member: dict[int, Decimal],
+        member_public_ids: dict[int, UUID]
+) -> SharingPeriodOut | None:
+    if period is None or terms is None:
+        return None
+
+    weights = build_split_weights(terms.split_mode, terms.shares)
+
+    if period.status == SharingPeriodStatus.OPEN:
+        carried_in = {}
+        settled_by_member = {}
+    else:
+        paid_by_member = {
+            balance.member_id: balance.paid_amount for balance in period.balances
+        }
+
+        carried_in = {
+            balance.member_id: balance.carried_in_amount for balance in period.balances
+        }
+        settled_by_member = {
+            balance.member_id: balance.settled_amount for balance in period.balances
+        }
+
+    balances = build_balance_lines(
+        paid_by_member=paid_by_member,
+        weights=weights,
+        carried_in=carried_in,
+        settled_by_member=settled_by_member,
+    )
+
+    return SharingPeriodOut(
+        public_id=period.public_id,
+        status=period.status,
+        starts_on=period.starts_on,
+        ends_on=period.ends_on,
+        closed_at=period.closed_at,
+        settled_at=period.settled_at,
+        balances=serialize_sharing_balances(balances.values(), member_public_ids),
+    )
+
+def serialize_sharing_group(
+        group: SharingGroup,
+        current_period: SharingPeriod | None,
+        paid_by_member: dict[int, Decimal],
+        today: date,
+        current_user_id: int,
+) -> SharingGroupOut:
+    current_terms = pick_current_terms(group.terms, today)
+    pending_terms = pick_pending_terms(group.terms)
+    member_public_ids = build_member_public_ids(group)
+
+    return SharingGroupOut(
+        public_id=group.public_id,
+        name=group.name,
+        currency=group.currency,
+        created_by_public_id=(group.created_by.public_id if group.created_by else None),
+        created_at=group.created_at,
+        updated_at=group.updated_at,
+        archived_at=group.archived_at,
+
+        members=serialize_sharing_members(group.members, current_user_id),
+
+        current_terms=serialize_sharing_terms(current_terms),
+
+        pending_terms=serialize_sharing_terms(pending_terms),
+
+        current_period=serialize_sharing_period(
+            period=current_period,
+            terms=current_terms,
+            paid_by_member=paid_by_member,
+            member_public_ids=member_public_ids,
+        ),
+    )
+
+
+def serialize_sharing_balances(
+        balances: Iterable[BalanceLine],
+        member_public_ids: dict[int, UUID],
+) -> list[SharingBalanceOut]:
+    return [
+        SharingBalanceOut(
+            user_public_id=member_public_ids[balance.member_id],
+            paid_amount=balance.paid_amount,
+            due_amount=balance.due_amount,
+            carried_in_amount=balance.carried_in_amount,
+            settled_amount=balance.settled_amount,
+            net_amount=balance.net_amount,
+        ) for balance in balances
+    ]
