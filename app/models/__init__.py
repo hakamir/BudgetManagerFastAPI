@@ -11,3 +11,9 @@ from .profile import UserProfile
 from .account import Account
 from .account_holder import AccountHolder
 from .recurring import RecurringTransaction, RecurringPosting, RecurrenceUnit
+from .sharing import (
+    SharingGroup, SharingGroupMember, SharingTerms, SharingTermsShare, SharingTermsVote,
+    SharingPeriod, SharingPeriodBalance, SharingSettlement, SharingSettlementConfirmation,
+    SharingSplitMode, SharingPeriodUnit, SharingMemberStatus, SharingTermsStatus,
+    SharingPeriodStatus, SharingSettlementStatus,
+)

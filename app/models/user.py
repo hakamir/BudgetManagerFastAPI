@@ -32,3 +32,5 @@ class User(Base):
     profile: Mapped["UserProfile"] = relationship(back_populates="user", uselist=False, single_parent=True)
     account_holdings: Mapped[list["AccountHolder"]] = relationship(back_populates="user")
     attributed_postings: Mapped[list["Posting"]] = relationship(back_populates="attributed_to")
+    sharing_memberships: Mapped[list["SharingGroupMember"]] = relationship(
+        back_populates="user", foreign_keys="SharingGroupMember.user_id")

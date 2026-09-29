@@ -23,7 +23,9 @@ class RecurringTransaction(Base):
     __table_args__ = (
         CheckConstraint("interval_count > 0", name="ck_recurring_interval_positive"),
         Index("ix_recurring_transactions_next_run_on", "next_run_on", "is_active"),
-        Index("ix_recurring_transactions_created_by_id", "created_by_id")
+        Index("ix_recurring_transactions_created_by_id", "created_by_id"),
+        CheckConstraint("sharing_group_id IS NULL OR kind <> 'transfer'", name="ck_recurring_sharing_not_transfer"),
+        Index("ix_recurring_transactions_sharing_group_id", "sharing_group_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -70,6 +72,9 @@ class RecurringTransaction(Base):
                                                                            cascade="all, delete-orphan",
                                                                            order_by="RecurringTransactionRevision.effective_from",
                                                                            )
+    sharing_group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sharing_groups.id", ondelete="RESTRICT"), nullable=True)
+    sharing_group: Mapped["SharingGroup | None"] = relationship()
 
 
 class RecurringPosting(Base):

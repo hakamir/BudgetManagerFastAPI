@@ -13,7 +13,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UUID,
-    func, text,
+    func, text, ForeignKeyConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -59,7 +59,18 @@ class Transaction(Base):
         ),
         Index("ix_transactions_recurring_transaction_id", "recurring_transaction_id"),
         Index("uq_transactions_recurring_booked_on", "recurring_transaction_id", "booked_on", unique=True,
-              postgresql_where=text("recurring_transaction_id IS NOT NULL"))
+              postgresql_where=text("recurring_transaction_id IS NOT NULL")),
+        ForeignKeyConstraint(
+            ["sharing_group_id", "sharing_period_id"],
+            ["sharing_periods.group_id", "sharing_periods.id"],
+            name="fk_transactions_sharing_period", ondelete="RESTRICT", match="FULL",
+        ),
+        CheckConstraint("sharing_group_id IS NULL OR kind <> 'transfer'",
+                        name="ck_transactions_sharing_not_transfer"),
+        Index("ix_transactions_sharing_group_booked_on", "sharing_group_id", "booked_on",
+              postgresql_where=text("sharing_group_id IS NOT NULL")),
+        Index("ix_transactions_sharing_period_id", "sharing_period_id",
+              postgresql_where=text("sharing_period_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -84,6 +95,12 @@ class Transaction(Base):
     booked_on: Mapped[date] = mapped_column(Date, nullable=False)
 
     recurring_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("recurring_transactions.id", ondelete="SET NULL"), nullable=True)
+
+    sharing_group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sharing_groups.id", ondelete="RESTRICT"), nullable=True)
+    sharing_period_id: Mapped[int | None] = mapped_column(nullable=True)
+
+    sharing_group: Mapped["SharingGroup | None"] = relationship(back_populates="transactions")
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
