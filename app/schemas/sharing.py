@@ -136,7 +136,7 @@ class SharingTermsWrite(BaseModel):
     split_mode: SharingSplitMode
     period_unit: SharingPeriodUnit
     period_count: int = Field(ge=1)
-    effective_from: date | None = None  # Default to the start of the next period
+    apply_immediately: bool = False
     shares: list[SharingTermsShareWrite] = Field(default_factory=list)
 
 

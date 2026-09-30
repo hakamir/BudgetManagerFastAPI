@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
+from typing import Mapping
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -9,20 +10,17 @@ from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInvit
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
-    SharingPeriod
+    SharingPeriod, SharingTerms
 from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
     ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
     resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
-    decide_terms, ensure_can_vote_on_terms, is_terms_stale, next_period_start, cancel_stale_pending_terms
+    decide_terms, ensure_can_vote_on_terms, is_terms_stale, cancel_stale_pending_terms, \
+    ensure_payers_have_share, rebase_open_period
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
 import app.repositories.users as user_repo
 
 
-def list_sharing_groups(
-        db: Session,
-        user_id: int,
-        today: date | None = None
-) -> list[SharingGroupOut]:
+def list_sharing_groups(db: Session, user_id: int, today: date | None = None) -> list[SharingGroupOut]:
     today = today or date.today()
 
     groups = sharing_repo.list_accessible_sharing_groups(db, user_id)
@@ -30,12 +28,7 @@ def list_sharing_groups(
     if not groups:
         return []
 
-    return _serialize_groups(
-        db,
-        user_id=user_id,
-        groups=groups,
-        today=today,
-    )
+    return _serialize_groups(db, user_id=user_id, groups=groups, today=today)
 
 
 def _serialize_groups(
@@ -192,26 +185,21 @@ def propose_sharing_terms(
             raise InvalidInputError("Shares can only target active members")
         requested.append(ShareInput(member_id, share.declared_income, share.weight))
 
-    latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    if latest is None:
-        raise RuntimeError("A sharing group always has period")
+    latest = _require_latest_period(db, group.id)
+    active_ids = [member.id for member in active]
+    payer_ids = _payer_member_ids(db, group, latest)
 
     ensure_valid_period_length(payload.period_unit, payload.period_count)
-    effective_from = resolve_terms_effective_from(payload.effective_from, latest.ends_on)
-    ensure_terms_can_be_proposed(group.terms)
-    active_ids = [member.id for member in active]
+    effective_from = resolve_terms_effective_from(payload.apply_immediately, latest)
     shares = build_terms_shares(payload.split_mode, requested, active_ids)
+    if payload.apply_immediately:
+        ensure_payers_have_share(payer_ids, active_ids)
 
-    cancel_stale_pending_terms(group.terms, effective_from, active_ids, now)
+    cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
     db.flush()  # the canceled proposal must leave the "one pending" index before the insert
     ensure_terms_can_be_proposed(group.terms)
 
-    status = decide_terms({actor.id: True}, active_ids)
-    if status is SharingTermsStatus.ACCEPTED:
-        supersede_accepted_terms(group.terms, effective_from)
-        db.flush()
-
-    sharing_repo.add_sharing_terms(
+    terms = sharing_repo.add_sharing_terms(
         db,
         group_id=group.id,
         proposer_member_id=actor.id,
@@ -220,9 +208,10 @@ def propose_sharing_terms(
         period_count=payload.period_count,
         effective_from=effective_from,
         shares=shares,
-        status=status,
-        decided_at=now if status is not SharingTermsStatus.PENDING else None,
+        status=SharingTermsStatus.PENDING,
+        decided_at=None,
     )
+    _settle_terms(db, group, terms, {actor.id: True}, active_ids, latest, now)
 
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
@@ -264,22 +253,42 @@ def vote_on_sharing_terms(
 
     active_ids = [member.id for member in group.members if member.status is SharingMemberStatus.ACTIVE]
     latest = _require_latest_period(db, group.id)
-    if is_terms_stale(terms, next_period_start(latest.ends_on), active_ids):
-        terms.status = SharingTermsStatus.CANCELLED
-        terms.decided_at = now
-        db.flush()
+    payer_ids = _payer_member_ids(db, group, latest)
+    if is_terms_stale(terms, latest, active_ids, payer_ids):
         raise ConflictError("These rules are outdated: propose them again")
 
     approvals = {vote.member_id: vote.approved for vote in terms.votes} | {actor.id: payload.approved}
     sharing_repo.add_sharing_terms_vote(db, terms_id=terms.id, member_id=actor.id, approved=payload.approved)
-
-    decision = decide_terms(approvals, active_ids)
-    if decision is SharingTermsStatus.ACCEPTED:
-        supersede_accepted_terms(group.terms, terms.effective_from)
-        db.flush()  # free the unique (group, effective_from) slot before the new rules take it
-    if decision is not SharingTermsStatus.PENDING:
-        terms.status = decision
-        terms.decided_at = now
+    _settle_terms(db, group, terms, approvals, active_ids, latest, now)
 
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def _payer_member_ids(db: Session, group: SharingGroup, period: SharingPeriod) -> set[int]:
+    paid = sharing_repo.load_paid_totals(db, [period.id]).get(period.id, {})
+    member_id_by_user_id = {member.user_id: member.id for member in group.members}
+    return {member_id_by_user_id[user_id] for user_id in paid}
+
+
+def _settle_terms(
+        db: Session,
+        group: SharingGroup,
+        terms: SharingTerms,
+        approvals: Mapping[int, bool],
+        active_ids: Sequence[int],
+        latest: SharingPeriod,
+        now: datetime,
+) -> None:
+    """Applies the outcome of the votes: nothing while pending, otherwise the terms are decided."""
+    decision = decide_terms(approvals, active_ids)
+    if decision is SharingTermsStatus.PENDING:
+        return
+
+    if decision is SharingTermsStatus.ACCEPTED:
+        supersede_accepted_terms(group.terms, terms.effective_from)
+        db.flush()  # free the unique (group, effective_from) slot before the new rules take it
+        rebase_open_period(latest, terms)
+
+    terms.status = decision
+    terms.decided_at = now

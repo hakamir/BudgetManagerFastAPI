@@ -710,8 +710,6 @@ def test_invited_member_cannot_propose_and_outsider_gets_not_found(db, group, bo
 def test_wrong_effective_from_and_bad_manual_shares_are_refused(db, group, alice, bob):
     add_member(db, group, bob)
 
-    with pytest.raises(InvalidInputError):
-        propose(db, alice, group, effective_from=date(2026, 11, 1))
     with pytest.raises(InvalidInputError):  # bob has no share
         propose(db, alice, group, split_mode=SharingSplitMode.MANUAL,
                 shares=[SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("100"))])
@@ -824,13 +822,62 @@ def test_membership_change_makes_the_proposal_stale_and_a_new_one_replaces_it(db
     assert statuses[stale_id] is SharingTermsStatus.CANCELLED
 
 
-def test_proposal_targeting_an_existing_period_is_stale(db, group, alice, bob):
+def test_proposal_for_a_period_that_is_no_longer_next_is_stale(db, group, alice, bob):
     add_member(db, group, bob)
     pending_id = propose(db, alice, group).pending_terms.public_id
-    sharing_repo.add_sharing_period(
-        db, group_id=group.id, terms_id=period_of(db, group).terms_id,
-        starts_on=NEXT_START, ends_on=date(2026, 10, 31),
-    )
+    terms_id = period_of(db, group).terms_id  # before adding periods: period_of expects exactly one
+    for starts_on, ends_on in ((NEXT_START, date(2026, 10, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
+        sharing_repo.add_sharing_period(db, group_id=group.id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
 
     with pytest.raises(ConflictError):
         vote(db, bob, group, pending_id)
+
+
+def test_immediate_terms_re_split_the_open_period_once_accepted(db, group, alice, bob):
+    add_member(db, group, bob)
+    book_shared_leg(db, group, period_of(db, group), alice, "-100")
+    shares = [
+        SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("70")),
+        SharingTermsShareWrite(user_public_id=bob.public_id, weight=Decimal("30")),
+    ]
+
+    pending = propose(
+        db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=shares, apply_immediately=True,
+    ).pending_terms
+    assert pending.effective_from == date(2026, 9, 1)  # the start of the open period
+
+    out = vote(db, bob, group, pending.public_id)
+
+    assert out.current_terms.public_id == pending.public_id
+    assert {b.user_public_id: b.due_amount for b in out.current_period.balances} == {
+        alice.public_id: Decimal("70"), bob.public_id: Decimal("30"),
+    }
+    terms = db.scalars(select(SharingTerms).where(SharingTerms.public_id == pending.public_id)).one()
+    assert period_of(db, group).terms_id == terms.id  # the period now follows the new rules
+
+
+def test_immediate_solo_proposal_replaces_the_initial_terms(db, group, alice):
+    initial_id = period_of(db, group).terms_id
+
+    out = propose(db, alice, group, period_count=2, apply_immediately=True)
+
+    assert out.current_terms.period_count == 2
+    assert out.pending_terms is None and out.upcoming_terms is None
+    assert period_of(db, group).terms_id != initial_id
+    assert db.get(SharingTerms, initial_id).status is SharingTermsStatus.CANCELLED
+
+
+def test_immediate_proposal_needs_an_open_period(db, group, alice):
+    period_of(db, group).status = SharingPeriodStatus.CLOSED
+    db.flush()
+
+    with pytest.raises(ConflictError):
+        propose(db, alice, group, apply_immediately=True)
+
+
+def test_immediate_proposal_is_refused_when_a_former_member_paid(db, group, alice, bob):
+    add_member(db, group, bob, SharingMemberStatus.LEFT)
+    book_shared_leg(db, group, period_of(db, group), bob, "-40")
+
+    with pytest.raises(ConflictError):
+        propose(db, alice, group, apply_immediately=True)

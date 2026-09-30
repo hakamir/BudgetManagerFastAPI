@@ -6,9 +6,9 @@ import pytest
 from app.domain.errors import InvalidInputError, ConflictError
 from app.domain.sharing import decide_terms, build_terms_shares, ShareInput, resolve_terms_effective_from, \
     ensure_valid_period_length, is_terms_stale, cancel_stale_pending_terms, ensure_can_vote_on_terms, \
-    pick_upcoming_terms
-from app.models import SharingTermsStatus, SharingSplitMode, SharingPeriodUnit, SharingTerms, SharingTermsShare, \
-    SharingMemberStatus
+    pick_upcoming_terms, rebase_open_period, ensure_payers_have_share
+from app.models import SharingTermsStatus, SharingSplitMode, SharingTerms, SharingTermsShare, \
+    SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingPeriodUnit
 
 
 @pytest.mark.parametrize("approvals, expected", [
@@ -50,10 +50,17 @@ def test_valid_manual_and_prorata_shares():
     assert [s.declared_income for s in prorata] == [Decimal("3000"), Decimal("0")]
 
 
-def test_effective_from_defaults_to_the_day_after_the_last_period():
-    assert resolve_terms_effective_from(None, date(2026, 9, 30)) == date(2026, 10, 1)
-    with pytest.raises(InvalidInputError):
-        resolve_terms_effective_from(date(2026, 11, 1), date(2026, 9, 30))
+def make_period(starts_on=date(2026, 9, 1), ends_on=date(2026, 9, 30), status=SharingPeriodStatus.OPEN):
+    return SharingPeriod(starts_on=starts_on, ends_on=ends_on, status=status)
+
+
+def test_terms_effective_from():
+    open_period = make_period()
+    assert resolve_terms_effective_from(False, open_period) == date(2026, 10, 1)
+    assert resolve_terms_effective_from(True, open_period) == date(2026, 9, 1)
+    with pytest.raises(ConflictError):
+        resolve_terms_effective_from(True, make_period(status=SharingPeriodStatus.CLOSED))
+
 
 
 @pytest.mark.parametrize("unit, count, valid", [
@@ -77,11 +84,21 @@ def make_terms(status=SharingTermsStatus.PENDING, effective_from=date(2026, 10, 
 
 
 def test_terms_are_stale_when_the_period_or_the_members_changed():
-    terms = make_terms()
-    assert not is_terms_stale(terms, date(2026, 10, 1), [1, 2])
-    assert is_terms_stale(terms, date(2026, 11, 1), [1, 2])  # the targeted period already exists
-    assert is_terms_stale(terms, date(2026, 10, 1), [1, 2, 3])  # a member joined
-    assert is_terms_stale(terms, date(2026, 10, 1), [1])  # a member left
+    latest = make_period()
+    terms = make_terms()  # starts 2026-10-01: the next period
+    assert not is_terms_stale(terms, latest, [1, 2], [])
+    assert is_terms_stale(terms, make_period(date(2026, 11, 1), date(2026, 11, 30)), [1, 2], [])
+    assert is_terms_stale(terms, latest, [1, 2, 3], [])  # a member joined
+    assert is_terms_stale(terms, latest, [1], [])        # a member left
+
+
+def test_immediate_terms_need_an_open_period_and_covered_payers():
+    immediate = make_terms(effective_from=date(2026, 9, 1))
+    assert not is_terms_stale(immediate, make_period(), [1, 2], [1])
+    assert is_terms_stale(immediate, make_period(status=SharingPeriodStatus.CLOSED), [1, 2], [])
+    assert is_terms_stale(immediate, make_period(), [1, 2], [3])  # a former member paid
+
+
 
 
 def test_cancel_stale_pending_terms_only_touches_stale_pending_ones():
@@ -89,7 +106,7 @@ def test_cancel_stale_pending_terms_only_touches_stale_pending_ones():
     accepted = make_terms(SharingTermsStatus.ACCEPTED)
     now = datetime(2026, 9, 15, tzinfo=timezone.utc)
 
-    cancel_stale_pending_terms([stale, accepted], date(2026, 10, 1), [1, 2, 3], now)
+    cancel_stale_pending_terms([stale, accepted], make_period(), [1, 2, 3], [], now)
 
     assert stale.status is SharingTermsStatus.CANCELLED and stale.decided_at == now
     assert accepted.status is SharingTermsStatus.ACCEPTED
@@ -117,3 +134,20 @@ def test_pick_upcoming_terms():
 
     assert pick_upcoming_terms([past, future, pending], date(2026, 9, 15)) is future
     assert pick_upcoming_terms([past], date(2026, 9, 15)) is None
+
+
+def test_ensure_payers_have_share():
+    ensure_payers_have_share([1], [1, 2])
+    with pytest.raises(ConflictError):
+        ensure_payers_have_share([3], [1, 2])
+
+
+def test_rebase_open_period_only_for_terms_starting_with_it():
+    period = make_period()
+    later, immediate = make_terms(), make_terms(effective_from=date(2026, 9, 1))
+
+    rebase_open_period(period, later)
+    assert period.terms is None
+    rebase_open_period(make_period(status=SharingPeriodStatus.CLOSED), immediate)  # closed: untouched
+    rebase_open_period(period, immediate)
+    assert period.terms is immediate
