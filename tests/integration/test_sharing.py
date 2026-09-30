@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, event
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.errors import NotFoundError, ConflictError
@@ -32,7 +32,7 @@ from app.models import (
     SharingTermsShare,
 )
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationResponse
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -438,7 +438,7 @@ def invite(db, actor, group, email):
     )
 
 
-def respond_to_invitation(db, actor, group, response: SharingInvitationResponse, now: datetime | None = None):
+def respond_to_invitation(db, actor, group, response: SharingInvitationWrite, now: datetime | None = None):
     return sharing_service.respond_to_invitation(db=db, user_id=actor.id, group_public_id=group.public_id,
                                                  payload=response, now=now)
 
@@ -467,7 +467,7 @@ def test_inviting_a_member_who_left_reuses_their_row(db, group, alice, bob):
 def test_accept_invitation_to_group(db, group, alice, bob):
     invite(db, alice, group, bob.email)
 
-    payload = SharingInvitationResponse(response="accept")
+    payload = SharingInvitationWrite(response="accept")
 
     out = respond_to_invitation(db, bob, group, payload)
 
@@ -479,7 +479,7 @@ def test_accept_invitation_to_group(db, group, alice, bob):
 def test_decline_invitation_to_group(db, group, alice, bob):
     invite(db, alice, group, bob.email)
 
-    payload = SharingInvitationResponse(response="decline")
+    payload = SharingInvitationWrite(response="decline")
 
     out = respond_to_invitation(db, bob, group, payload)
 
@@ -489,7 +489,7 @@ def test_decline_invitation_to_group(db, group, alice, bob):
 
 
 def test_active_member_cannot_respond_to_invitation(db, group, alice, bob):
-    payload = SharingInvitationResponse(response="accept")
+    payload = SharingInvitationWrite(response="accept")
 
     with pytest.raises(ConflictError, match="Only invited members can respond to invitations"):
         respond_to_invitation(db, alice, group, payload)
@@ -498,9 +498,9 @@ def test_active_member_cannot_respond_to_invitation(db, group, alice, bob):
 def test_left_member_cannot_respond_to_invitation(db, group, alice, bob):
     invite(db, alice, group, bob.email)
 
-    payload = SharingInvitationResponse(response="accept")
+    payload = SharingInvitationWrite(response="accept")
 
-    out = respond_to_invitation(db, bob, group, SharingInvitationResponse(response="decline"))
+    out = respond_to_invitation(db, bob, group, SharingInvitationWrite(response="decline"))
 
     assert out.status is SharingMemberStatus.LEFT
 
@@ -514,7 +514,7 @@ def test_cannot_respond_to_invitation_in_archived_group(db, group, alice, bob):
     group.archived_at = datetime.now(timezone.utc)
     db.commit()
 
-    payload = SharingInvitationResponse(response="accept")
+    payload = SharingInvitationWrite(response="accept")
 
     with pytest.raises(ConflictError, match="Sharing group is archived"):
         respond_to_invitation(db, bob, group, payload)
@@ -527,7 +527,7 @@ def test_declined_member_can_be_reinvited(db, group, alice, bob):
         db,
         bob,
         group,
-        SharingInvitationResponse(response="decline"),
+        SharingInvitationWrite(response="decline"),
     )
 
     out = invite(db, alice, group, bob.email)
@@ -550,10 +550,95 @@ def test_accept_invitation_uses_provided_timestamp(db, group, alice, bob):
         db,
         bob,
         group,
-        SharingInvitationResponse(response="accept"),
+        SharingInvitationWrite(response="accept"),
         now=now,
     )
 
     assert out.status is SharingMemberStatus.ACTIVE
     assert out.joined_at == now
     assert out.left_at is None
+
+
+def respond(db, user, group, answer):
+    return sharing_service.respond_to_invitation(
+        db=db, user_id=user.id, group_public_id=group.public_id,
+        payload=SharingInvitationWrite(response=answer), now=NOW,
+    )
+
+
+def count_listing_queries(db, user_id: int) -> int:
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    db.expunge_all()  # an empty identity map makes every lazy load hit the database
+    bind = db.get_bind()
+    event.listen(bind, "before_cursor_execute", record)
+    try:
+        sharing_service.list_sharing_groups(db=db, user_id=user_id, today=TODAY)
+    finally:
+        event.remove(bind, "before_cursor_execute", record)
+    return len(statements)
+
+
+def test_listing_query_count_does_not_grow_with_groups(db, alice):
+    alice_id = alice.id
+    create_group(db, alice, "G1")
+    before = count_listing_queries(db, alice_id)
+
+    alice = db.get(User, alice_id)  # detached by expunge_all
+    create_group(db, alice, "G2")
+    create_group(db, alice, "G3")
+
+    assert count_listing_queries(db, alice_id) == before
+
+
+def test_accept_invitation_activates_member(db, group, bob):
+    add_member(db, group, bob, SharingMemberStatus.INVITED)
+
+    out = respond(db, bob, group, "accept")
+
+    assert out.status is SharingMemberStatus.ACTIVE
+    assert out.joined_at == NOW and out.left_at is None
+
+
+def test_decline_invitation_marks_member_left(db, group, bob):
+    add_member(db, group, bob, SharingMemberStatus.INVITED)
+
+    out = respond(db, bob, group, "decline")
+
+    assert out.status is SharingMemberStatus.LEFT
+    assert out.joined_at is None and out.left_at == NOW
+
+
+def test_active_member_cannot_respond(db, group, alice):
+    with pytest.raises(ConflictError):
+        respond(db, alice, group, "accept")
+
+
+def test_left_member_and_outsider_get_not_found(db, group, bob):
+    add_member(db, group, bob, SharingMemberStatus.LEFT)
+    outsider = make_user(db)
+
+    with pytest.raises(NotFoundError):
+        respond(db, bob, group, "accept")
+    with pytest.raises(NotFoundError):
+        respond(db, outsider, group, "accept")
+
+
+def test_cannot_respond_on_archived_group(db, group, bob):
+    add_member(db, group, bob, SharingMemberStatus.INVITED)
+    group.archived_at = NOW
+    db.flush()
+
+    with pytest.raises(ConflictError):
+        respond(db, bob, group, "accept")
+
+
+def test_response_targets_only_the_given_group(db, group, alice, bob):
+    other = get_group(db, create_group(db, alice, "Other").public_id)
+    add_member(db, group, bob, SharingMemberStatus.INVITED)
+
+    with pytest.raises(NotFoundError):  # bob is not a member of `other`
+        respond(db, bob, other, "accept")

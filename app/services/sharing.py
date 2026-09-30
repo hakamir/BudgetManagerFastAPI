@@ -4,8 +4,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationRespond, \
-    SharingInvitationResponse
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
+    SharingInvitationWrite
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember
@@ -27,17 +27,12 @@ def list_sharing_groups(
     if not groups:
         return []
 
-    current_periods = sharing_repo.load_current_periods(db, [group.id for group in groups], today)
-
-    paid_totals = sharing_repo.load_paid_totals(db, [period.id for period in current_periods.values()])
-
-    return [serialize_sharing_group(
-        group=group,
-        current_period=current_periods.get(group.id),
-        paid_by_user_id=paid_totals.get(current_periods[group.id].id, {}) if group.id in current_periods else {},
+    return _serialize_groups(
+        db,
+        user_id=user_id,
+        groups=groups,
         today=today,
-        current_user_id=user_id,
-    ) for group in groups]
+    )
 
 
 def _serialize_groups(
@@ -143,23 +138,26 @@ def respond_to_invitation(
         *,
         user_id: int,
         group_public_id: UUID,
-        payload: SharingInvitationResponse,
+        payload: SharingInvitationWrite,
         now: datetime | None = None,
-) -> SharingInvitationRespond:
+) -> SharingInvitationOut:
     now = now or datetime.now(timezone.utc)
 
-    group = sharing_repo.get_sharing_group_for_member(db, user_id, group_public_id)
-
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
     actor = _find_membership(group, user_id)
     ensure_can_respond_to_invitation(actor.status, archived=group.archived_at is not None)
 
-    if payload.response == "accept":
-        actor.status = SharingMemberStatus.ACTIVE
-        actor.joined_at = now
-        actor.left_at = None
-    elif payload.response == "decline":
-        actor.status = SharingMemberStatus.LEFT
-        actor.joined_at = None
-        actor.left_at = now
+    match payload.response:
+        case "accept":
+            actor.status = SharingMemberStatus.ACTIVE
+            actor.joined_at = now
+            actor.left_at = None
+        case "decline":
+            actor.status = SharingMemberStatus.LEFT
+            actor.joined_at = None
+            actor.left_at = now
+        case _:
+            assert_never(payload.response)
+
     db.commit()
-    return SharingInvitationRespond(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)
+    return SharingInvitationOut(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)

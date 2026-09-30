@@ -108,13 +108,13 @@ class SharingInviteWrite(BaseModel):
     email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=120)]
 
 
-class SharingInvitationResponse(BaseModel):
+class SharingInvitationWrite(BaseModel):
     model_config = {"extra": "forbid"}
 
     response: Literal["accept", "decline"]
 
 
-class SharingInvitationRespond(BaseModel):
+class SharingInvitationOut(BaseModel):
     model_config = {"extra": "forbid"}
 
     status: SharingMemberStatus

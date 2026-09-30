@@ -9,16 +9,22 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
-    SharingTermsVote, SharingPeriodBalance, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
+    SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
     SharingSplitMode, SharingPeriodUnit
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
-"""Load members, -> user -> profile and terms -> settlement and votes"""
+# Members -> user -> profile, terms -> shares/votes/proposer, current period is loaded separately.
 SHARING_GROUPS_DISPLAY_OPTIONS: tuple[ORMOption, ...] = (
+    selectinload(SharingGroup.created_by),
+
     selectinload(SharingGroup.members)
     .selectinload(SharingGroupMember.user)
     .selectinload(User.profile),
+
+    selectinload(SharingGroup.terms)
+    .selectinload(SharingTerms.proposed_by)
+    .selectinload(SharingGroupMember.user),
 
     selectinload(SharingGroup.terms)
     .selectinload(SharingTerms.shares)
@@ -29,14 +35,6 @@ SHARING_GROUPS_DISPLAY_OPTIONS: tuple[ORMOption, ...] = (
     .selectinload(SharingTerms.votes)
     .selectinload(SharingTermsVote.member)
     .selectinload(SharingGroupMember.user),
-
-    selectinload(SharingGroup.periods)
-    .selectinload(SharingPeriod.balances)
-    .selectinload(SharingPeriodBalance.member)
-    .selectinload(SharingGroupMember.user),
-
-    selectinload(SharingGroup.periods)
-    .selectinload(SharingPeriod.terms),
 )
 
 
@@ -186,29 +184,6 @@ def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID) -> 
         .options(*SHARING_GROUPS_DISPLAY_OPTIONS)
         .execution_options(populate_existing=True)
     )
-    if group is None:
-        raise NotFoundError("Sharing group not found")
-    return group
-
-
-def get_sharing_group_for_member(db: Session, user_id: int, public_id: UUID) ->SharingGroup:
-    group = db.scalar(
-        select(SharingGroup)
-        .join(SharingGroupMember)
-        .where(
-            SharingGroup.public_id == public_id,
-            SharingGroupMember.user_id == user_id,
-            SharingGroupMember.status.in_(
-                (
-                    SharingMemberStatus.INVITED,
-                    SharingMemberStatus.ACTIVE,
-                )
-            ),
-        )
-        .options(*SHARING_GROUPS_DISPLAY_OPTIONS)
-        .execution_options(populate_existing=True)
-    )
-
     if group is None:
         raise NotFoundError("Sharing group not found")
     return group
