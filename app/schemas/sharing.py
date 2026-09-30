@@ -10,7 +10,7 @@ from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUn
 
 class SharingMemberOut(BaseModel):
     user_public_id: UUID
-    first_name: str | None      # None if anonymized or no profile
+    first_name: str | None  # None if anonymized or no profile
     last_name: str | None
     avatar_url: str | None
     status: SharingMemberStatus
@@ -25,7 +25,7 @@ class SharingBalanceOut(BaseModel):
     due_amount: Decimal
     carried_in_amount: Decimal
     settled_amount: Decimal
-    net_amount: Decimal         # paid - due + carried_in
+    net_amount: Decimal  # paid - due + carried_in
 
 
 class SharingPeriodOut(BaseModel):
@@ -68,7 +68,7 @@ class SharingGroupOut(BaseModel):
     public_id: UUID
     name: str
     currency: str
-    created_by_public_id: UUID | None   # created_by_id is SET NULL
+    created_by_public_id: UUID | None  # created_by_id is SET NULL
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None
@@ -76,7 +76,7 @@ class SharingGroupOut(BaseModel):
     current_terms: SharingTermsOut | None
     pending_terms: SharingTermsOut | None
     current_period: SharingPeriodOut | None
-
+    upcoming_terms: SharingTermsOut | None
 
 class SharingGroupWrite(BaseModel):
     model_config = {"extra": "forbid"}
@@ -136,5 +136,11 @@ class SharingTermsWrite(BaseModel):
     split_mode: SharingSplitMode
     period_unit: SharingPeriodUnit
     period_count: int = Field(ge=1)
-    effective_from: date | None = None # Default to the start of the next period
+    effective_from: date | None = None  # Default to the start of the next period
     shares: list[SharingTermsShareWrite] = Field(default_factory=list)
+
+
+class SharingTermsVoteWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    approved: bool

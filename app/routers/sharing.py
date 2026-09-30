@@ -6,10 +6,10 @@ from starlette import status
 
 from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
-    respond_to_invitation, get_sharing_group, propose_sharing_terms
+    respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
-    SharingInvitationWrite, SharingTermsWrite
+    SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -92,5 +92,22 @@ def propose_user_sharing_terms(
         db=db,
         user_id=current_user.id,
         group_public_id=public_id,
+        payload=payload,
+    )
+
+
+@router.post("/groups/{public_id}/terms/{terms_public_id}/votes", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+def vote_user_sharing_terms(
+        public_id: UUID,
+        terms_public_id: UUID,
+        payload: SharingTermsVoteWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return vote_on_sharing_terms(
+        db=db,
+        user_id=current_user.id,
+        group_public_id=public_id,
+        terms_public_id=terms_public_id,
         payload=payload,
     )

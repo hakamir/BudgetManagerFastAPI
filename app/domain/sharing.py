@@ -1,6 +1,6 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from decimal import Decimal
 from fractions import Fraction
 from uuid import UUID
@@ -217,10 +217,10 @@ def ensure_valid_period_length(unit: SharingPeriodUnit, count: int) -> None:
 
 def resolve_terms_effective_from(requested: date | None, latest_period_ends_on: date) -> date:
     """New rules can only start with the next period to be created: existing periods are never rewritten."""
-    next_period_start = latest_period_ends_on + timedelta(days=1)
-    if requested is not None and requested != next_period_start:
-        raise InvalidInputError(f"Rules can only take effect on {next_period_start.isoformat()}")
-    return next_period_start
+    start = next_period_start(latest_period_ends_on)
+    if requested is not None and requested != start:
+        raise InvalidInputError(f"Rules can only take effect on {start.isoformat()}")
+    return start
 
 
 def ensure_terms_can_be_proposed(terms: Iterable[SharingTerms]) -> None:
@@ -284,3 +284,47 @@ def supersede_accepted_terms(terms: Iterable[SharingTerms], effective_from: date
     for term in terms:
         if term.status is SharingTermsStatus.ACCEPTED and term.effective_from == effective_from:
             term.status = SharingTermsStatus.CANCELLED
+
+
+def ensure_can_vote_on_terms(
+        actor_status: SharingMemberStatus,
+        terms_status: SharingTermsStatus,
+        *,
+        has_voted: bool,
+        archived: bool,
+) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can vote")
+    if terms_status is not SharingTermsStatus.PENDING:
+        raise ConflictError("These rules are no longer pending")
+    if has_voted:
+        raise ConflictError("You have already voted on these rules")
+
+
+def is_terms_stale(terms: SharingTerms, next_start: date, active_member_ids: Iterable[int]) -> bool:
+    """A proposal is obsolete once the period it targets exists, or when the members it was drawn up for changed."""
+    covered = {share.member_id for share in terms.shares}
+    return terms.effective_from != next_start or covered != set(active_member_ids)
+
+
+def next_period_start(latest_period_ends_on: date) -> date:
+    return latest_period_ends_on + timedelta(days=1)
+
+
+def cancel_stale_pending_terms(
+        terms: Iterable[SharingTerms], next_start: date, active_member_ids: Iterable[int], now: datetime
+) -> None:
+    """Frees the "one pending proposal" slot taken by a proposal nobody can accept anymore."""
+    active = list(active_member_ids)
+    for term in terms:
+        if term.status is SharingTermsStatus.PENDING and is_terms_stale(term, next_start, active):
+            term.status = SharingTermsStatus.CANCELLED
+            term.decided_at = now
+
+
+def pick_upcoming_terms(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
+    """Accepted rules that are not in force yet."""
+    accepted = (term for term in terms if term.status is SharingTermsStatus.ACCEPTED and term.effective_from > today)
+    return min(accepted, key=lambda term: term.effective_from, default=None)

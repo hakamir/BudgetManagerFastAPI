@@ -33,7 +33,7 @@ from app.models import (
 )
 from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite, \
-    SharingTermsShareWrite, SharingTermsWrite
+    SharingTermsShareWrite, SharingTermsWrite, SharingTermsVoteWrite
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -735,3 +735,102 @@ def test_second_solo_proposal_supersedes_the_first(db, group, alice):
         (2, SharingTermsStatus.CANCELLED),
         (3, SharingTermsStatus.ACCEPTED),
     ]
+
+
+def vote(db, user, group, terms_public_id, approved=True):
+    return sharing_service.vote_on_sharing_terms(
+        db=db, user_id=user.id, group_public_id=group.public_id, terms_public_id=terms_public_id,
+        payload=SharingTermsVoteWrite(approved=approved), today=TODAY, now=NOW,
+    )
+
+
+def test_unanimous_approval_accepts_the_terms(db, group, alice, bob):
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+
+    out = vote(db, bob, group, pending_id)
+
+    assert out.pending_terms is None
+    assert out.upcoming_terms.public_id == pending_id
+    assert out.upcoming_terms.status is SharingTermsStatus.ACCEPTED
+    assert out.upcoming_terms.decided_at == NOW
+    with pytest.raises(ConflictError):  # no longer pending
+        vote(db, bob, group, pending_id)
+
+
+def test_a_single_refusal_rejects_and_frees_the_slot(db, group, alice, bob):
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+
+    out = vote(db, bob, group, pending_id, approved=False)
+
+    assert out.pending_terms is None and out.upcoming_terms is None
+    assert terms_from(db, group).status is SharingTermsStatus.REJECTED
+    assert propose(db, alice, group, period_count=2).pending_terms is not None
+
+
+def test_proposer_and_invited_members_cannot_vote(db, group, alice, bob):
+    carol = make_user(db)
+    add_member(db, group, bob)
+    add_member(db, group, carol, SharingMemberStatus.INVITED)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+
+    with pytest.raises(ConflictError):  # alice voted when proposing
+        vote(db, alice, group, pending_id)
+    with pytest.raises(ConflictError):
+        vote(db, carol, group, pending_id)
+
+
+def test_terms_of_another_group_are_not_found(db, group, alice, bob):
+    other = get_group(db, create_group(db, alice, "Other").public_id)
+    add_member(db, group, bob)
+    add_member(db, other, bob)
+    other_terms_id = propose(db, alice, other).pending_terms.public_id
+
+    with pytest.raises(NotFoundError):
+        vote(db, bob, group, other_terms_id)
+
+
+def test_accepted_terms_supersede_the_previous_ones(db, group, alice, bob):
+    propose(db, alice, group, period_count=2)  # alone: accepted at once
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group, period_count=3).pending_terms.public_id
+
+    vote(db, bob, group, pending_id)
+
+    rows = db.scalars(
+        select(SharingTerms)
+        .where(SharingTerms.group_id == group.id, SharingTerms.effective_from == NEXT_START)
+        .order_by(SharingTerms.id)
+    ).all()
+    assert [(t.period_count, t.status) for t in rows] == [
+        (2, SharingTermsStatus.CANCELLED),
+        (3, SharingTermsStatus.ACCEPTED),
+    ]
+
+
+def test_membership_change_makes_the_proposal_stale_and_a_new_one_replaces_it(db, group, alice, bob):
+    add_member(db, group, bob)
+    stale_id = propose(db, alice, group).pending_terms.public_id
+    add_member(db, group, make_user(db))  # a third member joins: the shares no longer cover everybody
+
+    with pytest.raises(ConflictError):
+        vote(db, bob, group, stale_id)
+
+    out = propose(db, alice, group, period_count=2)
+
+    assert out.pending_terms.public_id != stale_id
+    statuses = {t.public_id: t.status for t in get_group(db, group.public_id).terms}
+    assert statuses[stale_id] is SharingTermsStatus.CANCELLED
+
+
+def test_proposal_targeting_an_existing_period_is_stale(db, group, alice, bob):
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+    sharing_repo.add_sharing_period(
+        db, group_id=group.id, terms_id=period_of(db, group).terms_id,
+        starts_on=NEXT_START, ends_on=date(2026, 10, 31),
+    )
+
+    with pytest.raises(ConflictError):
+        vote(db, bob, group, pending_id)

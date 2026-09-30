@@ -6,7 +6,8 @@ from uuid import UUID
 from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, User
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
     SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut
-from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids
+from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids, \
+    pick_upcoming_terms
 from app.domain.sharing import build_split_weights, build_balance_lines
 
 
@@ -108,6 +109,7 @@ def serialize_sharing_period(
         balances=serialize_sharing_balances(balances.values(), member_public_ids),
     )
 
+
 def serialize_sharing_group(
         group: SharingGroup,
         current_period: SharingPeriod | None,
@@ -136,6 +138,8 @@ def serialize_sharing_group(
         current_terms=serialize_sharing_terms(current_terms),
 
         pending_terms=serialize_sharing_terms(pending_terms),
+
+        upcoming_terms=serialize_sharing_terms(pick_upcoming_terms(group.terms, today)),
 
         current_period=serialize_sharing_period(
             period=current_period,

@@ -1,12 +1,14 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
 
-from app.domain.errors import InvalidInputError
+from app.domain.errors import InvalidInputError, ConflictError
 from app.domain.sharing import decide_terms, build_terms_shares, ShareInput, resolve_terms_effective_from, \
-    ensure_valid_period_length
-from app.models import SharingTermsStatus, SharingSplitMode, SharingPeriodUnit
+    ensure_valid_period_length, is_terms_stale, cancel_stale_pending_terms, ensure_can_vote_on_terms, \
+    pick_upcoming_terms
+from app.models import SharingTermsStatus, SharingSplitMode, SharingPeriodUnit, SharingTerms, SharingTermsShare, \
+    SharingMemberStatus
 
 
 @pytest.mark.parametrize("approvals, expected", [
@@ -65,3 +67,53 @@ def test_period_length_limits(unit, count, valid):
     else:
         with pytest.raises(InvalidInputError):
             ensure_valid_period_length(unit, count)
+
+
+def make_terms(status=SharingTermsStatus.PENDING, effective_from=date(2026, 10, 1), members=(1, 2)) -> SharingTerms:
+    return SharingTerms(
+        status=status, effective_from=effective_from,
+        shares=[SharingTermsShare(member_id=member_id) for member_id in members],
+    )
+
+
+def test_terms_are_stale_when_the_period_or_the_members_changed():
+    terms = make_terms()
+    assert not is_terms_stale(terms, date(2026, 10, 1), [1, 2])
+    assert is_terms_stale(terms, date(2026, 11, 1), [1, 2])  # the targeted period already exists
+    assert is_terms_stale(terms, date(2026, 10, 1), [1, 2, 3])  # a member joined
+    assert is_terms_stale(terms, date(2026, 10, 1), [1])  # a member left
+
+
+def test_cancel_stale_pending_terms_only_touches_stale_pending_ones():
+    stale = make_terms()
+    accepted = make_terms(SharingTermsStatus.ACCEPTED)
+    now = datetime(2026, 9, 15, tzinfo=timezone.utc)
+
+    cancel_stale_pending_terms([stale, accepted], date(2026, 10, 1), [1, 2, 3], now)
+
+    assert stale.status is SharingTermsStatus.CANCELLED and stale.decided_at == now
+    assert accepted.status is SharingTermsStatus.ACCEPTED
+
+
+@pytest.mark.parametrize("actor, terms_status, has_voted, archived", [
+    (SharingMemberStatus.INVITED, SharingTermsStatus.PENDING, False, False),
+    (SharingMemberStatus.ACTIVE, SharingTermsStatus.ACCEPTED, False, False),
+    (SharingMemberStatus.ACTIVE, SharingTermsStatus.PENDING, True, False),
+    (SharingMemberStatus.ACTIVE, SharingTermsStatus.PENDING, False, True),
+])
+def test_ensure_can_vote_refuses(actor, terms_status, has_voted, archived):
+    with pytest.raises(ConflictError):
+        ensure_can_vote_on_terms(actor, terms_status, has_voted=has_voted, archived=archived)
+
+
+def test_ensure_can_vote_accepts_an_active_member_on_pending_terms():
+    ensure_can_vote_on_terms(SharingMemberStatus.ACTIVE, SharingTermsStatus.PENDING, has_voted=False, archived=False)
+
+
+def test_pick_upcoming_terms():
+    past = make_terms(SharingTermsStatus.ACCEPTED, date(2026, 9, 1))
+    future = make_terms(SharingTermsStatus.ACCEPTED, date(2026, 10, 1))
+    pending = make_terms(SharingTermsStatus.PENDING, date(2026, 10, 1))
+
+    assert pick_upcoming_terms([past, future, pending], date(2026, 9, 15)) is future
+    assert pick_upcoming_terms([past], date(2026, 9, 15)) is None

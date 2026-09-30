@@ -232,3 +232,10 @@ def add_sharing_terms(
     db.add(terms)
     db.flush()
     return terms
+
+
+def add_sharing_terms_vote(db: Session, *, terms_id: int, member_id: int, approved: bool) -> SharingTermsVote:
+    vote = SharingTermsVote(terms_id=terms_id, member_id=member_id, approved=approved)
+    db.add(vote)
+    db.flush()
+    return vote
