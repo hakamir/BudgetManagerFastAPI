@@ -75,8 +75,8 @@ class SharingGroupOut(BaseModel):
     members: list[SharingMemberOut]
     current_terms: SharingTermsOut | None
     pending_terms: SharingTermsOut | None
-    current_period: SharingPeriodOut | None
     upcoming_terms: SharingTermsOut | None
+    current_period: SharingPeriodOut | None
 
 class SharingGroupWrite(BaseModel):
     model_config = {"extra": "forbid"}
