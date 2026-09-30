@@ -24,7 +24,20 @@ def list_user_sharing_groups(
     )
 
 
-@router.post("", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+@router.get("/groups/{public_id}", response_model=SharingGroupOut)
+def get_user_sharing_group(
+        public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return get_sharing_group(
+        db=db,
+        user_id=current_user.id,
+        public_id=public_id,
+    )
+
+
+@router.post("groups", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
 def create_user_sharing_groups(
         payload: SharingGroupWrite,
         db: Session = Depends(get_db),
