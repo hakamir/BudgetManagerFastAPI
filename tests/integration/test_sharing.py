@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select, event
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.errors import NotFoundError, ConflictError
+from app.domain.errors import NotFoundError, ConflictError, InvalidInputError
 from app.models import (
     Account,
     AccountHolder,
@@ -32,7 +32,8 @@ from app.models import (
     SharingTermsShare,
 )
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite
+from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite, \
+    SharingTermsShareWrite, SharingTermsWrite
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -642,3 +643,95 @@ def test_response_targets_only_the_given_group(db, group, alice, bob):
 
     with pytest.raises(NotFoundError):  # bob is not a member of `other`
         respond(db, bob, other, "accept")
+
+
+NEXT_START = date(2026, 10, 1)
+
+
+def propose(db, user, group, **overrides):
+    data = {"split_mode": SharingSplitMode.EQUAL, "period_unit": SharingPeriodUnit.MONTH, "period_count": 1}
+    return sharing_service.propose_sharing_terms(
+        db=db, user_id=user.id, group_public_id=group.public_id,
+        payload=SharingTermsWrite(**(data | overrides)), today=TODAY, now=NOW,
+    )
+
+
+def terms_from(db, group, effective_from=NEXT_START) -> SharingTerms:
+    return db.scalars(select(SharingTerms).where(
+        SharingTerms.group_id == group.id, SharingTerms.effective_from == effective_from)).one()
+
+
+def test_single_member_proposal_is_accepted_at_once(db, group, alice):
+    propose(db, alice, group, period_unit=SharingPeriodUnit.WEEK, period_count=2)
+
+    terms = terms_from(db, group)
+    assert terms.status is SharingTermsStatus.ACCEPTED
+    assert terms.decided_at == NOW
+    assert terms.period_unit is SharingPeriodUnit.WEEK
+
+
+def test_proposal_with_several_members_waits_for_votes(db, group, alice, bob):
+    add_member(db, group, bob)
+
+    out = propose(db, alice, group)
+
+    assert out.pending_terms is not None
+    assert out.pending_terms.status is SharingTermsStatus.PENDING
+    assert out.pending_terms.effective_from == NEXT_START
+    assert [(v.user_public_id, v.approved) for v in out.pending_terms.votes] == [(alice.public_id, True)]
+
+
+def test_second_proposal_is_refused_while_one_is_pending(db, group, alice, bob):
+    add_member(db, group, bob)
+    propose(db, alice, group)
+
+    with pytest.raises(ConflictError):
+        propose(db, bob, group)
+
+
+def test_pending_proposal_does_not_block_another_group(db, group, alice, bob):
+    add_member(db, group, bob)
+    propose(db, alice, group)
+    other = get_group(db, create_group(db, alice, "Other").public_id)
+
+    assert propose(db, alice, other).pending_terms is None  # accepted at once: alone in `other`
+
+
+def test_invited_member_cannot_propose_and_outsider_gets_not_found(db, group, bob):
+    add_member(db, group, bob, SharingMemberStatus.INVITED)
+    outsider = make_user(db)
+
+    with pytest.raises(ConflictError):
+        propose(db, bob, group)
+    with pytest.raises(NotFoundError):
+        propose(db, outsider, group)
+
+
+def test_wrong_effective_from_and_bad_manual_shares_are_refused(db, group, alice, bob):
+    add_member(db, group, bob)
+
+    with pytest.raises(InvalidInputError):
+        propose(db, alice, group, effective_from=date(2026, 11, 1))
+    with pytest.raises(InvalidInputError):  # bob has no share
+        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL,
+                shares=[SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("100"))])
+    with pytest.raises(InvalidInputError):  # does not add up to 100
+        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=[
+            SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("60")),
+            SharingTermsShareWrite(user_public_id=bob.public_id, weight=Decimal("30")),
+        ])
+
+
+def test_second_solo_proposal_supersedes_the_first(db, group, alice):
+    propose(db, alice, group, period_count=2)
+    propose(db, alice, group, period_count=3)
+
+    rows = db.scalars(
+        select(SharingTerms)
+        .where(SharingTerms.group_id == group.id, SharingTerms.effective_from == NEXT_START)
+        .order_by(SharingTerms.id)
+    ).all()
+    assert [(t.period_count, t.status) for t in rows] == [
+        (2, SharingTermsStatus.CANCELLED),
+        (3, SharingTermsStatus.ACCEPTED),
+    ]

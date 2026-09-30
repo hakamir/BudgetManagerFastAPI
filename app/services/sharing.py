@@ -5,13 +5,15 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
-    SharingInvitationWrite
+    SharingInvitationWrite, SharingTermsWrite
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
-from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember
+from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus
 from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
-    ensure_can_respond_to_invitation
-from app.domain.errors import NotFoundError
+    ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
+    resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
+    decide_terms
+from app.domain.errors import NotFoundError, InvalidInputError
 import app.repositories.users as user_repo
 
 
@@ -161,3 +163,61 @@ def respond_to_invitation(
 
     db.commit()
     return SharingInvitationOut(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)
+
+
+def propose_sharing_terms(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingTermsWrite,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    now = now or datetime.now(timezone.utc)
+
+    # Locked: two concurrent proposals must not both pass the "one pending" check.
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    ensure_can_propose_terms(actor.status, archived=group.archived_at is not None)
+
+    active = [member for member in group.members if member.status is SharingMemberStatus.ACTIVE]
+    member_id_by_public_id = {member.user.public_id: member.id for member in active}
+
+    requested = []
+    for share in payload.shares:
+        member_id = member_id_by_public_id.get(share.user_public_id)
+        if member_id is None:
+            raise InvalidInputError("Shares can only target active members")
+        requested.append(ShareInput(member_id, share.declared_income, share.weight))
+
+    latest = sharing_repo.find_latest_sharing_period(db, group.id)
+    if latest is None:
+        raise RuntimeError("A sharing group always has period")
+
+    ensure_valid_period_length(payload.period_unit, payload.period_count)
+    effective_from = resolve_terms_effective_from(payload.effective_from, latest.ends_on)
+    ensure_terms_can_be_proposed(group.terms)
+    active_ids = [member.id for member in active]
+    shares = build_terms_shares(payload.split_mode, requested, active_ids)
+
+    status = decide_terms({actor.id: True}, active_ids)
+    if status is SharingTermsStatus.ACCEPTED:
+        supersede_accepted_terms(group.terms, effective_from)
+        db.flush()
+
+    sharing_repo.add_sharing_terms(
+        db,
+        group_id=group.id,
+        proposer_member_id=actor.id,
+        split_mode=payload.split_mode,
+        period_unit=payload.period_unit,
+        period_count=payload.period_count,
+        effective_from=effective_from,
+        shares=shares,
+        status=status,
+        decided_at=now if status is not SharingTermsStatus.PENDING else None,
+    )
+
+    db.commit()
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)

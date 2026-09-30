@@ -6,10 +6,10 @@ from starlette import status
 
 from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
-    respond_to_invitation, get_sharing_group
+    respond_to_invitation, get_sharing_group, propose_sharing_terms
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
-    SharingInvitationWrite
+    SharingInvitationWrite, SharingTermsWrite
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -74,6 +74,21 @@ def respond_to_user_sharing_invitation(
         current_user: User = Depends(get_current_user),
 ) -> SharingInvitationOut:
     return respond_to_invitation(
+        db=db,
+        user_id=current_user.id,
+        group_public_id=public_id,
+        payload=payload,
+    )
+
+
+@router.post("/groups/{public_id}/terms", response_model=SharingGroupOut)
+def propose_user_sharing_terms(
+        public_id: UUID,
+        payload: SharingTermsWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user)
+) -> SharingGroupOut:
+    return propose_sharing_terms(
         db=db,
         user_id=current_user.id,
         group_public_id=public_id,

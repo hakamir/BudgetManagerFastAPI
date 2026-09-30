@@ -2,6 +2,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Iterable
 from uuid import UUID
 
 from sqlalchemy import select, func
@@ -177,13 +178,57 @@ def add_sharing_period(
     return period
 
 
-def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID) -> SharingGroup:
-    group = db.scalar(
+def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID, *, for_update: bool = False) -> SharingGroup:
+    stmt = (
         select(SharingGroup)
         .where(SharingGroup.public_id == public_id, can_access_sharing_group(user_id))
         .options(*SHARING_GROUPS_DISPLAY_OPTIONS)
         .execution_options(populate_existing=True)
     )
+    if for_update:
+        stmt = stmt.with_for_update(of=SharingGroup)
+
+    group = db.scalar(stmt)
     if group is None:
         raise NotFoundError("Sharing group not found")
     return group
+
+
+def find_latest_sharing_period(db: Session, group_id: int) -> SharingPeriod | None:
+    return db.scalar(
+        select(SharingPeriod)
+        .where(SharingPeriod.group_id == group_id)
+        .order_by(SharingPeriod.ends_on.desc())
+        .limit(1)
+    )
+
+
+def add_sharing_terms(
+        db: Session,
+        *,
+        group_id,
+        proposer_member_id: int,
+        split_mode: SharingSplitMode,
+        period_unit: SharingPeriodUnit,
+        period_count: int,
+        effective_from: date,
+        shares: Iterable[SharingTermsShare],
+        status: SharingTermsStatus,
+        decided_at: datetime | None,
+) -> SharingTerms:
+    """A proposal, with the proposer's approval recorded as its first vote"""
+    terms = SharingTerms(
+        group_id=group_id,
+        status=status,
+        split_mode=split_mode,
+        period_unit=period_unit,
+        period_count=period_count,
+        effective_from=effective_from,
+        proposed_by_id=proposer_member_id,
+        decided_at=decided_at,
+        shares=list(shares),
+        votes=[SharingTermsVote(member_id=proposer_member_id, approved=True)],
+    )
+    db.add(terms)
+    db.flush()
+    return terms

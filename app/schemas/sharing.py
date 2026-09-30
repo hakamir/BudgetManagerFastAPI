@@ -120,3 +120,21 @@ class SharingInvitationOut(BaseModel):
     status: SharingMemberStatus
     joined_at: datetime | None
     left_at: datetime | None
+
+
+class SharingTermsShareWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    user_public_id: UUID
+    declared_income: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    weight: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+
+
+class SharingTermsWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    split_mode: SharingSplitMode
+    period_unit: SharingPeriodUnit
+    period_count: int = Field(ge=1)
+    effective_from: date | None = None # Default to the start of the next period
+    shares: list[SharingTermsShareWrite] = Field(default_factory=list)

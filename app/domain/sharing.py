@@ -9,7 +9,7 @@ from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingPeriodUnit, SharingMemberStatus
-from app.domain.errors import ConflictError
+from app.domain.errors import ConflictError, InvalidInputError
 
 
 @dataclass(frozen=True)
@@ -28,8 +28,21 @@ class PeriodBounds:
     ends_on: date
 
 
+@dataclass(frozen=True)
+class ShareInput:
+    member_id: int
+    declared_income: Decimal | None = None
+    weight: Decimal | None = None
+
+
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
+
+PERIOD_MAX_COUNT: dict[SharingPeriodUnit, int] = {
+    SharingPeriodUnit.DAY: 365,  # Ignore leap years for now
+    SharingPeriodUnit.WEEK: 52,
+    SharingPeriodUnit.MONTH: 12,
+}
 
 
 def allocate_total(total: Decimal, weights: Mapping[int, Decimal], quantum: Decimal = CENT) -> dict[int, Decimal]:
@@ -161,7 +174,7 @@ def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> Peri
     return PeriodBounds(starts_on, following - timedelta(days=1))
 
 
-def ensure_can_invite_members(actor_status: SharingMemberStatus,  *,  archived: bool) -> None:
+def ensure_can_invite_members(actor_status: SharingMemberStatus, *, archived: bool) -> None:
     """Only active members bring people in: an invitee has no accepted the group's rules yet."""
     if archived:
         raise ConflictError("Sharing group is archived")
@@ -186,3 +199,88 @@ def ensure_can_respond_to_invitation(current_status: SharingMemberStatus, *, arc
 
     if current_status is not SharingMemberStatus.INVITED:
         raise ConflictError("Only invited members can respond to invitations")
+
+
+def ensure_can_propose_terms(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can propose terms")
+
+
+def ensure_valid_period_length(unit: SharingPeriodUnit, count: int) -> None:
+    maximum = PERIOD_MAX_COUNT[unit]
+    if not 1 <= count <= maximum:
+        raise InvalidInputError(f"A period lasts between 1 and {maximum} ({unit.value})")
+
+
+def resolve_terms_effective_from(requested: date | None, latest_period_ends_on: date) -> date:
+    """New rules can only start with the next period to be created: existing periods are never rewritten."""
+    next_period_start = latest_period_ends_on + timedelta(days=1)
+    if requested is not None and requested != next_period_start:
+        raise InvalidInputError(f"Rules can only take effect on {next_period_start.isoformat()}")
+    return next_period_start
+
+
+def ensure_terms_can_be_proposed(terms: Iterable[SharingTerms]) -> None:
+    if any(term.status is SharingTermsStatus.PENDING for term in terms):
+        raise ConflictError("A proposal is already pending")
+
+
+def build_terms_shares(
+        mode: SharingSplitMode,
+        requested: Iterable[ShareInput],
+        active_member_ids: Iterable[int]
+) -> list[SharingTermsShare]:
+    """Share rows of a proposal. They cover exactly the active members: a payer without a share would break build_balance_lines"""
+    requested = list(requested)
+    active = sorted(set(active_member_ids))
+
+    if mode is SharingSplitMode.EQUAL:
+        if requested:
+            raise InvalidInputError("An equal split takes no shares")
+        return [SharingTermsShare(member_id=member_id) for member_id in active]
+
+    if sorted(share.member_id for share in requested) != active:
+        raise InvalidInputError("Shares must cover each active members exactly once")
+
+    if mode is SharingSplitMode.INCOME_PRORATA:
+        if any(share.declared_income is None or share.weight is not None for share in requested):
+            raise InvalidInputError("Income prorata split requires declared income and no weights, for each member")
+        if sum((share.declared_income or ZERO for share in requested), ZERO) <= 0:
+            raise InvalidInputError("At least one declared income must be positive")
+    elif mode is SharingSplitMode.MANUAL:
+        if any(share.weight is None or share.declared_income is not None for share in requested):
+            raise InvalidInputError("Manual split requires weights and no income, for each member")
+        if sum((share.weight or ZERO for share in requested), ZERO) != Decimal("100"):
+            raise InvalidInputError("Weights must sum to 100")
+    else:
+        raise ValueError(f"Unknown split mode: {mode}")
+
+    return [
+        SharingTermsShare(member_id=share.member_id, declared_income=share.declared_income, weight=share.weight)
+        for share in sorted(requested, key=lambda share: share.member_id)
+    ]
+
+
+def decide_terms(approvals: Mapping[int, bool], active_member_ids: Iterable[int]) -> SharingTermsStatus:
+    """Unanimity of the actives members: one refusal rejects, all approvals accept, Votes of former members are ignored"""
+    active = set(active_member_ids)
+
+    if any(not approved for member_id, approved in approvals.items() if member_id in active):
+        return SharingTermsStatus.REJECTED
+    if active and all(approvals.get(member_id) is True for member_id in active):
+        return SharingTermsStatus.ACCEPTED
+    return SharingTermsStatus.PENDING
+
+
+def supersede_accepted_terms(terms: Iterable[SharingTerms], effective_from: date) -> None:
+    """
+    Newly accepted rules replace those accepted for the same start date: the unique index
+    allows one accepted line per (group, effective_from). Call it BEFORE the new terms
+    become accepted, so they never supersede themselves.
+    """
+    for term in terms:
+        if term.status is SharingTermsStatus.ACCEPTED and term.effective_from == effective_from:
+            term.status = SharingTermsStatus.CANCELLED
