@@ -32,12 +32,18 @@ def test_equal_split_creates_a_share_per_active_member():
     (SharingSplitMode.MANUAL, [ShareInput(1, weight=Decimal("60")), ShareInput(1, weight=Decimal("40"))]),  # duplicate
     (SharingSplitMode.MANUAL, [ShareInput(1, weight=Decimal("60")), ShareInput(2, weight=Decimal("30"))]),  # sum != 100
     (SharingSplitMode.MANUAL, [ShareInput(1, Decimal("5"), Decimal("50")), ShareInput(2, weight=Decimal("50"))]),
-    (SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("0")), ShareInput(2, Decimal("0"))]),
     (SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("10")), ShareInput(2)]),
 ])
 def test_invalid_shares_are_refused(mode, requested):
     with pytest.raises(InvalidInputError):
         build_terms_shares(mode, requested, [1, 2])
+
+
+def test_income_prorata_without_any_income_is_allowed():
+    shares = build_terms_shares(
+        SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("0")), ShareInput(2, Decimal("0"))], [1, 2]
+    )
+    assert [share.declared_income for share in shares] == [Decimal("0"), Decimal("0")]
 
 
 def test_valid_manual_and_prorata_shares():
