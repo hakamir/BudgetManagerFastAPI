@@ -568,3 +568,10 @@ def pick_unused_accepted_terms(terms: Iterable[SharingTerms], latest: SharingPer
         term for term in terms
         if term.status is SharingTermsStatus.ACCEPTED and term.effective_from > latest.ends_on
     ]
+
+
+def is_prorata_unavailable(mode: SharingSplitMode, shares: Iterable[SharingTermsShare]) -> bool:
+    """An income_prorata split with no income has nothing to weigh: balances fall back to an equal split."""
+    return mode is SharingSplitMode.INCOME_PRORATA and sum(
+        (share.declared_income or ZERO for share in shares), ZERO
+    ) <= 0

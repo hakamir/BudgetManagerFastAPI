@@ -37,6 +37,7 @@ class SharingPeriodOut(BaseModel):
     closed_at: datetime | None
     settled_at: datetime | None
     balances: list[SharingBalanceOut]  # snapshot if closed, computed live if open
+    prorata_unavailable: bool  # income_prorata rules without any income: balances show an equal split
 
 
 class SharingTermsShareOut(BaseModel):

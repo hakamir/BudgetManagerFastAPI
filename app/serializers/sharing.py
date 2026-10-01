@@ -110,6 +110,7 @@ def serialize_sharing_period(
         closed_at=period.closed_at,
         settled_at=period.settled_at,
         balances=serialize_sharing_balances(balances.values(), member_public_ids),
+        prorata_unavailable=sharing_domain.is_prorata_unavailable(terms.split_mode, terms.shares),
     )
 
 

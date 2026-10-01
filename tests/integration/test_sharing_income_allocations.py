@@ -8,7 +8,8 @@ from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind
 from app.models.category import CategoryType
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupWrite, SharingIncomeAllocationWrite, SharingTermsWrite
+from app.schemas.sharing import SharingGroupWrite, SharingIncomeAllocationWrite, SharingTermsWrite, \
+    SharingTermsVoteWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions, delete_transaction, get_transaction, update_transaction
@@ -185,3 +186,27 @@ def test_a_prorata_proposal_reads_the_allocated_incomes(db, alice, bob, group):
 
     incomes = {share.user_public_id: share.declared_income for share in out.pending_terms.shares}
     assert incomes == {alice.public_id: Decimal("1500"), bob.public_id: Decimal("0")}
+
+
+def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob, group):
+    _join(db, group, bob)
+
+    proposed = sharing_service.propose_sharing_terms(
+        db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
+        payload=SharingTermsWrite(
+            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1,
+            apply_immediately=True),
+    )
+
+    # Allowed even without any income: pending until bob votes, incomes frozen at 0.
+    assert proposed.pending_terms.split_mode is SharingSplitMode.INCOME_PRORATA
+    assert {share.declared_income for share in proposed.pending_terms.shares} == {Decimal("0")}
+    assert proposed.current_period.prorata_unavailable is False  # the rules in force are still equal
+
+    voted = sharing_service.vote_on_sharing_terms(
+        db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=proposed.pending_terms.public_id,
+        payload=SharingTermsVoteWrite(approved=True), today=TODAY, now=NOW,
+    )
+
+    assert voted.current_terms.split_mode is SharingSplitMode.INCOME_PRORATA
+    assert voted.current_period.prorata_unavailable is True

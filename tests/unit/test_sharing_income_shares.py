@@ -5,12 +5,14 @@ import pytest
 from app.domain.errors import InvalidInputError
 from app.domain.sharing import (
     ShareInput, allocate_total, build_balance_lines, build_requested_shares,
-    build_split_weights, build_terms_shares, build_excluded_member_ids, resolve_zero_income_policy
+    build_split_weights, build_terms_shares, build_excluded_member_ids, resolve_zero_income_policy,
+    is_prorata_unavailable
 )
 from app.models import SharingSplitMode, SharingTermsShare, SharingZeroIncomePolicy
 
 D = Decimal
 PRORATA = SharingSplitMode.INCOME_PRORATA
+
 
 def test_equal_takes_no_client_shares():
     assert build_requested_shares(SharingSplitMode.EQUAL, [], [1, 2], {}) == []
@@ -106,3 +108,9 @@ def test_exclude_only_applies_to_prorata():
     shares = [SharingTermsShare(member_id=1, weight=D("100")), SharingTermsShare(member_id=2, weight=D("0"))]
     assert build_excluded_member_ids(
         SharingSplitMode.MANUAL, SharingZeroIncomePolicy.EXCLUDE, shares) == set()
+
+
+def test_prorata_is_unavailable_without_any_income():
+    assert is_prorata_unavailable(PRORATA, _shares((1, "0"), (2, "0")))
+    assert not is_prorata_unavailable(PRORATA, _shares((1, "2000"), (2, "0")))
+    assert not is_prorata_unavailable(SharingSplitMode.EQUAL, [])
