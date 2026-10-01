@@ -24,7 +24,6 @@ export interface SharingMemberOut {
 
 export interface SharingTermsShareWrite {
   user_public_id: string
-  declared_income: string | null
   weight: string | null
 }
 

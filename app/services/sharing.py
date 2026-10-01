@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Mapping, assert_never
 from uuid import UUID
 
@@ -10,12 +11,12 @@ from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInvit
 import app.repositories.sharing as sharing_repo
 from app.serializers.sharing import serialize_sharing_group
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
-    SharingPeriod, SharingTerms
+    SharingPeriod, SharingTerms, SharingSplitMode
 from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
     ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
     resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
     decide_terms, ensure_can_vote_on_terms, is_terms_stale, cancel_stale_pending_terms, \
-    ensure_payers_have_share, rebase_open_period
+    ensure_payers_have_share, rebase_open_period, build_requested_shares, income_reference_window
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
 import app.repositories.users as user_repo
 
@@ -182,7 +183,7 @@ def propose_sharing_terms(
         member_id = member_id_by_public_id.get(share.user_public_id)
         if member_id is None:
             raise InvalidInputError("Shares can only target active members")
-        requested.append(ShareInput(member_id, share.declared_income, share.weight))
+        requested.append(ShareInput(member_id, weight=share.weight))
 
     latest = _require_latest_period(db, group.id)
     active_ids = [member.id for member in active]
@@ -190,7 +191,17 @@ def propose_sharing_terms(
 
     ensure_valid_period_length(payload.period_unit, payload.period_count)
     effective_from = resolve_terms_effective_from(payload.apply_immediately, latest)
-    shares = build_terms_shares(payload.split_mode, requested, active_ids)
+
+    incomes: dict[int, Decimal] = {}
+    if payload.split_mode == SharingSplitMode.INCOME_PRORATA:
+        window_start, window_end = income_reference_window(latest)
+        incomes = sharing_repo.load_income_totals(db, group.id, window_start, window_end)
+
+    shares = build_terms_shares(
+        payload.split_mode,
+        build_requested_shares(payload.split_mode, requested, active_ids, incomes),
+        active_ids,
+    )
     if payload.apply_immediately:
         ensure_payers_have_share(payer_ids, active_ids)
 

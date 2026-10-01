@@ -11,7 +11,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
-    SharingSplitMode, SharingPeriodUnit
+    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -239,3 +239,25 @@ def add_sharing_terms_vote(db: Session, *, terms_id: int, member_id: int, approv
     db.add(vote)
     db.flush()
     return vote
+
+
+def load_income_totals(
+        db: Session,
+        group_id: int,
+        starts_on: date,
+        ends_on: date,
+) -> dict[int, Decimal]:
+    """Income allocated to the group per member id, over the income transactions booked in the window."""
+    rows = db.execute(
+        select(SharingIncomeAllocation.member_id, func.sum(SharingIncomeAllocation.amount))
+        .select_from(SharingIncomeAllocation)
+        .join(Transaction, Transaction.id == SharingIncomeAllocation.transaction_id)
+        .where(
+            SharingIncomeAllocation.group_id == group_id,
+            Transaction.kind == TransactionKind.INCOME,
+            Transaction.booked_on.between(starts_on, ends_on),
+        )
+        .group_by(SharingIncomeAllocation.member_id)
+    ).all()
+
+    return {member_id: total for member_id, total in rows}

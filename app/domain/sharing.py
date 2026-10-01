@@ -355,3 +355,33 @@ def rebase_open_period(period: SharingPeriod, terms: SharingTerms) -> None:
     """Rules starting with the open period govern it from now on (its balances are computed live)."""
     if period.status is SharingPeriodStatus.OPEN and period.starts_on == terms.effective_from:
         period.terms = terms
+
+
+def income_reference_window(latest: SharingPeriod) -> tuple[date, date]:
+    """Incomes counted by an income_prorata proposal: those booked during the latest period."""
+    return latest.starts_on, latest.ends_on
+
+
+def build_requested_shares(
+        mode: SharingSplitMode,
+        requested: Iterable[ShareInput],
+        active_member_ids: Iterable[int],
+        incomes: Mapping[int, Decimal],
+) -> list[ShareInput]:
+    """
+    Shares a proposal is built from. The client dictates them only for a manual split:
+    an income_prorata split reads the incomes from the database (a member without any counts 0).
+    """
+    requested = list(requested)
+
+    if mode is SharingSplitMode.MANUAL:
+        return requested
+    if requested:
+        raise InvalidInputError("This split mode takes no shares")
+    if mode is SharingSplitMode.EQUAL:
+        return []
+
+    return [
+        ShareInput(member_id, declared_income=incomes.get(member_id, ZERO))
+        for member_id in sorted(set(active_member_ids))
+    ]

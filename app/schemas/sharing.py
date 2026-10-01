@@ -123,10 +123,10 @@ class SharingInvitationOut(BaseModel):
 
 
 class SharingTermsShareWrite(BaseModel):
+    """A share dictated by the client: manual split only."""
     model_config = {"extra": "forbid"}
 
     user_public_id: UUID
-    declared_income: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     weight: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
 
 
