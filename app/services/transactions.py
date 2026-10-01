@@ -2,6 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,11 @@ from app.schemas.transaction import (
 )
 from app.serializers.transactions import serialize_search_result, serialize_transaction, serialize_transactions
 
+from app.domain.sharing import (
+    ensure_can_book_shared_transaction, ensure_matches_group_currency, ensure_payer_has_share,
+    ensure_sharing_period_open, pick_booking_period,
+)
+from app.repositories import sharing as sharing_repo
 
 # ---------------------------------------------------------------------------
 # Postings
@@ -58,7 +64,65 @@ def _resolve_references(db: Session, user_id: int, items: Iterable[TransactionCr
     )
 
 
-def _build_postings(references: _References, item: TransactionCreate) -> list[Posting]:
+@dataclass(frozen=True)
+class _SharedBooking:
+    group_id: int
+    period_id: int
+    payer_user_id: int
+
+
+def _resolve_shared_bookings(
+        db: Session,
+        user_id: int,
+        items: Sequence[TransactionCreate],
+        *,
+        keep_payer: tuple[int, int] | None = None,
+) -> list[_SharedBooking | None]:
+    """
+    Group, period and payer of each item (None when it is not shared). The groups are locked.
+    `keep_payer` = (group id, user id): an edit keeps the payer of a transaction that stays in its group.
+    """
+    wanted = {
+        item.sharing_group_public_id for item in items
+        if isinstance(item, TransactionEntryWrite) and item.sharing_group_public_id is not None
+    }
+    if not wanted:
+        return [None] * len(items)
+
+    groups = sharing_repo.get_accessible_sharing_groups(db, user_id, wanted, for_update=True)
+    open_periods = sharing_repo.list_open_periods(db, [group.id for group in groups.values()])
+
+    bookings: list[_SharedBooking | None] = []
+    for item in items:
+        group_public_id = item.sharing_group_public_id if isinstance(item, TransactionEntryWrite) else None
+        if group_public_id is None:
+            bookings.append(None)
+            continue
+
+        group = groups[group_public_id]
+        members = {member.user_id: member for member in group.members}
+        ensure_can_book_shared_transaction(members[user_id].status, archived=group.archived_at is not None)
+        ensure_matches_group_currency(item.currency, group.currency)
+
+        payer_user_id = keep_payer[1] if keep_payer and keep_payer[0] == group.id else user_id
+        period = pick_booking_period(open_periods.get(group.id, []), item.booked_on)
+        ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in period.terms.shares])
+
+        bookings.append(_SharedBooking(group.id, period.id, payer_user_id))
+    return bookings
+
+
+def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
+    """A transaction of a closed period cannot change: the lock makes the check safe against a closing."""
+    if transaction.sharing_period_id is None:
+        return
+    sharing_repo.lock_sharing_group(db, transaction.sharing_group_id)
+    status = sharing_repo.find_period_status(db, transaction.sharing_period_id)
+    if status is not None:
+        ensure_sharing_period_open(status)
+
+
+def _build_postings(references: _References, item: TransactionCreate, payer_user_id: int | None = None) -> list[Posting]:
     """Dispatches on the payload shape: create and replace share it, so both sign legs the same way."""
     match item:
         case TransactionTransferWrite():
@@ -76,13 +140,17 @@ def _build_postings(references: _References, item: TransactionCreate) -> list[Po
             account_amount, category_amount = posting_amounts(item.kind, item.amount)
             return [
                 Posting(category_id=category.id, amount=category_amount, currency=item.currency),
-                Posting(account_id=account.id, amount=account_amount, currency=item.currency),
+                # The payer of a shared expense is carried by the account leg (single source).
+                Posting(account_id=account.id, amount=account_amount, currency=item.currency,
+                        attributed_to_id=payer_user_id),
             ]
         case _:
             raise ValueError(f"Unsupported payload type: {type(item)}")
 
 
-def _replace_postings(db: Session, user_id: int, transaction: Transaction, item: TransactionCreate) -> None:
+def _replace_postings(
+        db: Session, user_id: int, transaction: Transaction, item: TransactionCreate, payer_user_id: int | None,
+) -> None:
     """
     kind, amount, account(s) and category define the whole posting set together:
     changing one can change the shape (a transfer has no category posting, an
@@ -90,10 +158,8 @@ def _replace_postings(db: Session, user_id: int, transaction: Transaction, item:
     reasoning about transitions between shapes.
     """
     # Built first: a 404/422 while resolving must not leave the transaction without postings.
-    postings = _build_postings(_resolve_references(db, user_id, [item]), item)
+    postings = _build_postings(_resolve_references(db, user_id, [item]), item, payer_user_id)
 
-    # cascade="all, delete-orphan" on Transaction.postings: clearing the
-    # collection deletes the old rows on flush.
     transaction.postings.clear()
     transaction.postings.extend(postings)
 
@@ -153,6 +219,7 @@ def create_transactions(
 ) -> list[TransactionOut]:
     """All or nothing: one inaccessible account or category rejects the whole batch."""
     references = _resolve_references(db, user_id, payload)
+    bookings = _resolve_shared_bookings(db, user_id, payload)
     transactions = [
         Transaction(
             created_by_id=user_id,
@@ -161,9 +228,11 @@ def create_transactions(
             label=item.label,
             description=item.description,
             booked_on=item.booked_on,
+            sharing_group_id=booking.group_id if booking else None,
+            sharing_period_id=booking.period_id if booking else None,
             postings=_build_postings(references, item),
         )
-        for item in payload
+        for item, booking in zip(payload, bookings, strict=True)
     ]
 
     db.add_all(transactions)
@@ -187,13 +256,23 @@ def update_transaction(
 ) -> TransactionOut:
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
+    _ensure_sharing_unlocked(db, transaction)
 
-    _replace_postings(db, user_id, transaction, payload)
+    current_payer = next((p.attributed_to_id for p in transaction.postings if p.account_id is not None), None)
+    keep_payer = (
+        (transaction.sharing_group_id, current_payer)
+        if transaction.sharing_group_id is not None and current_payer is not None else None
+    )
+    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer)[0]
+
+    _replace_postings(db, user_id, transaction, payload, booking.payer_user_id if booking else None)
     transaction.kind = payload.kind
     transaction.currency = payload.currency
     transaction.label = payload.label
     transaction.description = payload.description
     transaction.booked_on = payload.booked_on
+    transaction.sharing_group_id = booking.group_id if booking else None
+    transaction.sharing_period_id = booking.period_id if booking else None
 
     db.commit()
     db.refresh(transaction)
@@ -201,5 +280,7 @@ def update_transaction(
 
 
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
-    db.delete(transaction_repo.get_accessible_transaction(db, user_id, public_id))
+    transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
+    _ensure_sharing_unlocked(db, transaction)
+    db.delete(transaction)
     db.commit()

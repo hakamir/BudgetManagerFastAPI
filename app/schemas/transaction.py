@@ -40,6 +40,13 @@ class TransactionEntryWrite(_TransactionWriteBase):
     currency: str
     account_public_id: UUID
     category_public_id: UUID
+    sharing_group_public_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _only_expenses_are_shared(self):
+        if self.sharing_group_public_id is not None and self.kind is not TransactionKind.EXPENSE:
+            raise ValueError("Only an expense can belong to a sharing group")
+        return self
 
 
 class TransactionTransferWrite(_TransactionWriteBase):
@@ -113,6 +120,8 @@ class TransactionOut(BaseModel):
     counterparty_account: AccountItemOut | None
 
     recurring_transaction: RecurringTransactionSummary | None = None
+
+    sharing_group_public_id: UUID | None = None
 
     created_at: datetime
     updated_at: datetime

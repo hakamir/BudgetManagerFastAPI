@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta, datetime
 from decimal import Decimal
@@ -420,3 +420,44 @@ def build_excluded_member_ids(
     if sum(incomes.values(), ZERO) <= 0:
         return set()
     return {member_id for member_id, income in incomes.items() if income == 0}
+
+
+def ensure_can_book_shared_transaction(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can book shared transactions")
+
+
+def ensure_matches_group_currency(currency: str, group_currency: str) -> None:
+    if currency != group_currency:
+        raise InvalidInputError(f"A shared transaction uses the group currency ({group_currency})")
+
+
+def pick_booking_period(open_periods: Sequence[SharingPeriod], booked_on: date) -> SharingPeriod:
+    """
+    The open period a shared transaction is booked in: the one containing its date, or the first
+    open one when the date is older (a forgotten expense keeps its date but is charged to the
+    first period that can still take it). A date past the open periods has no period yet.
+    """
+    ordered = sorted(open_periods, key=lambda period: period.starts_on)
+    if not ordered:
+        raise ConflictError("The group has no open period")
+
+    containing = next((period for period in ordered if period.starts_on <= booked_on <= period.ends_on), None)
+    if containing is not None:
+        return containing
+    if booked_on < ordered[0].starts_on:
+        return ordered[0]
+    raise ConflictError("No sharing period covers this date yet")
+
+
+def ensure_payer_has_share(payer_member_id: int, share_member_ids: Iterable[int]) -> None:
+    if payer_member_id not in set(share_member_ids):
+        raise ConflictError("The payer has no share in the rules of this period")
+
+
+def ensure_sharing_period_open(status: SharingPeriodStatus) -> None:
+    """A closed period locks its transactions: its balances are frozen."""
+    if status is not SharingPeriodStatus.OPEN:
+        raise ConflictError("This transaction belongs to a closed sharing period")

@@ -20,6 +20,7 @@ def transaction_load_options() -> tuple[ORMOption, ...]:
         category.joinedload(Category.translations),
         category.joinedload(Category.icon),
         selectinload(Transaction.recurring_transaction),
+        selectinload(Transaction.sharing_group),
     )
 
 

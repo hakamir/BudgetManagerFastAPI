@@ -54,6 +54,7 @@ def serialize_transaction(transaction: Transaction, locale: str) -> TransactionO
         recurring_transaction=(
             RecurringTransactionSummary(public_id=recurring.public_id, label=recurring.label) if recurring else None
         ),
+        sharing_group_public_id=transaction.sharing_group.public_id if transaction.sharing_group else None,
         created_at=transaction.created_at,
         updated_at=transaction.updated_at,
     )

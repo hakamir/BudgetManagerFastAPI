@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Sequence, Collection
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
-    SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
+    SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
@@ -265,3 +265,47 @@ def load_income_totals(
     ).all()
 
     return {member_id: total for member_id, total in rows}
+
+
+def get_accessible_sharing_groups(
+        db: Session, user_id: int, public_ids: Collection[UUID], *, for_update: bool = False,
+) -> dict[UUID, SharingGroup]:
+    """Groups by public id, locked in id order (no deadlock between two writers). Any missing one is a 404."""
+    stmt = (
+        select(SharingGroup)
+        .where(SharingGroup.public_id.in_(public_ids), can_access_sharing_group(user_id))
+        .options(selectinload(SharingGroup.members))
+        .order_by(SharingGroup.id)
+        .execution_options(populate_existing=True)
+    )
+    if for_update:
+        stmt = stmt.with_for_update(of=SharingGroup)
+
+    groups = {group.public_id: group for group in db.scalars(stmt)}
+    if len(groups) != len(set(public_ids)):
+        raise NotFoundError("Sharing group not found")
+    return groups
+
+
+def list_open_periods(db: Session, group_ids: Collection[int]) -> dict[int, list[SharingPeriod]]:
+    """Open periods per group id, oldest first, with the shares of their rules."""
+    periods = db.scalars(
+        select(SharingPeriod)
+        .where(SharingPeriod.group_id.in_(group_ids), SharingPeriod.status == SharingPeriodStatus.OPEN)
+        .order_by(SharingPeriod.group_id, SharingPeriod.starts_on)
+        .options(selectinload(SharingPeriod.terms).selectinload(SharingTerms.shares))
+    ).all()
+
+    result: defaultdict[int, list[SharingPeriod]] = defaultdict(list)
+    for period in periods:
+        result[period.group_id].append(period)
+    return dict(result)
+
+
+def lock_sharing_group(db: Session, group_id: int) -> None:
+    """Serializes with the other writers of the group (rules, votes, period closing)."""
+    db.execute(select(SharingGroup.id).where(SharingGroup.id == group_id).with_for_update())
+
+
+def find_period_status(db: Session, period_id: int) -> SharingPeriodStatus | None:
+    return db.scalar(select(SharingPeriod.status).where(SharingPeriod.id == period_id))
