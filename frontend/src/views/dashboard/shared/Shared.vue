@@ -1,13 +1,16 @@
 ```vue
 <script setup lang="ts">
-import {computed, onMounted} from "vue";
+import {computed, onMounted, ref} from "vue";
 import {useSharingStore} from "@stores/sharing.ts";
 import type {
   SharingBalanceOut,
-  SharingGroupOut,
+  SharingGroupOut, SharingGroupWrite,
   SharingMemberOut,
   SharingTermsOut,
 } from "@api/sharing.ts";
+import SharingGroupCreateModal from "@views/dashboard/shared/components/SharingGroupCreateModal.vue";
+import SharingGroupOptionMenu from "@views/dashboard/shared/components/SharingGroupOptionMenu.vue";
+import SharingGroupConfirmDeletionModal from "@views/dashboard/shared/components/SharingGroupConfirmDeletionModal.vue";
 
 const sharingStore = useSharingStore();
 
@@ -85,10 +88,46 @@ const getVotesSummary = (terms: SharingTermsOut) => {
 
   return {approved, rejected, total: terms.votes.length};
 };
+
+const isSharingGroupModalOpen = ref(false)
+const isDeleteSharingGroupOpenModal = ref(false)
+let selectedGroupForDeletion = ref<SharingGroupOut | null>(null)
+
+const handleAddNewGroup = (payload: SharingGroupWrite) => {
+  sharingStore.createSharingGroups(payload)
+}
+
+const handleDelete = (group: SharingGroupOut) => {
+  selectedGroupForDeletion.value = group
+  isDeleteSharingGroupOpenModal.value = true
+}
+
+const confirmDelete = (groupId: string) => {
+  sharingStore.deleteSharingGroup(groupId)
+}
+
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
+          Shared budgets
+        </h1>
+        <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          Manage shared budgets with other users
+        </p>
+      </div>
+
+      <button @click="isSharingGroupModalOpen = true"
+              class="rounded-full bg-royalblue-500 px-4 py-2 text-sm font-medium text-white
+               transition-colors duration-200 hover:bg-royalblue-600"
+      >
+        + Add New group
+      </button>
+    </div>
     <section v-for="group in sharingGroups"
              :key="group.public_id"
              class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
@@ -131,7 +170,9 @@ const getVotesSummary = (terms: SharingTermsOut) => {
                 class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
             Active
           </span>
+          <SharingGroupOptionMenu v-if="sharingStore.isOwner(group)" :group="group" @delete="handleDelete"/>
         </div>
+
       </header>
 
       <!-- Members -->
@@ -369,6 +410,12 @@ const getVotesSummary = (terms: SharingTermsOut) => {
         </div>
       </footer>
     </section>
+    <SharingGroupCreateModal v-model="isSharingGroupModalOpen"
+                             @submit="handleAddNewGroup"/>
+    <SharingGroupConfirmDeletionModal v-if="selectedGroupForDeletion"
+                                      v-model="isDeleteSharingGroupOpenModal"
+                                      :group="selectedGroupForDeletion"
+                                      @delete="confirmDelete"/>
   </div>
 </template>
 

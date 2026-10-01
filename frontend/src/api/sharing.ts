@@ -119,7 +119,7 @@ export interface SharingTermsVoteWrite {
 }
 
 
-export const userSharingGroupsRequest = (): Promise<AxiosResponse<SharingGroupOut[]>> => {
+export const userSharingGroupsListRequest = (): Promise<AxiosResponse<SharingGroupOut[]>> => {
   return api.get<SharingGroupOut[]>('/api/sharing/groups')
 }
 
@@ -145,4 +145,8 @@ export const userSharingGroupProposeTermsRequest = (publicId: string, payload: S
 
 export const userSharingGroupVoteTermsRequest = (publicId: string, termsPublicId: string, payload: SharingTermsVoteWrite): Promise<AxiosResponse<SharingGroupOut>> => {
   return api.patch<SharingGroupOut>(`/api/sharing/groups/${publicId}/terms/${termsPublicId}/votes`, payload)
+}
+
+export const userSharingGroupDeleteRequest = (publicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.delete<SharingGroupOut>(`/api/sharing/groups/${publicId}`)
 }
