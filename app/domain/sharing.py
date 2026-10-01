@@ -345,14 +345,6 @@ def allowed_terms_start_dates(latest: SharingPeriod) -> set[date]:
     return dates
 
 
-def resolve_terms_affective_from(apply_immediately: bool, latest: SharingPeriod) -> date:
-    if not apply_immediately:
-        return latest.ends_on + timedelta(days=1)
-    if latest.status is not SharingPeriodStatus.OPEN:
-        raise ConflictError("Cannot apply terms immediately in a closed period")
-    return latest.starts_on
-
-
 def ensure_payers_have_share(payer_member_ids: Iterable[int], share_member_ids: Iterable[int]) -> None:
     """Immediate rules re-split what was already paid: every payer of the period needs a share."""
     if not set(payer_member_ids) <= set(share_member_ids):

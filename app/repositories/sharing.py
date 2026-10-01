@@ -206,7 +206,7 @@ def find_latest_sharing_period(db: Session, group_id: int) -> SharingPeriod | No
 def add_sharing_terms(
         db: Session,
         *,
-        group_id,
+        group_id: int,
         proposer_member_id: int,
         split_mode: SharingSplitMode,
         period_unit: SharingPeriodUnit,

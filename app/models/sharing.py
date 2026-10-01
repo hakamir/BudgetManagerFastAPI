@@ -74,7 +74,7 @@ class SharingGroup(Base):
     periods: Mapped[list["SharingPeriod"]] = relationship(back_populates="group", cascade="all, delete-orphan",
                                                           order_by="SharingPeriod.starts_on")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="sharing_group")
-    created_by: Mapped["User"] = relationship(foreign_keys=[created_by_id])
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_id])
 
 
 class SharingGroupMember(Base):
@@ -220,7 +220,7 @@ class SharingPeriod(Base):
 
 
 class SharingPeriodBalance(Base):
-    """Snapshot fixed on closure. Net = paid_amount - due_amount (>0 : must receive)."""
+    """Snapshot fixed on closure. Net = paid_amount - due_amount + carried_in_amount (> 0: must receive)."""
     __tablename__ = "sharing_period_balances"
     __table_args__ = (
         UniqueConstraint("period_id", "member_id", name="uq_sharing_period_balances_period_member"),

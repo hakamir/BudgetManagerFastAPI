@@ -38,7 +38,7 @@ def get_user_sharing_group(
     )
 
 
-@router.post("groups", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+@router.post("/groups", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
 def create_user_sharing_groups(
         payload: SharingGroupWrite,
         db: Session = Depends(get_db),

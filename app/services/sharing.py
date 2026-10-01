@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
-from typing import Mapping
+from typing import Mapping, assert_never
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -154,7 +154,6 @@ def respond_to_invitation(
             actor.left_at = now
         case _:
             assert_never(payload.response)
-
     db.commit()
     return SharingInvitationOut(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)
 
