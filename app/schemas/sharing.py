@@ -163,3 +163,18 @@ class SharingIncomeAllocationOut(BaseModel):
     income_amount: Decimal
     amount: Decimal
     created_at: datetime
+
+
+class SharingTransactionsWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    transaction_public_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+    @field_validator("transaction_public_ids")
+    @classmethod
+    def _deduplicate(cls, value: list[UUID]) -> list[UUID]:
+        return list(dict.fromkeys(value))
+
+
+class SharingTransactionsChangedOut(BaseModel):
+    transaction_public_ids: list[UUID]  # the transactions whose link actually changed

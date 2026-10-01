@@ -51,3 +51,32 @@ def db(engine: Engine) -> Iterator[Session]:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@pytest.fixture
+def alice(db):
+    from tests.factories import make_user
+    return make_user(db, "alice@example.test")
+
+
+@pytest.fixture
+def bob(db):
+    from tests.factories import make_user
+    return make_user(db, "bob@example.test")
+
+
+@pytest.fixture
+def group(db, alice):
+    from datetime import date, datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.models import SharingGroup
+    from app.schemas.sharing import SharingGroupWrite
+    from app.services import sharing as sharing_service
+
+    out = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="Home", currency="EUR"),
+        today=date(2026, 9, 15), now=datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc),
+    )
+    return db.scalars(select(SharingGroup).where(SharingGroup.public_id == out.public_id)).one()

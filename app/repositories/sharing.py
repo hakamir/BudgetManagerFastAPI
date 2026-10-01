@@ -5,13 +5,14 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, update
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
-    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy
+    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy, \
+    RecurringTransaction
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -354,4 +355,37 @@ def delete_income_allocations(db: Session, group_id: int) -> None:
     db.execute(
         delete(SharingIncomeAllocation)
         .where(SharingIncomeAllocation.group_id == group_id)
+    )
+
+
+def load_period_statuses(db: Session, period_ids: Collection[int]) -> dict[int, SharingPeriodStatus]:
+    if not period_ids:
+        return {}
+    rows = db.execute(
+        select(SharingPeriod.id, SharingPeriod.status).where(SharingPeriod.id.in_(period_ids))
+    )
+    return {period_id: status for period_id, status in rows}
+
+
+def detach_group_transactions(db: Session, group_id: int) -> None:
+    """
+    Unlinks every transaction (and recurring rule) of the group. The payer goes with the link: it only
+    exists on shared transactions. Postings first: they are found through the link about to be cleared.
+    """
+    shared_ids = select(Transaction.id).where(Transaction.sharing_group_id == group_id)
+    db.execute(
+        update(Posting)
+        .where(Posting.transaction_id.in_(shared_ids), Posting.account_id.is_not(None))
+        .values(attributed_to_id=None)
+    )
+    # Both columns together: the composite foreign key is MATCH FULL.
+    db.execute(
+        update(Transaction)
+        .where(Transaction.sharing_group_id == group_id)
+        .values(sharing_group_id=None, sharing_period_id=None)
+    )
+    db.execute(
+        update(RecurringTransaction)
+        .where(RecurringTransaction.sharing_group_id == group_id)
+        .values(sharing_group_id=None)
     )

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
-    SharingIncomeAllocationWrite
+    SharingIncomeAllocationWrite, SharingTransactionsWrite, SharingTransactionsChangedOut
 
 import app.repositories.sharing as sharing_repo
 import app.repositories.users as user_repo
@@ -101,13 +101,13 @@ def delete_sharing_group(
         user_id: int,
         public_id: UUID,
 ) -> None:
-    group = sharing_repo.get_accessible_sharing_group(db, user_id=user_id, public_id=public_id)
+    # Locked: a booking must not slip in between the checks and the deletion.
+    group = sharing_repo.get_accessible_sharing_group(db, user_id=user_id, public_id=public_id, for_update=True)
     member = _find_membership(group, user_id)
-    if group is None:
-        raise NotFoundError("Sharing group not found")
+    sharing_domain.ensure_can_delete_sharing_group(member, group, [period.status for period in group.periods])
 
-    sharing_repo.delete_income_allocations(db, group.id)
-    sharing_domain.ensure_can_delete_sharing_group(member, group)
+    sharing_repo.delete_income_allocations(db, group.id)  # member_id is RESTRICT: they must go before the members
+    sharing_repo.detach_group_transactions(db, group.id)
     sharing_repo.delete_sharing_group(db, group=group)
     db.commit()
 
@@ -381,3 +381,90 @@ def delete_income_allocation(
 
     db.delete(allocation)
     db.commit()
+
+
+def _get_group_for_transaction_links(
+        db: Session, user_id: int, group_public_id: UUID,
+) -> tuple[SharingGroup, SharingGroupMember]:
+    """The locked group and the caller's membership, once the caller is allowed to link transactions."""
+    group = sharing_repo.get_accessible_sharing_groups(db, user_id, [group_public_id], for_update=True)[group_public_id]
+    actor = _find_membership(group, user_id)
+    sharing_domain.ensure_can_manage_shared_transactions(actor.status, archived=group.archived_at is not None)
+    return group, actor
+
+
+def link_transactions_to_group(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingTransactionsWrite,
+) -> SharingTransactionsChangedOut:
+    """
+    Books existing expenses of the caller in the group, as at creation: each goes to the open period of
+    its date and the caller is the payer. All or nothing; what is already in the group is left alone.
+    """
+    group, actor = _get_group_for_transaction_links(db, user_id, group_public_id)
+    transactions = transaction_repo.get_accessible_transactions(
+        db, user_id, payload.transaction_public_ids, for_update=True,
+    )
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+
+    plan = []
+    for transaction in transactions:
+        sharing_domain.ensure_shareable_transaction(transaction.kind)
+        sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
+        sharing_domain.ensure_not_shared_elsewhere(transaction.sharing_group_id, group.id)
+        if transaction.sharing_group_id == group.id:
+            continue
+        period = sharing_domain.pick_booking_period(open_periods, transaction.booked_on)
+        sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in period.terms.shares])
+        plan.append((transaction, period))
+
+    for transaction, period in plan:  # nothing is written before every transaction passed
+        # Written together: the composite foreign key is MATCH FULL.
+        transaction.sharing_group_id = group.id
+        transaction.sharing_period_id = period.id
+        for posting in transaction.postings:
+            if posting.account_id is not None:
+                posting.attributed_to_id = user_id
+
+    changed = [transaction.public_id for transaction, _ in plan]  # read before the commit expires the objects
+    db.commit()
+    return SharingTransactionsChangedOut(transaction_public_ids=changed)
+
+
+def unlink_transactions_from_group(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingTransactionsWrite,
+) -> SharingTransactionsChangedOut:
+    """Takes expenses out of the group, payer included. Refused once their period is closed."""
+    group, _ = _get_group_for_transaction_links(db, user_id, group_public_id)
+    transactions = transaction_repo.get_accessible_transactions(
+        db, user_id, payload.transaction_public_ids, for_update=True,
+    )
+    statuses = sharing_repo.load_period_statuses(
+        db, {transaction.sharing_period_id for transaction in transactions if transaction.sharing_period_id}
+    )
+
+    to_unlink = []
+    for transaction in transactions:
+        sharing_domain.ensure_not_shared_elsewhere(transaction.sharing_group_id, group.id)
+        if transaction.sharing_group_id is None:
+            continue
+        sharing_domain.ensure_sharing_period_open(statuses[transaction.sharing_period_id])
+        to_unlink.append(transaction)
+
+    for transaction in to_unlink:
+        transaction.sharing_group_id = None
+        transaction.sharing_period_id = None
+        for posting in transaction.postings:
+            if posting.account_id is not None:
+                posting.attributed_to_id = None
+
+    changed = [transaction.public_id for transaction in to_unlink]
+    db.commit()
+    return SharingTransactionsChangedOut(transaction_public_ids=changed)

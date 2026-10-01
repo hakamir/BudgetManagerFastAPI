@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Sequence, Collection
 from datetime import date
 from uuid import UUID
 
@@ -129,3 +129,27 @@ def load_transaction_page(
     ).all()
 
     return total, transactions
+
+
+def get_accessible_transactions(
+        db: Session, user_id: int, public_ids: Collection[UUID], *, for_update: bool = False,
+) -> list[Transaction]:
+    """
+    Transactions in the order of `public_ids`, with their postings. All or nothing: one missing or
+    inaccessible transaction is a 404 for the whole batch. Locked in id order when `for_update`.
+    """
+    wanted = list(dict.fromkeys(public_ids))
+    stmt = (
+        select(Transaction)
+        .where(Transaction.public_id.in_(wanted), can_access_transaction(user_id))
+        .options(selectinload(Transaction.postings))
+        .order_by(Transaction.id)
+        .execution_options(populate_existing=True)
+    )
+    if for_update:
+        stmt = stmt.with_for_update(of=Transaction)
+
+    found = {transaction.public_id: transaction for transaction in db.scalars(stmt)}
+    if len(found) != len(wanted):
+        raise NotFoundError("Transaction not found")
+    return [found[public_id] for public_id in wanted]

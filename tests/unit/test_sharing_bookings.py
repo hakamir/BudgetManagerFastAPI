@@ -7,9 +7,11 @@ from pydantic import ValidationError
 from app.domain.errors import ConflictError, InvalidInputError
 from app.domain.sharing import (
     ensure_can_book_shared_transaction, ensure_matches_group_currency, ensure_payer_has_share,
-    ensure_sharing_period_open, pick_booking_period,
+    ensure_sharing_period_open, pick_booking_period, ensure_shareable_transaction, ensure_not_shared_elsewhere,
+    ensure_can_delete_sharing_group,
 )
-from app.models import SharingMemberStatus, SharingPeriod, SharingPeriodStatus, TransactionKind
+from app.models import SharingMemberStatus, SharingPeriod, SharingPeriodStatus, TransactionKind, SharingGroup, \
+    SharingGroupMember
 from app.schemas.transaction import TransactionEntryWrite
 
 OPEN = SharingPeriodStatus.OPEN
@@ -83,3 +85,24 @@ def test_an_expense_can_carry_a_group():
 def test_an_income_cannot_carry_a_group():
     with pytest.raises(ValidationError):
         TransactionEntryWrite(**_entry(TransactionKind.INCOME, sharing_group_public_id=uuid4()))
+
+
+@pytest.mark.parametrize("kind", [TransactionKind.INCOME, TransactionKind.TRANSFER])
+def test_only_expenses_are_shareable(kind):
+    ensure_shareable_transaction(TransactionKind.EXPENSE)
+    with pytest.raises(InvalidInputError):
+        ensure_shareable_transaction(kind)
+
+
+def test_a_transaction_belongs_to_at_most_one_group():
+    ensure_not_shared_elsewhere(None, 1)
+    ensure_not_shared_elsewhere(1, 1)
+    with pytest.raises(ConflictError):
+        ensure_not_shared_elsewhere(2, 1)
+
+
+def test_deleting_a_group_needs_only_open_periods():
+    group, creator = SharingGroup(created_by_id=1), SharingGroupMember(user_id=1)
+    ensure_can_delete_sharing_group(creator, group, [SharingPeriodStatus.OPEN])
+    with pytest.raises(ConflictError):
+        ensure_can_delete_sharing_group(creator, group, [SharingPeriodStatus.OPEN, SharingPeriodStatus.CLOSED])

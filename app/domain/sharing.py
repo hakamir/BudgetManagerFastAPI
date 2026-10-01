@@ -10,7 +10,7 @@ from dateutil.relativedelta import relativedelta
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
     TransactionKind, SharingGroupMember
-from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError
+from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 
 
 @dataclass(frozen=True)
@@ -502,9 +502,33 @@ def ensure_income_allocations_still_valid(kind: TransactionKind, amount: Decimal
         raise ConflictError("The income cannot drop below the amount allocated to a sharing group")
 
 
-def ensure_can_delete_sharing_group(member: SharingGroupMember | None, group: SharingGroup) -> None:
-    """A sharing group can only be deleted by the creator and if no period is open."""
+def ensure_can_delete_sharing_group(
+        member: SharingGroupMember | None,
+        group: SharingGroup,
+        period_statuses: Iterable[SharingPeriodStatus],
+) -> None:
+    """Only the creator deletes a group, and only while no period was closed: closed periods hold frozen balances."""
     if member is None:
-        raise ForbiddenError("Sharing group not found")
+        raise NotFoundError("Sharing group not found")
     if group.created_by_id != member.user_id:
         raise ForbiddenError("Only the creator of a sharing group can delete it")
+    if any(status is not SharingPeriodStatus.OPEN for status in period_statuses):
+        raise ConflictError("A group with closed periods cannot be deleted: archive it instead")
+
+
+def ensure_can_manage_shared_transactions(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can link or unlink transactions")
+
+
+def ensure_shareable_transaction(kind: TransactionKind) -> None:
+    if kind is not TransactionKind.EXPENSE:
+        raise InvalidInputError("Only an expense can belong to a sharing group")
+
+
+def ensure_not_shared_elsewhere(current_group_id: int | None, group_id: int) -> None:
+    """A transaction belongs to at most one group: moving it means unlinking it first."""
+    if current_group_id is not None and current_group_id != group_id:
+        raise ConflictError("This transaction belongs to another sharing group")
