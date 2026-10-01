@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from app.models import Account, Category, Transaction, TransactionKind
 from app.schemas.responses.transactions import SearchMatchField, TransactionSearchResultOut
-from app.schemas.transaction import RecurringTransactionSummary, TransactionOut
+from app.schemas.transaction import RecurringTransactionSummary, TransactionOut, IncomeAllocationSummary
 from app.serializers.accounts import serialize_account_item
 from app.serializers.categories import serialize_category
 
@@ -64,6 +64,10 @@ def serialize_transaction(transaction: Transaction, locale: str, viewer_user_id:
         ),
         sharing_group_public_id=transaction.sharing_group.public_id if transaction.sharing_group else None,
         paid_by_user_public_id=payer.public_id if payer else None,
+        sharing_income_allocations=[
+            IncomeAllocationSummary(group_public_id=allocation.group.public_id, amount=allocation.amount)
+            for allocation in transaction.sharing_income_allocations
+        ],
         created_at=transaction.created_at,
         updated_at=transaction.updated_at,
     )

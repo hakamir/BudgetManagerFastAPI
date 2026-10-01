@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.domain.errors import NotFoundError
-from app.models import Transaction, Posting, Category, CategoryGroup, Account, SharingGroup
+from app.models import Transaction, Posting, Category, CategoryGroup, Account, SharingGroup, SharingIncomeAllocation
 from app.repositories.access import can_access_transaction, can_view_group_transaction
 
 
@@ -24,6 +24,7 @@ def transaction_load_options() -> tuple[ORMOption, ...]:
         category.joinedload(Category.icon),
         selectinload(Transaction.recurring_transaction),
         selectinload(Transaction.sharing_group),
+        selectinload(Transaction.sharing_income_allocations).selectinload(SharingIncomeAllocation.group),
     )
 
 

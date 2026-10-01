@@ -8,11 +8,19 @@ from sqlalchemy.orm import Session
 
 from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
 from app.domain.transaction_search import parse_search_terms
+from app.domain.sharing import (
+    ensure_can_book_shared_transaction, ensure_matches_group_currency, ensure_payer_has_share,
+    ensure_sharing_period_open, pick_booking_period, ensure_income_allocations_still_valid
+)
+
 from app.models import Account, Category, Posting, Transaction
-from app.repositories import transaction_search as search_repo
-from app.repositories import transactions as transaction_repo
-from app.repositories.accounts import get_accessible_accounts
-from app.repositories.categories import get_accessible_categories
+
+import app.repositories.transaction_search as search_repo
+import app.repositories.transactions as transaction_repo
+import app.repositories.accounts as accounts_repo
+import app.repositories.categories as categories_repo
+import app.repositories.sharing as sharing_repo
+
 from app.schemas.responses.transactions import TransactionListResponse, TransactionSearchResponse
 from app.schemas.transaction import (
     TransactionCreate,
@@ -23,11 +31,6 @@ from app.schemas.transaction import (
 )
 from app.serializers.transactions import serialize_search_result, serialize_transaction, serialize_transactions
 
-from app.domain.sharing import (
-    ensure_can_book_shared_transaction, ensure_matches_group_currency, ensure_payer_has_share,
-    ensure_sharing_period_open, pick_booking_period,
-)
-from app.repositories import sharing as sharing_repo
 
 # ---------------------------------------------------------------------------
 # Postings
@@ -59,8 +62,8 @@ def _resolve_references(db: Session, user_id: int, items: Iterable[TransactionCr
                 raise ValueError(f"Unsupported payload type: {type(item)}")
 
     return _References(
-        accounts=get_accessible_accounts(db, user_id, account_ids),
-        categories=get_accessible_categories(db, user_id, category_ids),
+        accounts=accounts_repo.get_accessible_accounts(db, user_id, account_ids),
+        categories=categories_repo.get_accessible_categories(db, user_id, category_ids),
     )
 
 
@@ -263,6 +266,9 @@ def update_transaction(
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
+    ensure_income_allocations_still_valid(
+        payload.kind, payload.amount, [allocation.amount for allocation in transaction.sharing_income_allocations],
+    )
 
     current_payer = next((p.attributed_to_id for p in transaction.postings if p.account_id is not None), None)
     keep_payer = (

@@ -1,0 +1,187 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
+from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind
+from app.models.category import CategoryType
+from app.repositories import sharing as sharing_repo
+from app.schemas.sharing import SharingGroupWrite, SharingIncomeAllocationWrite, SharingTermsWrite
+from app.schemas.transaction import TransactionEntryWrite
+from app.services import sharing as sharing_service
+from app.services.transactions import create_transactions, delete_transaction, get_transaction, update_transaction
+from tests.factories import make_account, make_category, make_user
+
+TODAY = date(2026, 9, 15)
+NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
+LOCALE = "en-US"
+
+
+@pytest.fixture
+def alice(db):
+    return make_user(db, "alice@example.test")
+
+
+@pytest.fixture
+def bob(db):
+    return make_user(db, "bob@example.test")
+
+
+@pytest.fixture
+def group(db, alice) -> SharingGroup:
+    out = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="Home", currency="EUR"), today=TODAY, now=NOW,
+    )
+    return db.scalars(select(SharingGroup).where(SharingGroup.public_id == out.public_id)).one()
+
+
+def _join(db, group, user, status=SharingMemberStatus.ACTIVE):
+    sharing_repo.add_sharing_group_member(
+        db, group_id=group.id, user_id=user.id, status=status,
+        joined_at=None if status is SharingMemberStatus.INVITED else NOW,
+    )
+
+
+def _transaction(db, user, *, kind=TransactionKind.INCOME, amount="2000", account=None,
+                 booked_on=date(2026, 9, 10), currency="EUR"):
+    category_type = CategoryType.INCOME if kind is TransactionKind.INCOME else CategoryType.EXPENSE
+    account = account or make_account(db, user)
+    [created] = create_transactions(db, user.id, [TransactionEntryWrite(
+        kind=kind, amount=Decimal(amount), currency=currency, label="Salary", booked_on=booked_on,
+        account_public_id=account.public_id,
+        category_public_id=make_category(db, category_type=category_type).public_id,
+    )], LOCALE)
+    return created
+
+
+def _allocate(db, user, group, transaction, amount="1500"):
+    return sharing_service.update_income_allocation(
+        db, user_id=user.id, group_public_id=group.public_id, transaction_public_id=transaction.public_id,
+        payload=SharingIncomeAllocationWrite(amount=Decimal(amount)),
+    )
+
+
+def _list(db, user, group):
+    return sharing_service.list_income_allocations(db, user_id=user.id, group_public_id=group.public_id)
+
+
+def test_an_income_is_allocated_and_linked_to_its_transaction(db, alice, group):
+    salary = _transaction(db, alice)
+
+    out = _allocate(db, alice, group, salary)
+
+    assert (out.amount, out.income_amount, out.transaction_public_id) == (
+        Decimal("1500"), Decimal("2000"), salary.public_id)
+    [link] = get_transaction(db, alice.id, salary.public_id, LOCALE).sharing_income_allocations
+    assert (link.group_public_id, link.amount) == (group.public_id, Decimal("1500"))
+
+
+def test_allocating_again_replaces_the_amount(db, alice, group):
+    salary = _transaction(db, alice)
+    _allocate(db, alice, group, salary, "1500")
+    _allocate(db, alice, group, salary, "1000")
+
+    [only] = _list(db, alice, group)
+    assert only.amount == Decimal("1000")
+
+
+def test_the_allocation_cannot_exceed_the_income(db, alice, group):
+    with pytest.raises(InvalidInputError):
+        _allocate(db, alice, group, _transaction(db, alice), "2000.01")
+
+
+def test_only_an_income_can_be_allocated(db, alice, group):
+    with pytest.raises(InvalidInputError):
+        _allocate(db, alice, group, _transaction(db, alice, kind=TransactionKind.EXPENSE))
+
+
+def test_the_currency_must_match_the_group(db, alice, group):
+    with pytest.raises(InvalidInputError):
+        _allocate(db, alice, group, _transaction(db, alice, currency="USD"))
+
+
+def test_someone_elses_income_is_a_404(db, alice, bob, group):
+    _join(db, group, bob)
+
+    with pytest.raises(NotFoundError):
+        _allocate(db, bob, group, _transaction(db, alice))
+
+
+def test_an_invited_member_cannot_allocate(db, alice, bob, group):
+    _join(db, group, bob, SharingMemberStatus.INVITED)
+
+    with pytest.raises(ConflictError):
+        _allocate(db, bob, group, _transaction(db, bob))
+
+
+def test_a_co_holder_cannot_take_over_an_allocated_income(db, alice, bob, group):
+    _join(db, group, bob)
+    salary = _transaction(db, alice, account=make_account(db, alice, bob))  # joint account
+    _allocate(db, alice, group, salary)
+
+    with pytest.raises(ConflictError):
+        _allocate(db, bob, group, salary, "100")
+
+
+def test_deleting_an_allocation_is_reserved_to_its_owner(db, alice, bob, group):
+    _join(db, group, bob)
+    salary = _transaction(db, alice, account=make_account(db, alice, bob))
+    _allocate(db, alice, group, salary)
+
+    with pytest.raises(NotFoundError):
+        sharing_service.delete_income_allocation(
+            db, user_id=bob.id, group_public_id=group.public_id, transaction_public_id=salary.public_id)
+
+    sharing_service.delete_income_allocation(
+        db, user_id=alice.id, group_public_id=group.public_id, transaction_public_id=salary.public_id)
+    assert _list(db, alice, group) == []
+
+
+def test_the_list_only_returns_the_callers_allocations(db, alice, bob, group):
+    _join(db, group, bob)
+    _allocate(db, alice, group, _transaction(db, alice))
+    _allocate(db, bob, group, _transaction(db, bob), "800")
+
+    assert [item.amount for item in _list(db, bob, group)] == [Decimal("800")]
+
+
+def test_an_allocated_income_keeps_its_kind_and_cover(db, alice, group):
+    account = make_account(db, alice)
+    salary = _transaction(db, alice, account=account)
+    _allocate(db, alice, group, salary, "1500")
+    category = make_category(db, category_type=CategoryType.INCOME)
+
+    def replacement(amount):
+        return TransactionEntryWrite(
+            kind=TransactionKind.INCOME, amount=Decimal(amount), currency="EUR", label="Salary",
+            booked_on=date(2026, 9, 10), account_public_id=account.public_id, category_public_id=category.public_id,
+        )
+
+    with pytest.raises(ConflictError):
+        update_transaction(db, alice.id, salary.public_id, replacement("1000"), LOCALE)
+    update_transaction(db, alice.id, salary.public_id, replacement("1800"), LOCALE)
+
+
+def test_deleting_the_income_removes_its_allocation(db, alice, group):
+    salary = _transaction(db, alice)
+    _allocate(db, alice, group, salary)
+
+    delete_transaction(db, alice.id, salary.public_id)
+
+    assert _list(db, alice, group) == []
+
+
+def test_a_prorata_proposal_reads_the_allocated_incomes(db, alice, bob, group):
+    _join(db, group, bob)
+    _allocate(db, alice, group, _transaction(db, alice))
+
+    out = sharing_service.propose_sharing_terms(
+        db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
+        payload=SharingTermsWrite(
+            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1),
+    )
+
+    incomes = {share.user_public_id: share.declared_income for share in out.pending_terms.shares}
+    assert incomes == {alice.public_id: Decimal("1500"), bob.public_id: Decimal("0")}

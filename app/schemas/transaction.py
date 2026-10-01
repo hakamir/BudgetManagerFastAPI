@@ -87,6 +87,11 @@ class RecurringTransactionSummary(BaseModel):
     label: str
 
 
+class IncomeAllocationSummary(BaseModel):
+    group_public_id: UUID
+    amount: Decimal
+
+
 class TransactionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -123,6 +128,8 @@ class TransactionOut(BaseModel):
 
     sharing_group_public_id: UUID | None = None
     paid_by_user_public_id: UUID | None = None
+    # Incomes only: the part of this income counted in the income_prorata split of each group.
+    sharing_income_allocations: list[IncomeAllocationSummary] = Field(default_factory=list)
 
     created_at: datetime
     updated_at: datetime

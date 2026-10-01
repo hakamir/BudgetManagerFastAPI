@@ -7,19 +7,26 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
-    SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite
+    SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
+    SharingIncomeAllocationWrite
+
 import app.repositories.sharing as sharing_repo
-from app.serializers.sharing import serialize_sharing_group
+import app.repositories.users as user_repo
+import app.repositories.transactions as transaction_repo
+
+from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
+
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
     SharingPeriod, SharingTerms, SharingSplitMode
+
 from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
     ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
     resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
     decide_terms, ensure_can_vote_on_terms, is_terms_stale, cancel_stale_pending_terms, \
     ensure_payers_have_share, rebase_open_period, build_requested_shares, income_reference_window, \
-    resolve_zero_income_policy
+    resolve_zero_income_policy, build_income_amount, ensure_allocation_owner, ensure_allocation_within_income, \
+    ensure_can_allocate_income, ensure_income_transaction, ensure_matches_group_currency
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
-import app.repositories.users as user_repo
 
 
 def list_sharing_groups(db: Session, user_id: int, today: date | None = None) -> list[SharingGroupOut]:
@@ -305,3 +312,61 @@ def _settle_terms(
 
     terms.status = decision
     terms.decided_at = now
+
+
+def list_income_allocations(db: Session, *, user_id: int, group_public_id: UUID) -> list[SharingIncomeAllocationOut]:
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
+    actor = _find_membership(group, user_id)
+    return [
+        serialize_income_allocation(allocation)
+        for allocation in sharing_repo.list_income_allocations(db, group.id, actor.id)
+    ]
+
+
+def update_income_allocation(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        transaction_public_id: UUID,
+        payload: SharingIncomeAllocationWrite,
+) -> SharingIncomeAllocationOut:
+    """Create or replace (PUT) the part of one of the caller's incomes counted in the group's prorata split."""
+    # Locked like propose: a proposal must not read the allocations while they change.
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
+
+    # 404 unless the caller holds one of the accounts of this transaction.
+    transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
+    ensure_income_transaction(transaction.kind)
+    ensure_matches_group_currency(transaction.currency, group.currency)
+    ensure_allocation_within_income(payload.amount, build_income_amount(transaction.postings))
+
+    allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
+    if allocation is None:
+        allocation = sharing_repo.add_income_allocation(
+            db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id, amount=payload.amount,
+        )
+    else:
+        ensure_allocation_owner(allocation.member_id, actor.id)
+        allocation.amount = payload.amount
+
+    db.commit()
+    return serialize_income_allocation(allocation)
+
+
+def delete_income_allocation(
+        db: Session, *, user_id: int, group_public_id: UUID, transaction_public_id: UUID,
+) -> None:
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
+
+    transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
+    allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
+    if allocation is None or allocation.member_id != actor.id:
+        raise NotFoundError("Income allocation not found")
+
+    db.delete(allocation)
+    db.commit()

@@ -8,7 +8,8 @@ from uuid import UUID
 from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
-    SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy
+    SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
+    TransactionKind
 from app.domain.errors import ConflictError, InvalidInputError
 
 
@@ -461,3 +462,41 @@ def ensure_sharing_period_open(status: SharingPeriodStatus) -> None:
     """A closed period locks its transactions: its balances are frozen."""
     if status is not SharingPeriodStatus.OPEN:
         raise ConflictError("This transaction belongs to a closed sharing period")
+
+
+def build_income_amount(postings: Iterable[Posting]) -> Decimal:
+    """Amount of an income: what its account leg credits (the category leg is the mirror image)."""
+    return sum((posting.amount for posting in postings if posting.account_id is not None), ZERO)
+
+
+def ensure_can_allocate_income(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can allocate incomes")
+
+
+def ensure_income_transaction(kind: TransactionKind) -> None:
+    if kind is not TransactionKind.INCOME:
+        raise InvalidInputError("Only an income can be allocated to a sharing group")
+
+
+def ensure_allocation_within_income(amount: Decimal, income_amount: Decimal) -> None:
+    if amount > income_amount:
+        raise InvalidInputError("The allocated amount cannot exceed the income")
+
+
+def ensure_allocation_owner(allocation_member_id: int, actor_member_id: int) -> None:
+    """A joint-account co-holder may see the income, but only whoever allocated it can change it."""
+    if allocation_member_id != actor_member_id:
+        raise ConflictError("This income is already allocated to the group by another member")
+
+
+def ensure_income_allocations_still_valid(kind: TransactionKind, amount: Decimal, allocated: Sequence[Decimal]) -> None:
+    """An income feeding sharing groups keeps its kind and keeps covering what was allocated."""
+    if not allocated:
+        return
+    if kind is not TransactionKind.INCOME:
+        raise ConflictError("This income feeds a sharing group: remove its allocations first")
+    if amount < max(allocated):
+        raise ConflictError("The income cannot drop below the amount allocated to a sharing group")

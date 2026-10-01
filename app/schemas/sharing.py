@@ -148,3 +148,18 @@ class SharingTermsVoteWrite(BaseModel):
     model_config = {"extra": "forbid"}
 
     approved: bool
+
+
+class SharingIncomeAllocationWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class SharingIncomeAllocationOut(BaseModel):
+    transaction_public_id: UUID
+    label: str
+    booked_on: date
+    income_amount: Decimal
+    amount: Decimal
+    created_at: datetime

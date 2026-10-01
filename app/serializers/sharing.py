@@ -3,12 +3,12 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
-from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, User
+from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, SharingIncomeAllocation
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
-    SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut
+    SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut, SharingIncomeAllocationOut
 from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids, \
     pick_upcoming_terms, build_excluded_member_ids
-from app.domain.sharing import build_split_weights, build_balance_lines
+from app.domain.sharing import build_split_weights, build_balance_lines, build_income_amount
 
 
 def serialize_sharing_member(member: SharingGroupMember, current_user_id: int) -> SharingMemberOut:
@@ -167,3 +167,15 @@ def serialize_sharing_balances(
             net_amount=balance.net_amount,
         ) for balance in balances
     ]
+
+
+def serialize_income_allocation(allocation: SharingIncomeAllocation) -> SharingIncomeAllocationOut:
+    transaction = allocation.transaction
+    return SharingIncomeAllocationOut(
+        transaction_public_id=transaction.public_id,
+        label=transaction.label,
+        booked_on=transaction.booked_on,
+        income_amount=build_income_amount(transaction.postings),
+        amount=allocation.amount,
+        created_at=allocation.created_at,
+    )

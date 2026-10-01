@@ -309,3 +309,33 @@ def lock_sharing_group(db: Session, group_id: int) -> None:
 
 def find_period_status(db: Session, period_id: int) -> SharingPeriodStatus | None:
     return db.scalar(select(SharingPeriod.status).where(SharingPeriod.id == period_id))
+
+
+def find_income_allocation(db: Session, group_id: int, transaction_id: int) -> SharingIncomeAllocation | None:
+    return db.scalar(
+        select(SharingIncomeAllocation).where(
+            SharingIncomeAllocation.group_id == group_id,
+            SharingIncomeAllocation.transaction_id == transaction_id,
+        )
+    )
+
+
+def add_income_allocation(
+        db: Session, *, group_id: int, member_id: int, transaction_id: int, amount: Decimal,
+) -> SharingIncomeAllocation:
+    allocation = SharingIncomeAllocation(
+        group_id=group_id, member_id=member_id, transaction_id=transaction_id, amount=amount,
+    )
+    db.add(allocation)
+    db.flush()
+    return allocation
+
+
+def list_income_allocations(db: Session, group_id: int, member_id: int) -> Sequence[SharingIncomeAllocation]:
+    return db.scalars(
+        select(SharingIncomeAllocation)
+        .join(SharingIncomeAllocation.transaction)
+        .where(SharingIncomeAllocation.group_id == group_id, SharingIncomeAllocation.member_id == member_id)
+        .options(selectinload(SharingIncomeAllocation.transaction).selectinload(Transaction.postings))
+        .order_by(Transaction.booked_on.desc(), SharingIncomeAllocation.id.desc())
+    ).all()

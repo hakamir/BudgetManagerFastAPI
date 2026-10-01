@@ -6,10 +6,12 @@ from starlette import status
 
 from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
-    respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms
+    respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms, update_income_allocation, \
+    list_income_allocations, delete_income_allocation
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
-    SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite
+    SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
+    SharingIncomeAllocationWrite
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -96,7 +98,8 @@ def propose_user_sharing_terms(
     )
 
 
-@router.post("/groups/{public_id}/terms/{terms_public_id}/votes", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+@router.post("/groups/{public_id}/terms/{terms_public_id}/votes", response_model=SharingGroupOut,
+             status_code=status.HTTP_201_CREATED)
 def vote_user_sharing_terms(
         public_id: UUID,
         terms_public_id: UUID,
@@ -110,4 +113,41 @@ def vote_user_sharing_terms(
         group_public_id=public_id,
         terms_public_id=terms_public_id,
         payload=payload,
+    )
+
+
+@router.get("/groups/{public_id}/income-allocations", response_model=list[SharingIncomeAllocationOut])
+def list_user_income_allocations(
+        public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> list[SharingIncomeAllocationOut]:
+    return list_income_allocations(db, user_id=current_user.id, group_public_id=public_id)
+
+
+@router.put("/groups/{public_id}/income-allocations/{transaction_public_id}",
+            response_model=SharingIncomeAllocationOut)
+def put_user_income_allocation(
+        public_id: UUID,
+        transaction_public_id: UUID,
+        payload: SharingIncomeAllocationWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingIncomeAllocationOut:
+    return update_income_allocation(
+        db, user_id=current_user.id, group_public_id=public_id,
+        transaction_public_id=transaction_public_id, payload=payload,
+    )
+
+
+@router.delete("/groups/{public_id}/income-allocations/{transaction_public_id}",
+               status_code=status.HTTP_204_NO_CONTENT)
+def remove_user_income_allocation(
+        public_id: UUID,
+        transaction_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> None:
+    delete_income_allocation(
+        db, user_id=current_user.id, group_public_id=public_id, transaction_public_id=transaction_public_id,
     )
