@@ -179,14 +179,20 @@ def list_transactions(
         booked_from: date | None = None,
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
+        sharing_group: UUID | None = None,
 ) -> TransactionListResponse:
+    if sharing_group is not None:
+        # 404 when the group is missing or the caller is not (or no longer) one of its members.
+        sharing_repo.get_accessible_sharing_groups(db, user_id, [sharing_group])
+
     total, transactions = transaction_repo.load_transaction_page(
         db, user_id, limit, offset,
         account=account, booked_from=booked_from, booked_to=booked_to,
-        category_group_public_ids=category_group_public_ids,
+        category_group_public_ids=category_group_public_ids, sharing_group=sharing_group,
     )
     return TransactionListResponse(
-        locale=locale, total=total, limit=limit, offset=offset, items=serialize_transactions(transactions, locale),
+        locale=locale, total=total, limit=limit, offset=offset,
+        items=serialize_transactions(transactions, locale, viewer_user_id=user_id),
     )
 
 

@@ -84,3 +84,20 @@ def can_access_sharing_group(user_id: int) -> ColumnElement[bool]:
     return SharingGroup.members.any(
         and_(SharingGroupMember.user_id == user_id, SharingGroupMember.status != SharingMemberStatus.LEFT)
     )
+
+
+def can_view_group_transaction(user_id: int) -> ColumnElement[bool]:
+    """
+    A shared transaction is visible to the active members of its group, whether they hold its
+    account. Only used by the `?sharing_group=` listing: can_access_transaction (which feeds the
+    analytics) is deliberately left untouched.
+    """
+    return (
+        select(SharingGroupMember.id)
+        .where(
+            SharingGroupMember.group_id == Transaction.sharing_group_id,
+            SharingGroupMember.user_id == user_id,
+            SharingGroupMember.status == SharingMemberStatus.ACTIVE,
+        )
+        .exists()
+    )

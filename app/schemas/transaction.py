@@ -122,6 +122,7 @@ class TransactionOut(BaseModel):
     recurring_transaction: RecurringTransactionSummary | None = None
 
     sharing_group_public_id: UUID | None = None
+    paid_by_user_public_id: UUID | None = None
 
     created_at: datetime
     updated_at: datetime

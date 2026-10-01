@@ -35,9 +35,17 @@ def decompose_postings(transaction: Transaction) -> PostingLegs:
     return PostingLegs(abs(category_leg.amount), account_legs[0].account, None, category_leg.category)
 
 
-def serialize_transaction(transaction: Transaction, locale: str) -> TransactionOut:
+def _hides_account(transaction: Transaction, account: Account, viewer_user_id: int | None) -> bool:
+    """A group member who holds no account of a shared expense sees what was paid, not where from."""
+    if viewer_user_id is None or transaction.sharing_group_id is None:
+        return False
+    return all(holder.user_id != viewer_user_id for holder in account.holders)
+
+
+def serialize_transaction(transaction: Transaction, locale: str, viewer_user_id: int | None = None) -> TransactionOut:
     legs = decompose_postings(transaction)
     recurring = transaction.recurring_transaction
+    payer = next((p.attributed_to for p in transaction.postings if p.account is not None and p.attributed_to), None)
 
     return TransactionOut(
         public_id=transaction.public_id,
@@ -47,21 +55,24 @@ def serialize_transaction(transaction: Transaction, locale: str) -> TransactionO
         label=transaction.label,
         description=transaction.description,
         booked_on=transaction.booked_on,
-        # None as well when the category has neither the requested nor the fallback translation.
         category=serialize_category(legs.category, locale) if legs.category else None,
-        account=serialize_account_item(legs.account),
+        account=None if _hides_account(transaction, legs.account, viewer_user_id)
+        else serialize_account_item(legs.account),
         counterparty_account=serialize_account_item(legs.counterparty_account) if legs.counterparty_account else None,
         recurring_transaction=(
             RecurringTransactionSummary(public_id=recurring.public_id, label=recurring.label) if recurring else None
         ),
         sharing_group_public_id=transaction.sharing_group.public_id if transaction.sharing_group else None,
+        paid_by_user_public_id=payer.public_id if payer else None,
         created_at=transaction.created_at,
         updated_at=transaction.updated_at,
     )
 
 
-def serialize_transactions(transactions: Iterable[Transaction], locale: str) -> list[TransactionOut]:
-    return [serialize_transaction(transaction, locale) for transaction in transactions]
+def serialize_transactions(
+        transactions: Iterable[Transaction], locale: str, viewer_user_id: int | None = None,
+) -> list[TransactionOut]:
+    return [serialize_transaction(transaction, locale, viewer_user_id) for transaction in transactions]
 
 
 def serialize_search_result(

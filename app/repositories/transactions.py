@@ -7,15 +7,18 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.domain.errors import NotFoundError
-from app.models import Transaction, Posting, Category, CategoryGroup, Account
-from app.repositories.access import can_access_transaction
+from app.models import Transaction, Posting, Category, CategoryGroup, Account, SharingGroup
+from app.repositories.access import can_access_transaction, can_view_group_transaction
 
 
 def transaction_load_options() -> tuple[ORMOption, ...]:
     """Everything serialize_transaction reads, loaded upfront instead of lazily per transaction."""
     category = selectinload(Transaction.postings).joinedload(Posting.category)
+    account = selectinload(Transaction.postings).joinedload(Posting.account)
     return (
-        selectinload(Transaction.postings).joinedload(Posting.account),
+        account,
+        account.selectinload(Account.holders),
+        selectinload(Transaction.postings).joinedload(Posting.attributed_to),
         category.joinedload(Category.group),
         category.joinedload(Category.translations),
         category.joinedload(Category.icon),
@@ -47,8 +50,8 @@ def load_transactions(db: Session, ids: Sequence[int]) -> dict[int, Transaction]
     round of queries. No access check: `ids` come from a query that already
     applied one, or from transactions just created.
 
-    populate_existing: objects already in the session (created, then expired by
-    the commit) are refreshed by this query instead of one refresh each.
+    populate_existing: this query refreshes objects already in the session (created, then expired by the commit)
+    instead of one refresh each.
     """
     if not ids:
         return {}
@@ -72,9 +75,16 @@ def load_transaction_page(
         booked_from: date | None = None,
         booked_to: date | None = None,
         category_group_public_ids: list[UUID] | None = None,
+        sharing_group: UUID | None = None,
 ) -> tuple[int, Sequence[Transaction]]:
     """(total matching the filters, page of transactions), most recent first."""
-    conditions = [can_access_transaction(user_id)]
+    if sharing_group is None:
+        conditions = [can_access_transaction(user_id)]
+    else:
+        conditions = [
+            can_view_group_transaction(user_id),
+            Transaction.sharing_group.has(SharingGroup.public_id == sharing_group),
+        ]
 
     if booked_from is not None:
         conditions.append(Transaction.booked_on >= booked_from)

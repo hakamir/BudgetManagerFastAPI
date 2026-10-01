@@ -6,6 +6,7 @@ these tests pin what the frontend receives so that move stays invisible.
 """
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -91,9 +92,11 @@ def test_transaction(client, db, user):
 
     assert body.keys() == {
         "public_id", "kind", "amount", "currency", "label", "description", "booked_on", "category", "account",
-        "counterparty_account", "recurring_transaction", "sharing_group_public_id", "created_at", "updated_at",
+        "counterparty_account", "recurring_transaction", "sharing_group_public_id", "paid_by_user_public_id",
+        "created_at", "updated_at",
     }
     assert body["sharing_group_public_id"] is None
+    assert body["paid_by_user_public_id"] is None
     assert body["account"] == {"public_id": str(account.public_id), "label": "Checking", "currency": "EUR"}
     assert body["category"] == {"public_id": str(category.public_id), "name": "Food", "icon": None}
     assert body["counterparty_account"] is None
@@ -188,3 +191,9 @@ def test_recurring(client, db, user):
 
     [revision] = client.get(f"/api/recurring/{body['public_id']}/revisions").json()
     assert revision.keys() == {"public_id", "effective_from", "amount"}
+
+
+def test_sharing_group_filter_of_an_unknown_group_is_a_404(client):
+    response = client.get("/api/transactions", params={**LOCALE, "sharing_group": str(uuid4())})
+
+    assert (response.status_code, response.json()) == (404, {"detail": "Sharing group not found"})

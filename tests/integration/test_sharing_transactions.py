@@ -12,8 +12,8 @@ from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
-from app.services.transactions import create_transactions, delete_transaction, update_transaction
-from tests.factories import make_account, make_category, make_user  # adapt the import path if needed
+from app.services.transactions import create_transactions, delete_transaction, update_transaction, list_transactions
+from tests.factories import make_account, make_category, make_user
 
 TODAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
@@ -164,3 +164,69 @@ def test_edit_keeps_the_payer_when_a_co_holder_edits(db, alice, bob, group, cate
 
     account_leg = next(p for p in _load(db, created).postings if p.account_id is not None)
     assert account_leg.attributed_to_id == alice.id
+
+
+def _join(db, group, user, status=SharingMemberStatus.ACTIVE):
+    sharing_repo.add_sharing_group_member(
+        db, group_id=group.id, user_id=user.id, status=status,
+        joined_at=None if status is SharingMemberStatus.INVITED else NOW,
+    )
+
+
+def _list(db, user, group):
+    return list_transactions(db, user.id, LOCALE, 50, 0, sharing_group=group.public_id)
+
+
+def test_a_member_sees_the_group_expenses_without_the_account(db, alice, bob, group, category):
+    _join(db, group, bob)
+    _book(db, alice, _expense(make_account(db, alice), category, group))
+
+    [item] = _list(db, bob, group).items
+
+    assert item.account is None
+    assert item.paid_by_user_public_id == alice.public_id
+    assert item.amount == Decimal("42")
+    assert item.sharing_group_public_id == group.public_id
+
+
+def test_the_holder_still_sees_the_account(db, alice, group, category):
+    account = make_account(db, alice)
+    _book(db, alice, _expense(account, category, group))
+
+    [item] = _list(db, alice, group).items
+
+    assert item.account.public_id == account.public_id
+
+
+def test_the_group_view_only_returns_that_groups_expenses(db, alice, bob, group, category):
+    _join(db, group, bob)
+    other = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="Other", currency="EUR"), today=TODAY, now=NOW,
+    )
+    account = make_account(db, alice)
+    mine = _book(db, alice, _expense(account, category, group))
+    _book(db, alice, _expense(account, category, other))
+    _book(db, alice, _expense(account, category))  # not shared
+
+    assert [item.public_id for item in _list(db, bob, group).items] == [mine.public_id]
+    with pytest.raises(NotFoundError):
+        _list(db, bob, other)
+
+
+def test_a_non_member_cannot_view_a_group(db, bob, group):
+    with pytest.raises(NotFoundError):
+        _list(db, bob, group)
+
+
+def test_an_invited_member_sees_no_expense(db, alice, bob, group, category):
+    _join(db, group, bob, SharingMemberStatus.INVITED)
+    _book(db, alice, _expense(make_account(db, alice), category, group))
+
+    assert _list(db, bob, group).items == []
+
+
+def test_shared_expenses_stay_out_of_the_regular_listing_of_non_holders(db, alice, bob, group, category):
+    _join(db, group, bob)
+    _book(db, alice, _expense(make_account(db, alice), category, group))
+
+    assert list_transactions(db, bob.id, LOCALE, 50, 0).total == 0
