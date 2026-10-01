@@ -230,7 +230,7 @@ def create_transactions(
             booked_on=item.booked_on,
             sharing_group_id=booking.group_id if booking else None,
             sharing_period_id=booking.period_id if booking else None,
-            postings=_build_postings(references, item),
+            postings=_build_postings(references, item, booking.payer_user_id if booking else None),
         )
         for item, booking in zip(payload, bookings, strict=True)
     ]
