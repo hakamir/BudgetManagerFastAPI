@@ -95,6 +95,23 @@ def create_sharing_group(
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
 
 
+def delete_sharing_group(
+        db: Session,
+        *,
+        user_id: int,
+        public_id: UUID,
+) -> None:
+    group = sharing_repo.get_accessible_sharing_group(db, user_id=user_id, public_id=public_id)
+    member = _find_membership(group, user_id)
+    if group is None:
+        raise NotFoundError("Sharing group not found")
+
+    sharing_repo.delete_income_allocations(db, group.id)
+    sharing_domain.ensure_can_delete_sharing_group(member, group)
+    sharing_repo.delete_sharing_group(db, group=group)
+    db.commit()
+
+
 def _find_membership(group: SharingGroup, user_id: int) -> SharingGroupMember | None:
     return next((member for member in group.members if member.user_id == user_id), None)
 

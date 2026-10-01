@@ -11,6 +11,10 @@ class DomainError(Exception):
         self.detail = detail
 
 
+class ForbiddenError(DomainError):
+    """The current user is not allowed to perform the operation."""
+
+
 class NotFoundError(DomainError):
     """Entity missing or not accessible -- the two are deliberately indistinguishable."""
 

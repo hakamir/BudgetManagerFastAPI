@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
@@ -121,6 +121,15 @@ def add_sharing_group(
     db.flush()
 
     return group
+
+
+def delete_sharing_group(
+        db: Session,
+        *,
+        group: SharingGroup,
+) -> None:
+    db.delete(group)
+    db.flush()
 
 
 def add_sharing_group_member(
@@ -339,3 +348,10 @@ def list_income_allocations(db: Session, group_id: int, member_id: int) -> Seque
         .options(selectinload(SharingIncomeAllocation.transaction).selectinload(Transaction.postings))
         .order_by(Transaction.booked_on.desc(), SharingIncomeAllocation.id.desc())
     ).all()
+
+
+def delete_income_allocations(db: Session, group_id: int) -> None:
+    db.execute(
+        delete(SharingIncomeAllocation)
+        .where(SharingIncomeAllocation.group_id == group_id)
+    )

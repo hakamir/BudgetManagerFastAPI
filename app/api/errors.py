@@ -3,9 +3,10 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from app.domain.errors import ConflictError, DomainError, InvalidInputError, NotFoundError
+from app.domain.errors import ConflictError, DomainError, InvalidInputError, NotFoundError, ForbiddenError
 
 _STATUS_BY_ERROR: dict[type[DomainError], int] = {
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ConflictError: status.HTTP_409_CONFLICT,
     InvalidInputError: status.HTTP_422_UNPROCESSABLE_CONTENT,

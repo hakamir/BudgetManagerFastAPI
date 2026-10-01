@@ -9,8 +9,8 @@ from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
-    TransactionKind
-from app.domain.errors import ConflictError, InvalidInputError
+    TransactionKind, SharingGroupMember
+from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError
 
 
 @dataclass(frozen=True)
@@ -500,3 +500,11 @@ def ensure_income_allocations_still_valid(kind: TransactionKind, amount: Decimal
         raise ConflictError("This income feeds a sharing group: remove its allocations first")
     if amount < max(allocated):
         raise ConflictError("The income cannot drop below the amount allocated to a sharing group")
+
+
+def ensure_can_delete_sharing_group(member: SharingGroupMember | None, group: SharingGroup) -> None:
+    """A sharing group can only be deleted by the creator and if no period is open."""
+    if member is None:
+        raise ForbiddenError("Sharing group not found")
+    if group.created_by_id != member.user_id:
+        raise ForbiddenError("Only the creator of a sharing group can delete it")

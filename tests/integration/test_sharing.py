@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select, event
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.errors import NotFoundError, ConflictError, InvalidInputError
+from app.domain.errors import NotFoundError, ConflictError, InvalidInputError, ForbiddenError
 from app.models import (
     Account,
     AccountHolder,
@@ -889,3 +889,33 @@ def test_immediate_proposal_is_refused_when_a_former_member_paid(db, group, alic
 
     with pytest.raises(ConflictError):
         propose(db, alice, group, apply_immediately=True)
+
+
+def test_delete_group_by_creator(db, alice, group):
+    sharing_service.delete_sharing_group(db=db, user_id=alice.id, public_id=group.public_id)
+
+    assert db.scalars(select(SharingGroup).where(SharingGroup.public_id == group.public_id)).first() is None
+
+
+def test_delete_group_by_non_creator_member_is_forbidden(db, alice, bob, group):
+    add_member(db, group, bob, SharingMemberStatus.ACTIVE)
+    with pytest.raises(ForbiddenError):
+        sharing_service.delete_sharing_group( db=db, user_id=bob.id, public_id=group.public_id)
+
+    assert db.scalars(select(SharingGroup).where(SharingGroup.public_id == group.public_id)).one()
+
+
+def test_delete_non_existing_group_returns_not_found(db, alice):
+    public_id = uuid.uuid4()
+
+    with pytest.raises(NotFoundError):
+        sharing_service.delete_sharing_group(db=db, user_id=alice.id, public_id=public_id)
+
+
+def test_delete_group_by_non_member_returns_not_found(db, alice, bob, group):
+    with pytest.raises(NotFoundError):
+        sharing_service.delete_sharing_group( db=db, user_id=bob.id, public_id=group.public_id)
+
+    assert db.scalars(
+        select(SharingGroup).where(SharingGroup.public_id == group.public_id)
+    ).one()

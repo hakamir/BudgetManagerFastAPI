@@ -7,7 +7,7 @@ from starlette import status
 from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
     respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms, update_income_allocation, \
-    list_income_allocations, delete_income_allocation
+    list_income_allocations, delete_income_allocation, delete_sharing_group
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
@@ -50,6 +50,19 @@ def create_user_sharing_groups(
         db=db,
         user_id=current_user.id,
         payload=payload,
+    )
+
+
+@router.delete("/groups/{public_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user_sharing_group(
+        public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> None:
+    delete_sharing_group(
+        db=db,
+        user_id=current_user.id,
+        public_id=public_id,
     )
 
 
