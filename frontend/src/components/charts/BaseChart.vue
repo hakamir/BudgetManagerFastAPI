@@ -4,7 +4,7 @@ import {useElementSize} from '@composables/useElementSize'
 import {linearScale, niceTicks, niceTimeTicks, dedupeByPixelGap, dedupeByLabel, addTimeUnit} from '@utils/charts/scales'
 import type {TimeUnit} from '@utils/charts/scales'
 import type {ChartSeries, Margin, PixelSeries, ScaleType, XValue, ActiveItem} from '@utils/charts/types'
-import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {Fullscreen} from "@lucide/vue";
 
 const props = withDefaults(
     defineProps<{
@@ -613,7 +613,7 @@ defineExpose({xScaleFn, yScaleFn, seriesWithPixels})
             class="absolute top-2 right-2 z-10 flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full
                    bg-zinc-900 text-white hover:opacity-80 transition"
         >
-          <LucideDynamicIcon name="fullscreen" :size="16"/>
+          <Fullscreen :size="16"/>
           Reset zoom
         </button>
       </Transition>

@@ -14,7 +14,7 @@
  * The parent component provides the content of the grid (days, months, or years) via the default slot.
  */
 import {ref} from 'vue'
-import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue"
+import {CalendarDays, ChevronLeft, ChevronRight} from '@lucide/vue'
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition"
 
 const props = withDefaults(
@@ -105,11 +105,8 @@ defineExpose({close})
                  focus:ring-2 focus:ring-orange-500/10
                  disabled:opacity-50 disabled:cursor-not-allowed"
       />
-
-      <LucideDynamicIcon
-          name="calendar-days"
-          :size="14"
-          class-name="absolute right-2 top-1/2 -translate-y-1/2
+      <CalendarDays :size="14"
+                    class="absolute right-2 top-1/2 -translate-y-1/2
                      text-zinc-400 pointer-events-none"
       />
     </div>
@@ -145,7 +142,7 @@ defineExpose({close})
                      hover:bg-zinc-100 dark:hover:bg-white/10
                      hover:text-zinc-900 dark:hover:text-white transition"
           >
-            <LucideDynamicIcon name="chevron-left" :size="16"/>
+            <ChevronLeft :size="16"/>
           </button>
 
           <span class="text-sm font-semibold capitalize text-zinc-900 dark:text-white">
@@ -160,7 +157,7 @@ defineExpose({close})
                      hover:bg-zinc-100 dark:hover:bg-white/10
                      hover:text-zinc-900 dark:hover:text-white transition"
           >
-            <LucideDynamicIcon name="chevron-right" :size="16"/>
+            <ChevronRight :size="16"/>
           </button>
         </div>
 

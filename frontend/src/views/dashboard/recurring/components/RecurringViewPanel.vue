@@ -3,6 +3,7 @@ import {computed} from 'vue'
 import type {RecurringRevision} from '@api/recurring.ts'
 import type {RecurringTransactionView} from '@stores/recurring.ts'
 import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
+import {ArrowLeftRight, Trash} from '@lucide/vue'
 import RevisionRow from './RevisionRow.vue'
 import RevisionForm from './RevisionForm.vue'
 import ConfirmInlineDelete from './ConfirmInlineDelete.vue'
@@ -68,10 +69,11 @@ const canDeleteRevision = computed(() => props.revisions.length > 1)
             ? 'bg-orange-500/10 text-orange-700'
             : 'bg-sky-500/10 text-sky-500'"
       >
-        <LucideDynamicIcon
-            :name="recurring.kind !== 'transfer' ? recurring.category?.icon?.src : 'arrow-right-left'"
+        <LucideDynamicIcon v-if="recurring.kind !== 'transfer' && recurring.category?.icon?.src"
+            :name="recurring.category?.icon?.src"
             :size="20"
         />
+        <ArrowLeftRight v-else :size="20"/>
       </div>
       <div class="flex flex-col min-w-0">
         <span class="text-base font-medium text-zinc-900 dark:text-white truncate">{{ recurring.label }}</span>
@@ -193,7 +195,7 @@ const canDeleteRevision = computed(() => props.revisions.length > 1)
         class="self-start flex items-center gap-1.5 text-sm px-4 py-2 rounded-full text-red-500
              hover:bg-red-50 dark:hover:bg-red-900/10 transition"
     >
-      <LucideDynamicIcon name="trash-2" :size="14"/>
+      <Trash :size="14"/>
       Delete recurring
     </button>
   </div>

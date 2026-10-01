@@ -4,6 +4,7 @@ import {useTransactionStore} from "@stores/transaction.ts"
 import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {X, ArrowLeftRight} from "@lucide/vue";
 import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/accounts/components/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
@@ -381,7 +382,7 @@ const getTransactionSign = (tx: Transaction): '+' | '-' | '' => {
                    hover:opacity-80 transition"
             >
               {{ activeFilterCount }} active{{ activeFilterCount > 1 ? 's' : '' }}
-              <LucideDynamicIcon name="x" :size="12"/>
+              <X :size="12"/>
             </button>
           </div>
         </Transition>
@@ -520,14 +521,13 @@ const getTransactionSign = (tx: Transaction): '+' | '-' | '' => {
             : 'hover:bg-[linear-gradient(to_right,transparent_0%,var(--color-orange-50)_5%,var(--color-orange-50)_95%,transparent_100%)] dark:hover:bg-[linear-gradient(to_right,transparent_0%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_5%,color-mix(in_oklab,var(--color-orange-900)_20%,transparent)_95%,transparent_100%)]'"
           >
             <div class="flex items-center gap-3">
-              <LucideDynamicIcon
-                  :name="`${tx.kind !== 'transfer' ? tx.category?.icon?.src : 'arrow-right-left'}`"
+              <LucideDynamicIcon v-if="tx.kind !== 'transfer' && tx.category?.icon?.src"
+                  :name="tx.category?.icon?.src"
                   :size="24"
-                  :class-name="
-                tx.kind === 'income' ? 'text-emerald-500'
-                  : tx.kind === 'expense' ? 'text-orange-700' : 'text-sky-600'
-              "
+                  :class-name="tx.kind === 'income' ? 'text-emerald-500' : 'text-orange-700'"
               />
+              <ArrowLeftRight v-else :size="24" class="text-sky-600"/>
+
               <div class="flex flex-col">
                 <span class="text-sm text-zinc-900 dark:text-white">{{ tx.label }}</span>
 

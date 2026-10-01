@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {RecurringRevision} from '@api/recurring.ts'
-import LucideDynamicIcon from '@components/icons/LucideDynamicIcon.vue'
+import {Pencil, Trash} from '@lucide/vue'
 import {getLocale} from '@utils/locale.ts'
 
 const props = defineProps<{
@@ -47,7 +47,7 @@ const formatDate = (date: string) =>
           class="p-1.5 rounded-lg hover:bg-zinc-300 dark:hover:bg-white/10 transition"
           title="Modify revision"
       >
-        <LucideDynamicIcon name="pencil" :size="14"/>
+        <Pencil :size="14"/>
       </button>
       <button
           v-if="canDelete"
@@ -56,7 +56,7 @@ const formatDate = (date: string) =>
           class="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400 transition"
           title="Delete revision"
       >
-        <LucideDynamicIcon name="trash-2" :size="14"/>
+        <Trash :size="14"/>
       </button>
     </div>
   </div>

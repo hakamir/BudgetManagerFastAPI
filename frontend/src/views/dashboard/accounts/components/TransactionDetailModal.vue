@@ -13,6 +13,7 @@ import DayCalendar from "@components/calendar/DayCalendar.vue";
 import MoneyInput from "@components/inputs/MoneyInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
 import useRecurringStore from "@stores/recurring.ts";
+import {Trash, TriangleAlert, CircleX} from "@lucide/vue"
 
 type TransactionType = 'expense' | 'income' | 'transfer'
 type ViewMode = 'view' | 'edit' | 'confirm-delete' | 'link-recurring'
@@ -355,7 +356,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
       <div v-else-if="mode === 'confirm-delete'" class="flex flex-col gap-3">
         <div class="flex items-start gap-3 rounded-xl border border-red-200 dark:border-red-900/40
                     bg-red-50 dark:bg-red-900/10 p-4">
-          <LucideDynamicIcon name="triangle-alert" :size="18" class-name="text-red-500 shrink-0 mt-0.5"/>
+          <TriangleAlert :size="18" class-name="text-red-500 shrink-0 mt-0.5"/>
           <p class="text-sm text-red-700 dark:text-red-300">
             This action cannot be reversed. The transaction <strong>« {{ transaction.label }} »</strong> will be
             permanently deleted.
@@ -418,7 +419,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
       <div class="flex flex-col gap-3">
         <div class="flex items-center gap-3 rounded-xl border border-orange-200 dark:border-orange-900/40
                     bg-orange-50 dark:bg-orange-900/10 p-4">
-          <LucideDynamicIcon name="question" :size="24" class-name="text-orange-500 shrink-0 mt-0.5"/>
+          <CircleX :size="24" class-name="text-orange-500 shrink-0 mt-0.5"/>
           <span class="text-sm text-orange-700 dark:text-orange-300">
             Something went wrong.
           </span>
@@ -435,7 +436,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             class="flex items-center gap-1.5 text-sm px-4 py-2 rounded-full text-red-500
                  hover:bg-red-50 dark:hover:bg-red-900/10 transition"
         >
-          <LucideDynamicIcon name="trash-2" :size="14"/>
+          <Trash :size="14" />
           Delete
         </button>
         <button

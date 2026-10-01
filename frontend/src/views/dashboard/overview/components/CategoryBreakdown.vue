@@ -3,7 +3,7 @@ import {computed, ref} from "vue";
 import {ArrowDown, ArrowUp, ReceiptText, TrendingUp} from "@lucide/vue";
 import type {DashboardCategoryBreakdown} from "@api/analytics.ts";
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
-import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {List, PieChart} from "@lucide/vue";
 import CategoryDonutChart from "@views/dashboard/overview/category-group/components/CategoryDonutChart.vue";
 
 
@@ -111,7 +111,7 @@ const selectTab = (tab: Tab) => {
                   : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'"
             @click="viewMode = 'list'"
         >
-          <LucideDynamicIcon name="list" :size="14"/>
+          <List :size="14"/>
         </button>
 
         <button
@@ -123,7 +123,7 @@ const selectTab = (tab: Tab) => {
                   : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'"
             @click="viewMode = 'pie'"
         >
-          <LucideDynamicIcon name="pie-chart" :size="14"/>
+          <PieChart :size="14"/>
         </button>
       </div>
     </div>

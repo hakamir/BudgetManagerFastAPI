@@ -2,6 +2,7 @@
 import {ref, computed, watch, nextTick} from 'vue'
 import type {Category, CategoryGroupWithCategories} from '@api/category.ts'
 import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {Shapes, ChevronDown} from "@lucide/vue"
 
 const props = defineProps<{
   modelValue: string | null
@@ -273,9 +274,10 @@ const hoverGroup = (groupId: string) => {
           : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-white/5 text-zinc-500 dark:text-zinc-400 hover:border-zinc-300'
       "
     >
-      <LucideDynamicIcon v-if="!disabled" :name="selectedCategory?.icon?.src ?? 'shapes'" :size="14"/>
+      <LucideDynamicIcon v-if="!disabled && selectedCategory?.icon?.src" :name="selectedCategory?.icon?.src" :size="14"/>
+      <Shapes v-else :size="14"/>
       {{ selectedCategory?.name ?? (placeholder ?? 'Category') }}
-      <LucideDynamicIcon v-if="!disabled" name="chevron-down" :size="12" class-name="text-zinc-400"/>
+      <ChevronDown :size="12" class="text-zinc-400"/>
     </button>
 
     <Teleport to="body">

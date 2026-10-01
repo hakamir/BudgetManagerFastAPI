@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from "vue";
 import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {X, ChevronDown, ChevronUp, Check} from "@lucide/vue";
 import type {CategoryGroupWithCategories} from "@api/category.ts";
 
 const props = defineProps<{
@@ -45,8 +46,7 @@ const clear = () => {
                transition-colors duration-150"
     >
       <span class="flex items-center gap-2">
-        <LucideDynamicIcon
-            name="sliders-horizontal"
+        <SlidersHorizontal
             :size="15"
             class-name="text-zinc-400"
         />
@@ -64,11 +64,8 @@ const clear = () => {
         </span>
       </span>
 
-      <LucideDynamicIcon
-          :name="open ? 'chevron-up' : 'chevron-down'"
-          :size="15"
-          class-name="text-zinc-400"
-      />
+      <ChevronUp v-if="open" :size="15" class="text-zinc-400"/>
+      <ChevronDown v-else :size="15" class="text-zinc-400"/>
     </button>
 
     <!-- Popover -->
@@ -122,9 +119,8 @@ const clear = () => {
                     ? 'border-orange-500 bg-orange-500 text-white'
                     : 'border-zinc-300 dark:border-zinc-600'"
               >
-                <LucideDynamicIcon
+                <Check
                     v-if="isSelected(group.public_id)"
-                    name="check"
                     :size="11"
                 />
               </span>
@@ -221,7 +217,7 @@ const clear = () => {
                      hover:text-zinc-900 dark:hover:text-white
                      transition-colors"
           >
-            <LucideDynamicIcon className="bg-zinc-100 dark:bg-zinc-800 p-1 rounded-full" name="x" :size="24"/>
+            <X class="bg-zinc-100 dark:bg-zinc-800 p-1 rounded-full" :size="24"/>
             Clear filters
           </button>
         </div>

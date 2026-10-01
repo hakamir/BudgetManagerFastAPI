@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from "vue";
-import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {CalendarDays, ChevronDown, ChevronRight, ChevronUp} from "@lucide/vue";
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition";
 import {getMonthLabels, formatDisplayMonth} from "@composables/calendar/calendarLocale";
 import {getLocale} from "@utils/locale.ts";
@@ -350,11 +350,11 @@ defineExpose({close});
             focus:border-orange-400 dark:focus:border-orange-500/50 focus:ring-2 focus:ring-orange-500/10
             disabled:opacity-50 disabled:cursor-not-allowed">
       <span class="flex items-center gap-1.5 truncate capitalize">
-        <LucideDynamicIcon name="calendar-days" :size="14" class-name="text-zinc-400 shrink-0"/>
+        <CalendarDays :size="14" class="text-zinc-400 shrink-0"/>
         {{ triggerLabel }}
       </span>
 
-      <LucideDynamicIcon name="chevron-down" :size="14" class-name="text-zinc-400 shrink-0"/>
+      <ChevronDown :size="14" class="text-zinc-400 shrink-0"/>
     </button>
   </div>
 
@@ -397,7 +397,7 @@ defineExpose({close});
                   ? 'bg-orange-100 dark:bg-orange-500/15 text-zinc-900 dark:text-white font-medium'
                   : 'text-zinc-700 dark:text-zinc-300 hover:bg-orange-100 dark:hover:bg-orange-500/15'">
             Custom…
-            <LucideDynamicIcon name="chevron-right" :size="14" class-name="text-zinc-400"/>
+            <ChevronRight :size="14" class="text-zinc-400"/>
           </button>
         </div>
 
@@ -411,7 +411,7 @@ defineExpose({close});
                        hover:bg-zinc-100 dark:hover:bg-white/10
                        hover:text-zinc-900 dark:hover:text-white transition"
             >
-              <LucideDynamicIcon name="chevron-left" :size="16"/>
+              <ChevronRight :size="16"/>
             </button>
 
             <span class="text-sm font-semibold text-zinc-900 dark:text-white">
@@ -425,7 +425,7 @@ defineExpose({close});
                          text-zinc-500 dark:text-zinc-400
                          hover:bg-zinc-100 dark:hover:bg-white/10 transition"
               >
-                <LucideDynamicIcon name="chevron-up" :size="14"/>
+                <ChevronUp :size="14"/>
               </button>
 
               <button type="button"
@@ -434,7 +434,7 @@ defineExpose({close});
                          text-zinc-500 dark:text-zinc-400
                          hover:bg-zinc-100 dark:hover:bg-white/10 transition"
               >
-                <LucideDynamicIcon name="chevron-down" :size="14"/>
+                <ChevronDown :size="14"/>
               </button>
             </div>
           </div>

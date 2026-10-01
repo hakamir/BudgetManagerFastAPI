@@ -5,7 +5,7 @@ import {TransactionKind, type TransactionEntryWrite, type TransactionTransferWri
 import {useAccountStore} from '@stores/account.ts'
 import BaseModal from '@components/modal/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
-import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
+import {Trash, Plus, FolderPlus, ArrowRight} from '@lucide/vue';
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import AppSelect, {type SelectOption} from "@components/inputs/AppSelect.vue";
 import MoneyInput from "@components/inputs/MoneyInput.vue";
@@ -378,7 +378,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                   title="Supprimer cette catégorie et ses transactions"
                   class="shrink-0 rounded-lg p-1.5 text-zinc-300 hover:text-red-500 transition"
               >
-                <LucideDynamicIcon name="trash-2" :size="14"/>
+                <Trash :size="14"/>
               </button>
             </div>
 
@@ -420,7 +420,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                         @click="removeEntry(block, entry.id)"
                         class="shrink-0 rounded-lg p-1.5 text-zinc-300 hover:text-red-500 transition"
                     >
-                      <LucideDynamicIcon name="trash-2" :size="14"/>
+                      <Trash :size="14"/>
                     </button>
                   </div>
                   <input
@@ -443,7 +443,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                      border border-dashed border-zinc-200 dark:border-white/10 text-zinc-400 hover:text-zinc-600
                      hover:border-zinc-300 dark:hover:text-zinc-300 transition"
             >
-              <LucideDynamicIcon name="plus" :size="13"/>
+              <Plus :size="13"/>
               Add transaction
               <span class="text-zinc-300 dark:text-zinc-600">·</span>
               <span class="text-zinc-300 dark:text-zinc-600">Enter ↵</span>
@@ -458,7 +458,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                  border-zinc-300 dark:border-white/20 text-zinc-500 dark:text-zinc-400 hover:text-zinc-700
                  hover:border-zinc-400 dark:hover:text-zinc-200 transition"
         >
-          <LucideDynamicIcon name="folder-plus" :size="14"/>
+          <FolderPlus :size="14"/>
           Add new category
         </button>
       </template>
@@ -487,7 +487,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                     placeholder="From account"
                     class="flex-1 min-w-0"
                 />
-                <LucideDynamicIcon name="arrow-right" :size="14" class="text-zinc-400 shrink-0"/>
+                <ArrowRight :size="14" class="text-zinc-400 shrink-0"/>
                 <AppSelect
                     v-model="entry.to_account_public_id as string"
                     :options="accountOptions.filter((o) => o.value !== entry.from_account_public_id)"
@@ -502,7 +502,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                   @click="removeTransfer(entry.id)"
                   class="shrink-0 rounded-lg p-1.5 text-zinc-300 hover:text-red-500 transition"
               >
-                <LucideDynamicIcon name="trash-2" :size="14"/>
+                <Thrash :size="14"/>
               </button>
             </div>
 
@@ -547,7 +547,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                  border-zinc-300 dark:border-white/20 text-zinc-500 dark:text-zinc-400 hover:text-zinc-700
                  hover:border-zinc-400 dark:hover:text-zinc-200 transition"
         >
-          <LucideDynamicIcon name="plus" :size="14"/>
+          <Plus :size="14"/>
           Add transfer
           <span class="text-zinc-300 dark:text-zinc-600">·</span>
           <span class="text-zinc-300 dark:text-zinc-600">Enter ↵</span>
