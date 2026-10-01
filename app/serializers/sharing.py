@@ -7,7 +7,7 @@ from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPe
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
     SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut
 from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids, \
-    pick_upcoming_terms
+    pick_upcoming_terms, build_excluded_member_ids
 from app.domain.sharing import build_split_weights, build_balance_lines
 
 
@@ -43,6 +43,7 @@ def serialize_sharing_terms(terms: SharingTerms | None) -> SharingTermsOut | Non
         split_mode=terms.split_mode,
         period_unit=terms.period_unit,
         period_count=terms.period_count,
+        zero_income_policy=terms.zero_income_policy,
         effective_from=terms.effective_from,
         proposed_by_public_id=terms.proposed_by.user.public_id,
         created_at=terms.created_at,
@@ -76,6 +77,7 @@ def serialize_sharing_period(
         return None
 
     weights = build_split_weights(terms.split_mode, terms.shares)
+    excluded = build_excluded_member_ids(terms.split_mode, terms.zero_income_policy, terms.shares)
 
     if period.status == SharingPeriodStatus.OPEN:
         carried_in = {}
@@ -97,6 +99,7 @@ def serialize_sharing_period(
         weights=weights,
         carried_in=carried_in,
         settled_by_member=settled_by_member,
+        excluded=excluded,
     )
 
     return SharingPeriodOut(

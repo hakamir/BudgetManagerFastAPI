@@ -8,7 +8,7 @@ from uuid import UUID
 from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
-    SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus
+    SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy
 from app.domain.errors import ConflictError, InvalidInputError
 
 
@@ -101,10 +101,11 @@ def build_split_weights(mode: SharingSplitMode, shares: Iterable[SharingTermsSha
         return {share.member_id: weights for share in shares}
 
     if mode == SharingSplitMode.INCOME_PRORATA:
-        total_income = sum((share.declared_income or Decimal("0") for share in shares))
+        total_income = sum((share.declared_income or Decimal("0") for share in shares), Decimal("0"))
 
         if total_income <= 0:
-            raise ValueError("Income prorata requires a positive total declared income")
+            # Nobody declared an income: nothing to be proportional to, split equally.
+            return build_split_weights(SharingSplitMode.EQUAL, shares)
 
         return {
             share.member_id: (
@@ -125,20 +126,26 @@ def build_balance_lines(
         weights: Mapping[int, Decimal],
         carried_in: Mapping[int, Decimal],
         settled_by_member: Mapping[int, Decimal] | None = None,
+        excluded: Iterable[int] = (),
 ) -> dict[int, BalanceLine]:
-    """One line per member, all keyed by member id (never by user id). net = paid - due + carried_in."""
+    """
+    One line per member, all keyed by member id (never by user id). Net = paid - due + carried_in.
+    An excluded member's payments are not counted: its line shows paid = 0.
+    """
     settled_by_member = settled_by_member or {}
+    excluded = set(excluded)
 
     unknown_payers = set(paid_by_member) - set(weights)
     if unknown_payers:
         raise ValueError(f"Payers without a share: {sorted(unknown_payers)}")
 
-    total_paid = sum(paid_by_member.values(), ZERO)
+    counted = {member_id: paid for member_id, paid in paid_by_member.items() if member_id not in excluded}
+    total_paid = sum(counted.values(), ZERO)
     due_by_member = allocate_total(total_paid, weights) if weights else {}
 
     lines = {}
     for member_id in sorted(set(weights) | set(carried_in) | set(settled_by_member)):
-        paid = paid_by_member.get(member_id, ZERO)
+        paid = counted.get(member_id, ZERO)
         due = due_by_member.get(member_id, ZERO)
         carried = carried_in.get(member_id, ZERO)
 
@@ -248,8 +255,6 @@ def build_terms_shares(
     if mode is SharingSplitMode.INCOME_PRORATA:
         if any(share.declared_income is None or share.weight is not None for share in requested):
             raise InvalidInputError("Income prorata split requires declared income and no weights, for each member")
-        if sum((share.declared_income or ZERO for share in requested), ZERO) <= 0:
-            raise InvalidInputError("At least one declared income must be positive")
     elif mode is SharingSplitMode.MANUAL:
         if any(share.weight is None or share.declared_income is not None for share in requested):
             raise InvalidInputError("Manual split requires weights and no income, for each member")
@@ -385,3 +390,33 @@ def build_requested_shares(
         ShareInput(member_id, declared_income=incomes.get(member_id, ZERO))
         for member_id in sorted(set(active_member_ids))
     ]
+
+
+def resolve_zero_income_policy(
+        mode: SharingSplitMode,
+        requested: SharingZeroIncomePolicy | None,
+) -> SharingZeroIncomePolicy:
+    """The policy only exists for an income_prorata split; elsewhere asking for one is an input error."""
+    if requested is None:
+        return SharingZeroIncomePolicy.REIMBURSE
+    if mode is not SharingSplitMode.INCOME_PRORATA:
+        raise InvalidInputError("A zero income policy only applies to an income_prorata split")
+    return requested
+
+
+def build_excluded_member_ids(
+        mode: SharingSplitMode,
+        policy: SharingZeroIncomePolicy,
+        shares: Iterable[SharingTermsShare],
+) -> set[int]:
+    """
+    Members whose payments are left out of the split: those without income under the EXCLUDE policy.
+    Nobody is excluded when nobody has an income (the split falls back to equal).
+    """
+    if mode is not SharingSplitMode.INCOME_PRORATA or policy is not SharingZeroIncomePolicy.EXCLUDE:
+        return set()
+
+    incomes = {share.member_id: share.declared_income or ZERO for share in shares}
+    if sum(incomes.values(), ZERO) <= 0:
+        return set()
+    return {member_id for member_id, income in incomes.items() if income == 0}

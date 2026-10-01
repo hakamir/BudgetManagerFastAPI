@@ -54,6 +54,10 @@ class SharingSettlementStatus(str, enum.Enum):
     CONFIRMED = "confirmed"
     CANCELLED = "cancelled"
 
+class SharingZeroIncomePolicy(str, enum.Enum):
+    REIMBURSE = "reimburse"  # a member without income owes nothing, the others reimburse what they paid
+    EXCLUDE = "exclude"  # what a member without income paid is not counted in the split
+
 
 class SharingGroup(Base):
     __tablename__ = "sharing_groups"
@@ -132,6 +136,11 @@ class SharingTerms(Base):
         _pg_enum(SharingPeriodUnit, "sharing_period_unit"),
         server_default=SharingPeriodUnit.MONTH.value, nullable=False)
     period_count: Mapped[int] = mapped_column(server_default="1", nullable=False)
+
+    zero_income_policy: Mapped[SharingZeroIncomePolicy] = mapped_column(
+        _pg_enum(SharingZeroIncomePolicy, "sharing_zero_income_policy"),
+        default=SharingZeroIncomePolicy.REIMBURSE,
+        server_default=SharingZeroIncomePolicy.REIMBURSE.value, nullable=False)
 
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     proposed_by_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),

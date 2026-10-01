@@ -16,7 +16,8 @@ from app.domain.sharing import build_first_period, ensure_can_invite_members, en
     ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
     resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
     decide_terms, ensure_can_vote_on_terms, is_terms_stale, cancel_stale_pending_terms, \
-    ensure_payers_have_share, rebase_open_period, build_requested_shares, income_reference_window
+    ensure_payers_have_share, rebase_open_period, build_requested_shares, income_reference_window, \
+    resolve_zero_income_policy
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
 import app.repositories.users as user_repo
 
@@ -190,6 +191,7 @@ def propose_sharing_terms(
     payer_ids = _payer_member_ids(db, group, latest)
 
     ensure_valid_period_length(payload.period_unit, payload.period_count)
+    zero_income_policy = resolve_zero_income_policy(payload.split_mode, payload.zero_income_policy)
     effective_from = resolve_terms_effective_from(payload.apply_immediately, latest)
 
     incomes: dict[int, Decimal] = {}
@@ -216,6 +218,7 @@ def propose_sharing_terms(
         split_mode=payload.split_mode,
         period_unit=payload.period_unit,
         period_count=payload.period_count,
+        zero_income_policy=zero_income_policy,
         effective_from=effective_from,
         shares=shares,
         status=SharingTermsStatus.PENDING,

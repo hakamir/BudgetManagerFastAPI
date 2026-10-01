@@ -11,7 +11,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, \
-    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind
+    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -132,7 +132,8 @@ def add_sharing_group_member(
         joined_at: datetime | None = None,
         invited_by_id: int | None = None,
 ) -> SharingGroupMember:
-    member = SharingGroupMember(group_id=group_id, user_id=user_id, status=status, joined_at=joined_at, invited_by_id=invited_by_id)
+    member = SharingGroupMember(group_id=group_id, user_id=user_id, status=status, joined_at=joined_at,
+                                invited_by_id=invited_by_id)
     db.add(member)
     db.flush()
     return member
@@ -178,7 +179,8 @@ def add_sharing_period(
     return period
 
 
-def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID, *, for_update: bool = False) -> SharingGroup:
+def get_accessible_sharing_group(db: Session, user_id: int, public_id: UUID, *,
+                                 for_update: bool = False) -> SharingGroup:
     stmt = (
         select(SharingGroup)
         .where(SharingGroup.public_id == public_id, can_access_sharing_group(user_id))
@@ -211,6 +213,7 @@ def add_sharing_terms(
         split_mode: SharingSplitMode,
         period_unit: SharingPeriodUnit,
         period_count: int,
+        zero_income_policy: SharingZeroIncomePolicy,
         effective_from: date,
         shares: Iterable[SharingTermsShare],
         status: SharingTermsStatus,
@@ -223,6 +226,7 @@ def add_sharing_terms(
         split_mode=split_mode,
         period_unit=period_unit,
         period_count=period_count,
+        zero_income_policy=zero_income_policy,
         effective_from=effective_from,
         proposed_by_id=proposer_member_id,
         decided_at=decided_at,

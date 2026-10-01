@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, StringConstraints
 
-from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUnit, SharingSplitMode, SharingTermsStatus
+from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUnit, SharingSplitMode, \
+    SharingTermsStatus, SharingZeroIncomePolicy
 
 
 class SharingMemberOut(BaseModel):
@@ -56,6 +57,7 @@ class SharingTermsOut(BaseModel):
     split_mode: SharingSplitMode
     period_unit: SharingPeriodUnit
     period_count: int
+    zero_income_policy: SharingZeroIncomePolicy
     effective_from: date
     proposed_by_public_id: UUID
     created_at: datetime
@@ -77,6 +79,7 @@ class SharingGroupOut(BaseModel):
     pending_terms: SharingTermsOut | None
     upcoming_terms: SharingTermsOut | None
     current_period: SharingPeriodOut | None
+
 
 class SharingGroupWrite(BaseModel):
     model_config = {"extra": "forbid"}
@@ -136,6 +139,7 @@ class SharingTermsWrite(BaseModel):
     split_mode: SharingSplitMode
     period_unit: SharingPeriodUnit
     period_count: int = Field(ge=1)
+    zero_income_policy: SharingZeroIncomePolicy | None = None  # income_prorata only, default: reimburse
     apply_immediately: bool = False
     shares: list[SharingTermsShareWrite] = Field(default_factory=list)
 
