@@ -101,6 +101,8 @@ class Transaction(Base):
     sharing_period_id: Mapped[int | None] = mapped_column(nullable=True)
 
     sharing_group: Mapped["SharingGroup | None"] = relationship(back_populates="transactions")
+    sharing_income_allocations: Mapped[list["SharingIncomeAllocation"]] = relationship(
+        back_populates="transaction", cascade="all, delete-orphan", passive_deletes=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),

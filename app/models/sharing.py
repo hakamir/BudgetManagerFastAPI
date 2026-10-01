@@ -305,3 +305,32 @@ class SharingSettlementConfirmation(Base):
 
     settlement: Mapped["SharingSettlement"] = relationship(back_populates="confirmations")
     member: Mapped["SharingGroupMember"] = relationship()
+
+
+class SharingIncomeAllocation(Base):
+    """Part of an income transaction counted as a member's income in a group's income_prorata split.
+
+    A transaction can feed several groups (one row per group). The amount is chosen by the
+    member and capped by the service at the transaction amount. That the member belongs to the
+    group and owns the transaction is guaranteed by the service, not by a constraint.
+    """
+    __tablename__ = "sharing_income_allocations"
+    __table_args__ = (
+        UniqueConstraint("group_id", "transaction_id", name="uq_sharing_income_alloc_group_transaction"),
+        CheckConstraint("amount > 0", name="ck_sharing_income_alloc_positive"),
+        Index("ix_sharing_income_alloc_group_member", "group_id", "member_id"),
+        Index("ix_sharing_income_alloc_transaction_id", "transaction_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False)
+    group_id: Mapped[int] = mapped_column(ForeignKey("sharing_groups.id", ondelete="CASCADE"), nullable=False)
+    member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
+                                           nullable=False)
+    transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    group: Mapped["SharingGroup"] = relationship()
+    member: Mapped["SharingGroupMember"] = relationship()
+    transaction: Mapped["Transaction"] = relationship(back_populates="sharing_income_allocations")
