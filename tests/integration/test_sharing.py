@@ -297,9 +297,17 @@ def test_paid_totals_sum_the_account_legs_per_payer(db, group, alice, bob):
 def test_a_refund_reduces_what_was_paid(db, group, alice):
     period = period_of(db, group)
     book_shared_leg(db, group, period, alice, "-50")
-    book_shared_leg(db, group, period, alice, "10", kind=TransactionKind.INCOME)
+    # A refund is a positive account leg. Only an expense can belong to a group (see the CHECK below).
+    book_shared_leg(db, group, period, alice, "10")
 
     assert sharing_repo.load_paid_totals(db, [period.id]) == {period.id: {alice.id: Decimal("40")}}
+
+
+def test_only_an_expense_can_belong_to_a_group(db, group, alice):
+    period = period_of(db, group)
+
+    with pytest.raises(IntegrityError), db.begin_nested():
+        book_shared_leg(db, group, period, alice, "10", kind=TransactionKind.INCOME)
 
 
 def test_paid_totals_ignore_unshared_transactions(db, group, alice):

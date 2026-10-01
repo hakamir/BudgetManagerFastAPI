@@ -91,8 +91,9 @@ def test_transaction(client, db, user):
 
     assert body.keys() == {
         "public_id", "kind", "amount", "currency", "label", "description", "booked_on", "category", "account",
-        "counterparty_account", "recurring_transaction", "created_at", "updated_at",
+        "counterparty_account", "recurring_transaction", "sharing_group_public_id", "created_at", "updated_at",
     }
+    assert body["sharing_group_public_id"] is None
     assert body["account"] == {"public_id": str(account.public_id), "label": "Checking", "currency": "EUR"}
     assert body["category"] == {"public_id": str(category.public_id), "name": "Food", "icon": None}
     assert body["counterparty_account"] is None
