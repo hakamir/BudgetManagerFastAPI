@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.domain.recurrence import ensure_end_date_not_before_start, due_occurrences
 from app.domain.revisions import initial_revision, revision_at
 from app.models import Posting, RecurringTransaction, Transaction
-from app.repositories import recurring as recurring_repo
+import app.repositories.recurring as recurring_repo
 
 
 def _instantiate_transaction(recurring: RecurringTransaction, booked_on: date) -> Transaction:

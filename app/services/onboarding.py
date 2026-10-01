@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.onboarding import OnboardingStep, is_profile_complete
 from app.models import User
-from app.repositories import accounts as account_repo
+import app.repositories.accounts as account_repo
 from app.schemas.onboarding import OnboardingStatus
 
 

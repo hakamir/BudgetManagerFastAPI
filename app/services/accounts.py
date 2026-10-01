@@ -4,9 +4,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.domain.accounts import ensure_account_can_be_deleted
+import app.domain.accounts as accounts_domain
 from app.models.account import AccountStatus
-from app.repositories import accounts as account_repo
+import app.repositories.accounts as account_repo
 from app.schemas.account import AccountCreate, AccountOut
 from app.serializers.accounts import serialize_account
 
@@ -27,7 +27,7 @@ def create_account(db: Session, user_id: int, payload: AccountCreate) -> Account
 
 def delete_account(db: Session, user_id: int, public_id: UUID) -> None:
     account = account_repo.get_accessible_account(db, user_id, public_id)
-    ensure_account_can_be_deleted(account.status, account_repo.has_postings(db, account))
+    accounts_domain.ensure_account_can_be_deleted(account.status, account_repo.has_postings(db, account))
 
     db.delete(account)
     db.commit()

@@ -19,13 +19,7 @@ from app.serializers.sharing import serialize_sharing_group, serialize_income_al
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
     SharingPeriod, SharingTerms, SharingSplitMode
 
-from app.domain.sharing import build_first_period, ensure_can_invite_members, ensure_can_be_invited, \
-    ensure_can_respond_to_invitation, ensure_can_propose_terms, ShareInput, ensure_valid_period_length, \
-    resolve_terms_effective_from, supersede_accepted_terms, ensure_terms_can_be_proposed, build_terms_shares, \
-    decide_terms, ensure_can_vote_on_terms, is_terms_stale, cancel_stale_pending_terms, \
-    ensure_payers_have_share, rebase_open_period, build_requested_shares, income_reference_window, \
-    resolve_zero_income_policy, build_income_amount, ensure_allocation_owner, ensure_allocation_within_income, \
-    ensure_can_allocate_income, ensure_income_transaction, ensure_matches_group_currency
+import app.domain.sharing as sharing_domain
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
 
 
@@ -88,7 +82,7 @@ def create_sharing_group(
     member = sharing_repo.add_sharing_group_member(
         db, group_id=group.id, user_id=user_id, status=SharingMemberStatus.ACTIVE, joined_at=now,
     )
-    bounds = build_first_period(today, SharingPeriodUnit.MONTH, 1)
+    bounds = sharing_domain.build_first_period(today, SharingPeriodUnit.MONTH, 1)
     terms = sharing_repo.add_initial_terms(
         db, group_id=group.id, member_id=member.id, effective_from=bounds.starts_on, now=now
     )
@@ -117,14 +111,14 @@ def invite_sharing_member(
 
     # Accessible group: the caller is necessarily one of its (non-departed) members.
     actor = _find_membership(group, user_id)
-    ensure_can_invite_members(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_can_invite_members(actor.status, archived=group.archived_at is not None)
 
     invitee = user_repo.find_user_by_email(db, payload.email)
     if invitee is None or not invitee.is_active:
         raise NotFoundError("User not found")
 
     existing = _find_membership(group, invitee.id)
-    ensure_can_be_invited(existing.status if existing else None)
+    sharing_domain.ensure_can_be_invited(existing.status if existing else None)
 
     if existing is None:
         sharing_repo.add_sharing_group_member(db, group_id=group.id, user_id=invitee.id, invited_by_id=user_id)
@@ -150,7 +144,7 @@ def respond_to_invitation(
 
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
     actor = _find_membership(group, user_id)
-    ensure_can_respond_to_invitation(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_can_respond_to_invitation(actor.status, archived=group.archived_at is not None)
 
     match payload.response:
         case "accept":
@@ -181,7 +175,7 @@ def propose_sharing_terms(
     # Locked: two concurrent proposals must not both pass the "one pending" check.
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
     actor = _find_membership(group, user_id)
-    ensure_can_propose_terms(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_can_propose_terms(actor.status, archived=group.archived_at is not None)
 
     active = [member for member in group.members if member.status is SharingMemberStatus.ACTIVE]
     member_id_by_public_id = {member.user.public_id: member.id for member in active}
@@ -191,32 +185,32 @@ def propose_sharing_terms(
         member_id = member_id_by_public_id.get(share.user_public_id)
         if member_id is None:
             raise InvalidInputError("Shares can only target active members")
-        requested.append(ShareInput(member_id, weight=share.weight))
+        requested.append(sharing_domain.ShareInput(member_id, weight=share.weight))
 
     latest = _require_latest_period(db, group.id)
     active_ids = [member.id for member in active]
     payer_ids = _payer_member_ids(db, group, latest)
 
-    ensure_valid_period_length(payload.period_unit, payload.period_count)
-    zero_income_policy = resolve_zero_income_policy(payload.split_mode, payload.zero_income_policy)
-    effective_from = resolve_terms_effective_from(payload.apply_immediately, latest)
+    sharing_domain.ensure_valid_period_length(payload.period_unit, payload.period_count)
+    zero_income_policy = sharing_domain.resolve_zero_income_policy(payload.split_mode, payload.zero_income_policy)
+    effective_from = sharing_domain.resolve_terms_effective_from(payload.apply_immediately, latest)
 
     incomes: dict[int, Decimal] = {}
     if payload.split_mode == SharingSplitMode.INCOME_PRORATA:
-        window_start, window_end = income_reference_window(latest)
+        window_start, window_end = sharing_domain.income_reference_window(latest)
         incomes = sharing_repo.load_income_totals(db, group.id, window_start, window_end)
 
-    shares = build_terms_shares(
+    shares = sharing_domain.build_terms_shares(
         payload.split_mode,
-        build_requested_shares(payload.split_mode, requested, active_ids, incomes),
+        sharing_domain.build_requested_shares(payload.split_mode, requested, active_ids, incomes),
         active_ids,
     )
     if payload.apply_immediately:
-        ensure_payers_have_share(payer_ids, active_ids)
+        sharing_domain.ensure_payers_have_share(payer_ids, active_ids)
 
-    cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
+    sharing_domain.cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
     db.flush()  # the canceled proposal must leave the "one pending" index before the insert
-    ensure_terms_can_be_proposed(group.terms)
+    sharing_domain.ensure_terms_can_be_proposed(group.terms)
 
     terms = sharing_repo.add_sharing_terms(
         db,
@@ -264,7 +258,7 @@ def vote_on_sharing_terms(
     if terms is None:
         raise NotFoundError("Sharing terms not found")
 
-    ensure_can_vote_on_terms(
+    sharing_domain.ensure_can_vote_on_terms(
         actor.status,
         terms.status,
         has_voted=any(vote.member_id == actor.id for vote in terms.votes),
@@ -274,7 +268,7 @@ def vote_on_sharing_terms(
     active_ids = [member.id for member in group.members if member.status is SharingMemberStatus.ACTIVE]
     latest = _require_latest_period(db, group.id)
     payer_ids = _payer_member_ids(db, group, latest)
-    if is_terms_stale(terms, latest, active_ids, payer_ids):
+    if sharing_domain.is_terms_stale(terms, latest, active_ids, payer_ids):
         raise ConflictError("These rules are outdated: propose them again")
 
     approvals = {vote.member_id: vote.approved for vote in terms.votes} | {actor.id: payload.approved}
@@ -301,14 +295,14 @@ def _settle_terms(
         now: datetime,
 ) -> None:
     """Applies the outcome of the votes: nothing while pending, otherwise the terms are decided."""
-    decision = decide_terms(approvals, active_ids)
+    decision = sharing_domain.decide_terms(approvals, active_ids)
     if decision is SharingTermsStatus.PENDING:
         return
 
     if decision is SharingTermsStatus.ACCEPTED:
-        supersede_accepted_terms(group.terms, terms.effective_from)
+        sharing_domain.supersede_accepted_terms(group.terms, terms.effective_from)
         db.flush()  # free the unique (group, effective_from) slot before the new rules take it
-        rebase_open_period(latest, terms)
+        sharing_domain.rebase_open_period(latest, terms)
 
     terms.status = decision
     terms.decided_at = now
@@ -335,13 +329,13 @@ def update_income_allocation(
     # Locked like propose: a proposal must not read the allocations while they change.
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
     actor = _find_membership(group, user_id)
-    ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
 
     # 404 unless the caller holds one of the accounts of this transaction.
     transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
-    ensure_income_transaction(transaction.kind)
-    ensure_matches_group_currency(transaction.currency, group.currency)
-    ensure_allocation_within_income(payload.amount, build_income_amount(transaction.postings))
+    sharing_domain.ensure_income_transaction(transaction.kind)
+    sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
+    sharing_domain.ensure_allocation_within_income(payload.amount, sharing_domain.build_income_amount(transaction.postings))
 
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
     if allocation is None:
@@ -349,7 +343,7 @@ def update_income_allocation(
             db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id, amount=payload.amount,
         )
     else:
-        ensure_allocation_owner(allocation.member_id, actor.id)
+        sharing_domain.ensure_allocation_owner(allocation.member_id, actor.id)
         allocation.amount = payload.amount
 
     db.commit()
@@ -361,7 +355,7 @@ def delete_income_allocation(
 ) -> None:
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
     actor = _find_membership(group, user_id)
-    ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
 
     transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)

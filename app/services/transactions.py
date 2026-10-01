@@ -8,10 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
 from app.domain.transaction_search import parse_search_terms
-from app.domain.sharing import (
-    ensure_can_book_shared_transaction, ensure_matches_group_currency, ensure_payer_has_share,
-    ensure_sharing_period_open, pick_booking_period, ensure_income_allocations_still_valid
-)
+import app.domain.sharing as sharing_domain
 
 from app.models import Account, Category, Posting, Transaction
 
@@ -104,12 +101,12 @@ def _resolve_shared_bookings(
 
         group = groups[group_public_id]
         members = {member.user_id: member for member in group.members}
-        ensure_can_book_shared_transaction(members[user_id].status, archived=group.archived_at is not None)
-        ensure_matches_group_currency(item.currency, group.currency)
+        sharing_domain.ensure_can_book_shared_transaction(members[user_id].status, archived=group.archived_at is not None)
+        sharing_domain.ensure_matches_group_currency(item.currency, group.currency)
 
         payer_user_id = keep_payer[1] if keep_payer and keep_payer[0] == group.id else user_id
-        period = pick_booking_period(open_periods.get(group.id, []), item.booked_on)
-        ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in period.terms.shares])
+        period = sharing_domain.pick_booking_period(open_periods.get(group.id, []), item.booked_on)
+        sharing_domain.ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in period.terms.shares])
 
         bookings.append(_SharedBooking(group.id, period.id, payer_user_id))
     return bookings
@@ -122,7 +119,7 @@ def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
     sharing_repo.lock_sharing_group(db, transaction.sharing_group_id)
     status = sharing_repo.find_period_status(db, transaction.sharing_period_id)
     if status is not None:
-        ensure_sharing_period_open(status)
+        sharing_domain.ensure_sharing_period_open(status)
 
 
 def _build_postings(references: _References, item: TransactionCreate, payer_user_id: int | None = None) -> list[Posting]:
@@ -266,7 +263,7 @@ def update_transaction(
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
-    ensure_income_allocations_still_valid(
+    sharing_domain.ensure_income_allocations_still_valid(
         payload.kind, payload.amount, [allocation.amount for allocation in transaction.sharing_income_allocations],
     )
 

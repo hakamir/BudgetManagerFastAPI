@@ -2,11 +2,16 @@ from sqlalchemy.orm import Session
 
 from app.domain.errors import ConflictError, NotFoundError
 from app.domain.onboarding import is_profile_complete
+
 from app.models import User
-from app.repositories import users as user_repo
+
+import app.repositories.users as user_repo
+
 from app.schemas.responses.users import UserMeResponse
 from app.schemas.user import UpdateProfile
+
 from app.serializers.users import serialize_user_me
+
 from app.utils.security import dummy_verify, hash_password, verify_password
 
 

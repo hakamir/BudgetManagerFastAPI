@@ -2,7 +2,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.repositories import categories as category_repo
+import app.repositories.categories as category_repo
 from app.schemas.category import CategoryItemOut
 from app.schemas.responses.category_groups import CategoryGroupsResponse, CategoryGroupsWithCategoriesResponse
 from app.serializers.categories import serialize_categories, serialize_category_groups, serialize_category_tree

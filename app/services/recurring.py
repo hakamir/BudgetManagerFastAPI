@@ -7,11 +7,14 @@ from sqlalchemy.orm import Session
 from app.domain.errors import NotFoundError
 from app.domain.ledger import TRANSFER_SIGNS, ensure_kind_matches_group_type, posting_signs
 from app.domain.revisions import ensure_effective_date_available, ensure_revision_can_be_deleted, sort_revisions
+
 from app.models import RecurringPosting, RecurringTransaction, TransactionKind
 from app.models.recurring import RecurringTransactionRevision
-from app.repositories import recurring as recurring_repo
-from app.repositories.accounts import get_accessible_account
-from app.repositories.categories import get_accessible_category
+
+import app.repositories.recurring as recurring_repo
+import app.repositories.accounts as accounts_repo
+import app.repositories.categories as categories_repo
+
 from app.schemas.recurring import (
     RecurringEntryStructuralUpdate,
     RecurringEntryWrite,
@@ -24,7 +27,9 @@ from app.schemas.recurring import (
     RecurringTransferStructuralUpdate,
     RecurringTransferWrite,
 )
+
 from app.serializers.recurring import serialize_recurring
+
 from app.services.scheduling import reschedule
 
 # Creation and structural update payloads both carry the full recurring definition.
@@ -53,17 +58,17 @@ def _build_postings(db: Session, user_id: int, payload: RecurringDefinition) -> 
     """Signed templates of the future postings; the amount comes from the revision in force."""
     match payload:
         case RecurringTransferWrite() | RecurringTransferStructuralUpdate():
-            source = get_accessible_account(db, user_id, payload.from_account_public_id)
-            destination = get_accessible_account(db, user_id, payload.to_account_public_id)
+            source = accounts_repo.get_accessible_account(db, user_id, payload.from_account_public_id)
+            destination = accounts_repo.get_accessible_account(db, user_id, payload.to_account_public_id)
             source_sign, destination_sign = TRANSFER_SIGNS
             return [
                 RecurringPosting(account_id=source.id, sign=source_sign),
                 RecurringPosting(account_id=destination.id, sign=destination_sign),
             ]
         case RecurringEntryWrite() | RecurringEntryStructuralUpdate():
-            category = get_accessible_category(db, user_id, payload.category_public_id)
+            category = categories_repo.get_accessible_category(db, user_id, payload.category_public_id)
             ensure_kind_matches_group_type(payload.kind, category.group.type)
-            account = get_accessible_account(db, user_id, payload.account_public_id)
+            account = accounts_repo.get_accessible_account(db, user_id, payload.account_public_id)
             account_sign, category_sign = posting_signs(payload.kind)
             return [
                 RecurringPosting(category_id=category.id, sign=category_sign),

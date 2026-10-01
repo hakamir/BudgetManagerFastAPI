@@ -6,9 +6,9 @@ from uuid import UUID
 from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, SharingIncomeAllocation
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
     SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut, SharingIncomeAllocationOut
-from app.domain.sharing import pick_current_terms, pick_pending_terms, BalanceLine, build_member_public_ids, \
-    pick_upcoming_terms, build_excluded_member_ids
-from app.domain.sharing import build_split_weights, build_balance_lines, build_income_amount
+
+import app.domain.sharing as sharing_domain
+from app.domain.sharing import BalanceLine
 
 
 def serialize_sharing_member(member: SharingGroupMember, current_user_id: int) -> SharingMemberOut:
@@ -76,8 +76,8 @@ def serialize_sharing_period(
     if period is None or terms is None:
         return None
 
-    weights = build_split_weights(terms.split_mode, terms.shares)
-    excluded = build_excluded_member_ids(terms.split_mode, terms.zero_income_policy, terms.shares)
+    weights = sharing_domain.build_split_weights(terms.split_mode, terms.shares)
+    excluded = sharing_domain.build_excluded_member_ids(terms.split_mode, terms.zero_income_policy, terms.shares)
 
     if period.status == SharingPeriodStatus.OPEN:
         carried_in = {}
@@ -94,7 +94,7 @@ def serialize_sharing_period(
             balance.member_id: balance.settled_amount for balance in period.balances
         }
 
-    balances = build_balance_lines(
+    balances = sharing_domain.build_balance_lines(
         paid_by_member=paid_by_member,
         weights=weights,
         carried_in=carried_in,
@@ -123,9 +123,9 @@ def serialize_sharing_group(
     member_id_by_user_id = {member.user_id: member.id for member in group.members}
     paid_by_member_id = {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user_id.items()}
 
-    current_terms = pick_current_terms(group.terms, today)
-    pending_terms = pick_pending_terms(group.terms)
-    member_public_ids = build_member_public_ids(group)
+    current_terms = sharing_domain.pick_current_terms(group.terms, today)
+    pending_terms = sharing_domain.pick_pending_terms(group.terms)
+    member_public_ids = sharing_domain.build_member_public_ids(group)
 
     return SharingGroupOut(
         public_id=group.public_id,
@@ -142,7 +142,7 @@ def serialize_sharing_group(
 
         pending_terms=serialize_sharing_terms(pending_terms),
 
-        upcoming_terms=serialize_sharing_terms(pick_upcoming_terms(group.terms, today)),
+        upcoming_terms=serialize_sharing_terms(sharing_domain.pick_upcoming_terms(group.terms, today)),
 
         current_period=serialize_sharing_period(
             period=current_period,
@@ -175,7 +175,7 @@ def serialize_income_allocation(allocation: SharingIncomeAllocation) -> SharingI
         transaction_public_id=transaction.public_id,
         label=transaction.label,
         booked_on=transaction.booked_on,
-        income_amount=build_income_amount(transaction.postings),
+        income_amount=sharing_domain.build_income_amount(transaction.postings),
         amount=allocation.amount,
         created_at=allocation.created_at,
     )

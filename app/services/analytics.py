@@ -7,12 +7,16 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.category import CategoryType
-from app.repositories import analytics as analytics_repo
-from app.domain.analytics_math import average, percentage_change, share
-from app.domain.periods import AnalyticsGranularity, ComparedPeriods, compared_periods, ensure_valid_period, fill_series
-from app.repositories.accounts import get_accessible_account
+
+import app.domain.analytics_math as analytics_math_domain
+from app.domain.periods import AnalyticsGranularity, ComparedPeriods
+import app.domain.periods as periods_repo
+
+import app.repositories.analytics as analytics_repo
+import app.repositories.accounts as accounts_repo
+import app.repositories.categories as categories_repo
 from app.repositories.analytics import CategoryBucketRow, GroupBreakdownRow, PeriodTotals
-from app.repositories.categories import get_accessible_category_group
+
 from app.schemas.analytics import (
     AnalyticsComparison,
     AnalyticsHighlight,
@@ -40,7 +44,7 @@ def _comparison(current: Decimal, previous: Decimal) -> AnalyticsComparison:
     return AnalyticsComparison(
         previous_total=previous,
         absolute_change=absolute_change,
-        percentage_change=percentage_change(current, previous),
+        percentage_change=analytics_math_domain.percentage_change(current, previous),
     )
 
 
@@ -49,7 +53,7 @@ def _summary(totals: PeriodTotals) -> AnalyticsSummary:
     return AnalyticsSummary(
         total=totals.current_total,
         transaction_count=totals.current_count,
-        average_transaction=average(totals.current_total, totals.current_count),
+        average_transaction=analytics_math_domain.average(totals.current_total, totals.current_count),
         # The dashboard overview does not currently require a median.
         # It is calculated in detailed category analytics where it provides more analytical value.
         median_transaction=None,
@@ -61,11 +65,11 @@ def _series(
         amounts: Mapping[date, Decimal], start: date, end: date, granularity: AnalyticsGranularity,
 ) -> list[AnalyticsSeriesPoint]:
     """Series points for `amounts` by bucket, with the buckets without transaction set to zero."""
-    return [AnalyticsSeriesPoint(date=bucket, amount=amount) for bucket, amount in fill_series(amounts, start, end, granularity)]
+    return [AnalyticsSeriesPoint(date=bucket, amount=amount) for bucket, amount in periods_repo.fill_series(amounts, start, end, granularity)]
 
 
 def _breakdown(rows: list[GroupBreakdownRow], group_names: dict[int, str]) -> DashboardCategoryBreakdown:
-    """Dashboard breakdown of one category type, from its rows already ordered by current total."""
+    """Dashboard breakdown of one category type from its rows already ordered by the current total."""
     total = sum((row.totals.current_total for row in rows), start=Decimal("0"))
 
     return DashboardCategoryBreakdown(
@@ -74,7 +78,7 @@ def _breakdown(rows: list[GroupBreakdownRow], group_names: dict[int, str]) -> Da
             CategoryBreakdownItem(
                 category_group=CategoryGroupRef(public_id=row.group_public_id, name=group_names[row.group_id]),
                 total=row.totals.current_total,
-                percentage=share(row.totals.current_total, total),
+                percentage=analytics_math_domain.share(row.totals.current_total, total),
                 transaction_count=row.totals.current_count,
                 comparison=_comparison(row.totals.current_total, row.totals.previous_total),
             )
@@ -97,11 +101,11 @@ def get_dashboard_analytics(
     The dashboard deliberately contains aggregated information only:
     no category time series are generated here.
     """
-    ensure_valid_period(booked_from, booked_to)
+    periods_repo.ensure_valid_period(booked_from, booked_to)
     # A supplied but inaccessible account is reported as not found rather than silently ignored.
-    account_id = get_accessible_account(db, user_id, account_public_id).id if account_public_id else None
+    account_id = accounts_repo.get_accessible_account(db, user_id, account_public_id).id if account_public_id else None
 
-    periods = compared_periods(booked_from, booked_to)
+    periods = periods_repo.compared_periods(booked_from, booked_to)
 
     totals = analytics_repo.load_totals_by_type(db, user_id, periods, account_id)
     groups = analytics_repo.load_group_breakdown(db, user_id, periods, account_id)
@@ -190,9 +194,9 @@ def _category_detail(
     return CategoryAnalyticsDetail(
         category=category,
         total=total,
-        percentage=share(total, group_total),
+        percentage=analytics_math_domain.share(total, group_total),
         transaction_count=transaction_count,
-        average_transaction=average(total, transaction_count),
+        average_transaction=analytics_math_domain.average(total, transaction_count),
         median_transaction=None,
         comparison=_comparison(total, previous_total),
         series=_series({row.bucket: row.amount for row in rows}, periods.current_start, periods.current_end,
@@ -212,14 +216,14 @@ def get_category_group_analytics(
     """
     Build the detailed analytics page for one category group.
 
-    Totals, comparison and series of the group and of its categories all derive
+    Totals, comparison, and series of the group and of its categories all derive
     from the per-category, per-bucket rows; only the per-transaction statistics
     (median) need a query of their own.
     """
-    ensure_valid_period(booked_from, booked_to, granularity)
+    periods_repo.ensure_valid_period(booked_from, booked_to, granularity)
 
-    group = get_accessible_category_group(db, user_id, category_group_public_id)
-    periods = compared_periods(booked_from, booked_to, granularity)
+    group = categories_repo.get_accessible_category_group(db, user_id, category_group_public_id)
+    periods = periods_repo.compared_periods(booked_from, booked_to, granularity)
 
     buckets = analytics_repo.load_category_buckets(db, user_id, periods, group.id, granularity)
     stats = analytics_repo.load_transaction_stats(db, user_id, booked_from, booked_to, group.id)
