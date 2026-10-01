@@ -17,7 +17,7 @@ import app.repositories.transactions as transaction_repo
 from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
 
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
-    SharingPeriod, SharingTerms, SharingSplitMode
+    SharingPeriod, SharingTerms, SharingSplitMode, SharingPeriodStatus
 
 import app.domain.sharing as sharing_domain
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
@@ -159,7 +159,8 @@ def respond_to_invitation(
 ) -> SharingInvitationOut:
     now = now or datetime.now(timezone.utc)
 
-    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
+    # Locked: accepting changes who the rules must cover, like a proposal or a vote.
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
     actor = _find_membership(group, user_id)
     sharing_domain.ensure_can_respond_to_invitation(actor.status, archived=group.archived_at is not None)
 
@@ -168,12 +169,14 @@ def respond_to_invitation(
             actor.status = SharingMemberStatus.ACTIVE
             actor.joined_at = now
             actor.left_at = None
+            _cover_new_member(db, group, actor, now)
         case "decline":
             actor.status = SharingMemberStatus.LEFT
             actor.joined_at = None
             actor.left_at = now
         case _:
             assert_never(payload.response)
+
     db.commit()
     return SharingInvitationOut(status=actor.status, joined_at=actor.joined_at, left_at=actor.left_at)
 
@@ -468,3 +471,42 @@ def unlink_transactions_from_group(
     changed = [transaction.public_id for transaction in to_unlink]
     db.commit()
     return SharingTransactionsChangedOut(transaction_public_ids=changed)
+
+
+def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMember, now: datetime) -> None:
+    """
+    Gives the member that just became active a share in the rules: from the first day of the open period
+    (new rules derived from those in force, which closed periods keep using) and in the accepted rules
+    no period uses yet. A proposal pending no longer covers the active members: it is cancelled.
+    """
+    latest = _require_latest_period(db, group.id)
+    active_ids = [other.id for other in group.members if other.status is SharingMemberStatus.ACTIVE]
+    payer_ids = _payer_member_ids(db, group, latest)
+
+    sharing_domain.cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
+
+    for terms in sharing_domain.pick_unused_accepted_terms(group.terms, latest):
+        if not sharing_domain.covers_member(terms, member.id):
+            terms.shares.append(sharing_domain.build_member_share(terms.split_mode, member.id))
+
+    in_force = latest.terms
+    if latest.status is not SharingPeriodStatus.OPEN or sharing_domain.covers_member(in_force, member.id):
+        return
+
+    shares = sharing_domain.build_shares_with_member(in_force.shares, in_force.split_mode, member.id)
+    sharing_domain.supersede_accepted_terms(group.terms, latest.starts_on)
+    db.flush()  # free the unique (group, effective_from) slot before the derived rules take it
+    derived = sharing_repo.add_sharing_terms(
+        db,
+        group_id=group.id,
+        proposer_member_id=member.id,
+        split_mode=in_force.split_mode,
+        period_unit=in_force.period_unit,
+        period_count=in_force.period_count,
+        zero_income_policy=in_force.zero_income_policy,
+        effective_from=latest.starts_on,
+        shares=shares,
+        status=SharingTermsStatus.ACCEPTED,
+        decided_at=now,
+    )
+    sharing_domain.rebase_open_period(latest, derived)

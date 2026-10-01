@@ -532,3 +532,39 @@ def ensure_not_shared_elsewhere(current_group_id: int | None, group_id: int) -> 
     """A transaction belongs to at most one group: moving it means unlinking it first."""
     if current_group_id is not None and current_group_id != group_id:
         raise ConflictError("This transaction belongs to another sharing group")
+
+
+def covers_member(terms: SharingTerms, member_id: int) -> bool:
+    return any(share.member_id == member_id for share in terms.shares)
+
+
+def build_member_share(mode: SharingSplitMode, member_id: int) -> SharingTermsShare:
+    """A share that changes nobody's part but the member's own: income 0 (prorata), weight 0 (manual)."""
+    if mode is SharingSplitMode.EQUAL:
+        return SharingTermsShare(member_id=member_id)
+    if mode is SharingSplitMode.INCOME_PRORATA:
+        return SharingTermsShare(member_id=member_id, declared_income=ZERO)
+    if mode is SharingSplitMode.MANUAL:
+        return SharingTermsShare(member_id=member_id, weight=ZERO)
+    raise ValueError(f"Unknown split mode: {mode}")
+
+
+def build_shares_with_member(
+        shares: Iterable[SharingTermsShare], mode: SharingSplitMode, member_id: int,
+) -> list[SharingTermsShare]:
+    """New rows copying `shares` (a row belongs to one terms), plus the member's if missing."""
+    copies = [
+        SharingTermsShare(member_id=share.member_id, declared_income=share.declared_income, weight=share.weight)
+        for share in shares
+    ]
+    if all(copy.member_id != member_id for copy in copies):
+        copies.append(build_member_share(mode, member_id))
+    return copies
+
+
+def pick_unused_accepted_terms(terms: Iterable[SharingTerms], latest: SharingPeriod) -> list[SharingTerms]:
+    """Accepted rules starting after the latest period: no period uses them yet, so they can still change."""
+    return [
+        term for term in terms
+        if term.status is SharingTermsStatus.ACCEPTED and term.effective_from > latest.ends_on
+    ]
