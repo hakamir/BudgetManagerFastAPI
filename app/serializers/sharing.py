@@ -53,7 +53,6 @@ def serialize_sharing_terms(terms: SharingTerms | None) -> SharingTermsOut | Non
         shares=[
             SharingTermsShareOut(
                 user_public_id=share.member.user.public_id,
-                declared_income=share.declared_income,
                 weight=share.weight
             )
             for share in terms.shares

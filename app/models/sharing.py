@@ -155,20 +155,18 @@ class SharingTerms(Base):
 
 
 class SharingTermsShare(Base):
-    """One line per participant. equal: all NULL. income_prorata : declared_income.
-    manual: weight (percent, a sum = 100 verified by the service)."""
+    """One line per participant. manual: weight (percent, a sum = 100 verified by the service).
+    equal and income_prorata carry no value: an income_prorata split weighs the incomes allocated to each period."""
     __tablename__ = "sharing_terms_shares"
     __table_args__ = (
         UniqueConstraint("terms_id", "member_id", name="uq_sharing_terms_shares_terms_member"),
         CheckConstraint("weight IS NULL OR (weight >= 0 AND weight <= 100)", name="ck_sharing_terms_shares_weight"),
-        CheckConstraint("declared_income IS NULL OR declared_income >= 0", name="ck_sharing_terms_shares_income"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     terms_id: Mapped[int] = mapped_column(ForeignKey("sharing_terms.id", ondelete="CASCADE"), nullable=False)
     member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
                                            nullable=False)
-    declared_income: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     weight: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
 
     terms: Mapped["SharingTerms"] = relationship(back_populates="shares")

@@ -43,7 +43,6 @@ class SharingPeriodOut(BaseModel):
 
 class SharingTermsShareOut(BaseModel):
     user_public_id: UUID
-    declared_income: Decimal | None
     weight: Decimal | None
 
 

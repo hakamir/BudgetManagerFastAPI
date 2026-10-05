@@ -33,7 +33,6 @@ class PeriodBounds:
 @dataclass(frozen=True)
 class ShareInput:
     member_id: int
-    declared_income: Decimal | None = None
     weight: Decimal | None = None
 
 
