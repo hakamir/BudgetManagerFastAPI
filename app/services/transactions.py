@@ -131,14 +131,19 @@ def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
         sharing_domain.ensure_sharing_period_open(status)
 
 
-def _lock_income_allocations(db: Session, transaction: Transaction) -> list[SharingIncomeAllocation]:
+def _lock_income_allocations(db: Session, user_id: int, transaction: Transaction) -> list[SharingIncomeAllocation]:
     """
-    Locks the groups an income feeds (ascending ids: no deadlock), then refuses the change if one
-    of its allocations sits in a closed period. Allocations are reloaded: a merge may have moved them.
+    Locks the groups an income feeds (ascending ids), then its own row, always in that order: the allocation
+    service does the same, so the cap shared by the groups cannot be broken by a concurrent write and no
+    deadlock is possible. Then refuses the change if an allocation sits in a closed period.
     """
-    allocations = list(transaction.sharing_income_allocations)
-    for group_id in sorted({allocation.group_id for allocation in allocations}):
+    for group_id in sorted({allocation.group_id for allocation in transaction.sharing_income_allocations}):
         sharing_repo.lock_sharing_group(db, group_id)
+
+    # Under the row lock: what was read before may be stale (an allocation added meanwhile, a merge).
+    transaction_repo.get_accessible_transactions(db, user_id, [transaction.public_id], for_update=True)
+    db.expire(transaction, ["sharing_income_allocations"])
+    allocations = list(transaction.sharing_income_allocations)
     for allocation in allocations:
         db.refresh(allocation)
 
@@ -304,7 +309,7 @@ def update_transaction(
     today = today or date.today()
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
-    allocations = _lock_income_allocations(db, transaction)
+    allocations = _lock_income_allocations(db, user_id, transaction)
     sharing_domain.ensure_income_allocations_still_valid(
         payload.kind, payload.amount, [allocation.amount for allocation in allocations],
     )
@@ -334,6 +339,6 @@ def update_transaction(
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
-    _lock_income_allocations(db, transaction)
+    _lock_income_allocations(db, user_id, transaction)
     db.delete(transaction)
     db.commit()

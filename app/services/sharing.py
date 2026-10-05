@@ -370,8 +370,10 @@ def update_income_allocation(
     actor = _find_membership(group, user_id)
     sharing_domain.ensure_can_allocate_income(actor.status, archived=group.archived_at is not None)
 
-    # 404 unless the caller holds one of the accounts of this transaction.
-    transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
+    # 404 unless the caller holds one of the accounts of this transaction. The row is locked after the group (same
+    # order as the transaction service): an income feeds groups that are locked separately, and its cap is shared.
+    [transaction] = transaction_repo.get_accessible_transactions(db, user_id, [transaction_public_id], for_update=True)
+    db.expire(transaction, ["sharing_income_allocations"])  # read again under the lock
     sharing_domain.ensure_income_transaction(transaction.kind)
     sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
 
