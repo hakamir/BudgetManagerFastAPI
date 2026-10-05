@@ -841,15 +841,39 @@ def test_membership_change_makes_the_proposal_stale_and_a_new_one_replaces_it(db
     assert statuses[stale_id] is SharingTermsStatus.CANCELLED
 
 
-def test_proposal_for_a_period_that_is_no_longer_next_is_stale(db, group, alice, bob):
-    add_member(db, group, bob)
-    pending_id = propose(db, alice, group).pending_terms.public_id
-    terms_id = period_of(db, group).terms_id  # before adding periods: period_of expects exactly one
+def _add_future_periods(db, group, terms_id):
     for starts_on, ends_on in ((NEXT_START, date(2026, 10, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
         sharing_repo.add_sharing_period(db, group_id=group.id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
 
-    with pytest.raises(ConflictError):
-        vote(db, bob, group, pending_id)
+
+def _vote(db, user, group, terms_public_id, today):
+    return sharing_service.vote_on_sharing_terms(
+        db=db, user_id=user.id, group_public_id=group.public_id, terms_public_id=terms_public_id,
+        payload=SharingTermsVoteWrite(approved=True), today=today,
+    )
+
+
+def test_a_proposal_for_a_start_that_is_behind_us_is_stale(db, group, alice, bob):
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+    _add_future_periods(db, group, period_of(db, group).terms_id)  # period_of expects exactly one: call it first
+
+    with pytest.raises(ConflictError):  # in November, a start on October 1st is no longer allowed
+        _vote(db, bob, group, pending_id, today=date(2026, 11, 15))
+
+
+def test_accepted_rules_are_followed_by_every_future_period(db, group, alice, bob):
+    add_member(db, group, bob)
+    pending_id = propose(db, alice, group).pending_terms.public_id
+    current_terms_id = period_of(db, group).terms_id
+    _add_future_periods(db, group, current_terms_id)
+
+    _vote(db, bob, group, pending_id, today=date(2026, 9, 15))
+
+    accepted = db.scalars(select(SharingTerms).where(SharingTerms.public_id == pending_id)).one()
+    periods = db.scalars(select(SharingPeriod).where(SharingPeriod.group_id == group.id)
+                         .order_by(SharingPeriod.starts_on)).all()
+    assert [period.terms_id for period in periods] == [current_terms_id, accepted.id, accepted.id]
 
 
 def test_immediate_terms_re_split_the_open_period_once_accepted(db, group, alice, bob):

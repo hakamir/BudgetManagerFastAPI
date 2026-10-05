@@ -9,7 +9,7 @@ from app.models import (
     SharingGroup, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, Transaction, TransactionKind,
 )
 from app.repositories import sharing as sharing_repo
-from app.schemas.sharing import SharingGroupWrite
+from app.schemas.sharing import SharingGroupWrite, SharingTransactionsWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions, delete_transaction, update_transaction, list_transactions
@@ -232,3 +232,28 @@ def test_shared_expenses_stay_out_of_the_regular_listing_of_non_holders(db, alic
     _book(db, alice, _expense(make_account(db, alice), category, group))
 
     assert list_transactions(db, bob.id, LOCALE, 50, 0).total == 0
+
+
+def test_a_date_in_a_future_period_is_booked_in_it(db, alice, group, category):
+    account = make_account(db, alice)
+    september = _period(db, group)  # before adding another one: _period expects exactly one
+    october = sharing_repo.add_sharing_period(
+        db, group_id=group.id, terms_id=september.terms_id, starts_on=date(2026, 10, 1), ends_on=date(2026, 10, 31),
+    )
+
+    created = _book(db, alice, _expense(account, category, group, booked_on=date(2026, 10, 2)))
+
+    assert _load(db, created).sharing_period_id == october.id
+
+
+def test_an_expense_waiting_for_a_period_can_be_unlinked(db, alice, group, category):
+    account = make_account(db, alice)
+    created = _book(db, alice, _expense(account, category, group, booked_on=date(2026, 10, 2)))
+
+    out = sharing_service.unlink_transactions_from_group(
+        db=db, user_id=alice.id, group_public_id=group.public_id,
+        payload=SharingTransactionsWrite(transaction_public_ids=[created.public_id]),
+    )
+
+    assert out.transaction_public_ids == [created.public_id]
+    assert _load(db, created).sharing_group_id is None

@@ -41,6 +41,13 @@ class _References:
     categories: dict[UUID, Category]
 
 
+@dataclass(frozen=True)
+class _SharedBooking:
+    group_id: int
+    period_id: int | None  # None: the expense waits for the period covering its date
+    payer_user_id: int
+
+
 def _resolve_references(db: Session, user_id: int, items: Iterable[TransactionCreate]) -> _References:
     """
     One query for all the accounts and one for all the categories of the batch,
@@ -77,6 +84,7 @@ def _resolve_shared_bookings(
         items: Sequence[TransactionCreate],
         *,
         keep_payer: tuple[int, int] | None = None,
+        today: date,
 ) -> list[_SharedBooking | None]:
     """
     Group, period and payer of each item (None when it is not shared). The groups are locked.
@@ -106,9 +114,10 @@ def _resolve_shared_bookings(
 
         payer_user_id = keep_payer[1] if keep_payer and keep_payer[0] == group.id else user_id
         period = sharing_domain.pick_booking_period(open_periods.get(group.id, []), item.booked_on)
-        sharing_domain.ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in period.terms.shares])
+        terms = period.terms if period else sharing_domain.pick_terms_for_new_period(group.terms, today)
+        sharing_domain.ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in terms.shares])
 
-        bookings.append(_SharedBooking(group.id, period.id, payer_user_id))
+        bookings.append(_SharedBooking(group.id, period.id if period else None, payer_user_id))
     return bookings
 
 
@@ -222,10 +231,12 @@ def create_transactions(
         user_id: int,
         payload: list[TransactionCreate],
         locale: str,
+        today: date | None = None,
 ) -> list[TransactionOut]:
     """All or nothing: one inaccessible account or category rejects the whole batch."""
+    today = today or date.today()
     references = _resolve_references(db, user_id, payload)
-    bookings = _resolve_shared_bookings(db, user_id, payload)
+    bookings = _resolve_shared_bookings(db, user_id, payload, today=today)
     transactions = [
         Transaction(
             created_by_id=user_id,
@@ -259,8 +270,10 @@ def update_transaction(
         public_id: UUID,
         payload: TransactionReplace,
         locale: str,
+        today: date | None = None,
 ) -> TransactionOut:
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
+    today = today or date.today()
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
     sharing_domain.ensure_income_allocations_still_valid(
@@ -272,7 +285,7 @@ def update_transaction(
         (transaction.sharing_group_id, current_payer)
         if transaction.sharing_group_id is not None and current_payer is not None else None
     )
-    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer)[0]
+    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer, today=today)[0]
 
     _replace_postings(db, user_id, transaction, payload, booking.payer_user_id if booking else None)
     transaction.kind = payload.kind
