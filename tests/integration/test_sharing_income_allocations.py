@@ -93,6 +93,25 @@ def test_the_allocation_cannot_exceed_the_income(db, alice, group):
         _allocate(db, alice, group, _transaction(db, alice), "2000.01")
 
 
+def test_can_allocate_income_across_multiple_groups(db, alice, group):
+    new_group = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="New Group", currency="EUR"), today=TODAY, now=NOW,
+    )
+    salary = _transaction(db, alice)
+    _allocate(db, alice, group, salary, "1500")
+    _allocate(db, alice, new_group, salary, "500")
+
+
+def test_cannot_allocate_more_than_income_across_groups(db, alice, group):
+    new_group = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="New Group", currency="EUR"), today=TODAY, now=NOW,
+    )
+    salary = _transaction(db, alice)
+    _allocate(db, alice, group, salary, "1500")
+    with pytest.raises(InvalidInputError):
+        _allocate(db, alice, new_group, salary, "500.01")
+
+
 def test_only_an_income_can_be_allocated(db, alice, group):
     with pytest.raises(InvalidInputError):
         _allocate(db, alice, group, _transaction(db, alice, kind=TransactionKind.EXPENSE))

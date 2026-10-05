@@ -372,10 +372,14 @@ def update_income_allocation(
     transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
     sharing_domain.ensure_income_transaction(transaction.kind)
     sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
-    sharing_domain.ensure_allocation_within_income(payload.amount,
-                                                   sharing_domain.build_income_amount(transaction.postings))
 
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
+    sharing_domain.ensure_allocation_within_income(
+        amount=payload.amount,
+        income_amount=sharing_domain.build_income_amount(transaction.postings),
+        allocated_income_amounts=sharing_domain.build_income_amount_for_allocations(
+            transaction.sharing_income_allocations),
+        current_allocation_amount=allocation.amount if allocation else sharing_domain.ZERO)
     if allocation is None:
         allocation = sharing_repo.add_income_allocation(
             db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id, amount=payload.amount,

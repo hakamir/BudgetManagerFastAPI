@@ -10,7 +10,7 @@ from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
-    TransactionKind, SharingGroupMember
+    TransactionKind, SharingGroupMember, SharingIncomeAllocation
 from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 
 
@@ -573,6 +573,10 @@ def build_income_amount(postings: Iterable[Posting]) -> Decimal:
     return sum((posting.amount for posting in postings if posting.account_id is not None), ZERO)
 
 
+def build_income_amount_for_allocations(income_allocations: Iterable[SharingIncomeAllocation]) -> Decimal:
+    return sum((income_allocation.amount for income_allocation in income_allocations), ZERO)
+
+
 def ensure_can_allocate_income(actor_status: SharingMemberStatus, *, archived: bool) -> None:
     if archived:
         raise ConflictError("Sharing group is archived")
@@ -585,9 +589,17 @@ def ensure_income_transaction(kind: TransactionKind) -> None:
         raise InvalidInputError("Only an income can be allocated to a sharing group")
 
 
-def ensure_allocation_within_income(amount: Decimal, income_amount: Decimal) -> None:
+def ensure_allocation_within_income(
+        *,
+        amount: Decimal,
+        income_amount: Decimal,
+        allocated_income_amounts: Decimal,
+        current_allocation_amount: Decimal,
+) -> None:
     if amount > income_amount:
         raise InvalidInputError("The allocated amount cannot exceed the income")
+    if (amount + allocated_income_amounts - current_allocation_amount) > income_amount:
+        raise InvalidInputError("The allocated amount exceeds the available amount after other group's allocations")
 
 
 def ensure_allocation_owner(allocation_member_id: int, actor_member_id: int) -> None:
