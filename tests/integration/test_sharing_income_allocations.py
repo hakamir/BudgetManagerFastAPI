@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 
 from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind, \
-    SharingPeriod, SharingIncomeAllocation, Transaction, SharingPeriodStatus
+    SharingPeriod, SharingIncomeAllocation, Transaction, SharingPeriodStatus, SharingZeroIncomePolicy
 from app.models.category import CategoryType
 from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupWrite, SharingIncomeAllocationWrite, SharingTermsWrite, \
@@ -326,12 +326,12 @@ def test_a_closed_period_freezes_the_allocation_and_its_income(db, alice, group)
         delete_transaction(db, alice.id, income.public_id)
 
 
-def _prorata_in_force(db, alice, bob, group):
+def _prorata_in_force(db, alice, bob, group, zero_income_policy=None):
     proposed = sharing_service.propose_sharing_terms(
         db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
         payload=SharingTermsWrite(
             split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1,
-            apply_immediately=True),
+            apply_immediately=True, zero_income_policy=zero_income_policy),
     )
     return sharing_service.vote_on_sharing_terms(
         db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=proposed.pending_terms.public_id,
@@ -360,3 +360,91 @@ def test_an_income_waiting_for_a_period_is_not_counted(db, alice, bob, group):
     _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 10, 12)))
 
     assert _read_group(db, alice, group).current_period.prorata_unavailable is True
+
+
+def _shared_expense(db, user, group, amount, booked_on=date(2026, 9, 12)):
+    [created] = create_transactions(db, user.id, [TransactionEntryWrite(
+        kind=TransactionKind.EXPENSE, amount=Decimal(amount), currency="EUR", label="Groceries",
+        booked_on=booked_on, account_public_id=make_account(db, user).public_id,
+        category_public_id=make_category(db).public_id, sharing_group_public_id=group.public_id,
+    )], LOCALE, today=TODAY)
+    return created
+
+
+def _balances(period):
+    return {line.user_public_id: line for line in period.balances}
+
+
+def test_prorata_balances_follow_the_incomes_of_the_period(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group)
+    _allocate(db, alice, group, _transaction(db, alice, amount="3000"), "3000")
+    _allocate(db, bob, group, _transaction(db, bob, amount="1000"), "1000")
+    _shared_expense(db, alice, group, "100")
+
+    balances = _balances(_read_group(db, alice, group).current_period)
+
+    assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
+        Decimal("75"), Decimal("25"))
+    assert (balances[bob.public_id].due_amount, balances[bob.public_id].net_amount) == (
+        Decimal("25"), Decimal("-25"))
+
+
+def test_an_income_allocated_later_changes_the_balances_of_its_period(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group)
+    _allocate(db, alice, group, _transaction(db, alice, amount="3000"), "3000")
+    _shared_expense(db, alice, group, "100")
+
+    before = _balances(_read_group(db, alice, group).current_period)
+    assert (before[alice.public_id].net_amount, before[bob.public_id].net_amount) == (Decimal("0"), Decimal("0"))
+
+    _allocate(db, bob, group, _transaction(db, bob, amount="3000"), "3000")
+
+    after = _balances(_read_group(db, alice, group).current_period)
+    assert (after[alice.public_id].net_amount, after[bob.public_id].net_amount) == (Decimal("50"), Decimal("-50"))
+
+
+def test_a_merged_period_weighs_the_incomes_of_its_whole_range(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group)
+    _allocate(db, alice, group, _transaction(db, alice, amount="3000"), "3000")  # September
+    _shared_expense(db, alice, group, "100")  # September
+
+    november = date(2026, 11, 15)
+    sharing_service.sync_sharing_periods(db, group_id=group.id, today=november)  # September and October merge
+    # Booked in October, allocated once the two periods have merged: they land in the merged period.
+    _allocate(db, alice, group, _transaction(db, alice, amount="1000", booked_on=date(2026, 10, 5)), "1000")
+    _allocate(db, bob, group, _transaction(db, bob, amount="1000", booked_on=date(2026, 10, 20)), "1000")
+
+    merged = sharing_service.get_sharing_group(
+        db, user_id=alice.id, public_id=group.public_id, today=november).open_periods[0]
+
+    assert merged.merged_count == 2
+    balances = _balances(merged)
+    assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
+        Decimal("80"), Decimal("20"))
+    assert (balances[bob.public_id].due_amount, balances[bob.public_id].net_amount) == (
+        Decimal("20"), Decimal("-20"))
+
+
+def test_exclude_policy_follows_the_incomes_of_each_period(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group, SharingZeroIncomePolicy.EXCLUDE)
+    _allocate(db, alice, group, _transaction(db, alice))
+    _shared_expense(db, alice, group, "100")
+    _shared_expense(db, bob, group, "60")
+
+    # Bob has no income in the period: what he paid is left out of the split.
+    balances = _balances(_read_group(db, alice, group).current_period)
+    assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
+        Decimal("100"), Decimal("0"))
+    assert (balances[bob.public_id].paid_amount, balances[bob.public_id].net_amount) == (Decimal("0"), Decimal("0"))
+
+    # Once he has an income in the period, his payments count: 160 split in two.
+    _allocate(db, bob, group, _transaction(db, bob), "1500")
+    balances = _balances(_read_group(db, alice, group).current_period)
+    assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
+        Decimal("80"), Decimal("20"))
+    assert (balances[bob.public_id].paid_amount, balances[bob.public_id].net_amount) == (
+        Decimal("60"), Decimal("-20"))
