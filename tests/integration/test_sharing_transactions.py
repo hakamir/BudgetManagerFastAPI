@@ -101,11 +101,13 @@ def test_forgotten_expense_goes_to_the_first_open_period(db, alice, group, categ
     assert transaction.sharing_period_id == _period(db, group).id
 
 
-def test_date_past_the_open_periods_is_refused(db, alice, group, category):
+def test_date_past_the_open_periods_waits_for_a_period(db, alice, group, category):
     account = make_account(db, alice)
 
-    with pytest.raises(ConflictError):
-        _book(db, alice, _expense(account, category, group, booked_on=date(2026, 10, 2)))
+    _book(db, alice, _expense(account, category, group, booked_on=date(2026, 10, 2)))
+
+    transaction = db.scalars(select(Transaction).where(Transaction.sharing_group_id == group.id)).one()
+    assert transaction.sharing_period_id is None
 
 
 def test_member_without_a_share_cannot_book(db, alice, bob, group, category):

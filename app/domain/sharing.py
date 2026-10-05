@@ -1,8 +1,9 @@
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta, datetime
 from decimal import Decimal
 from fractions import Fraction
+from itertools import islice
 from uuid import UUID
 
 from dateutil.relativedelta import relativedelta
@@ -36,8 +37,19 @@ class ShareInput:
     weight: Decimal | None = None
 
 
+@dataclass(frozen=True)
+class PeriodMerge:
+    """Past unclosed periods folded into the oldest one: the survivor takes the range, the count, and the latest rules."""
+    survivor: SharingPeriod
+    absorbed: tuple[SharingPeriod, ...]
+    ends_on: date
+    merged_count: int
+    terms: SharingTerms
+
+
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
+MAX_PERIODS_PER_BATCH = 24
 
 PERIOD_MAX_COUNT: dict[SharingPeriodUnit, int] = {
     SharingPeriodUnit.DAY: 365,  # Ignore leap years for now
@@ -168,10 +180,7 @@ def build_member_public_ids(group: SharingGroup) -> dict[int, UUID]:
     }
 
 
-def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> PeriodBounds:
-    """First period of a new group: it starts on the 1st of the current month, so the current month is covered"""
-    starts_on = today.replace(day=1)
-
+def build_period_bounds(starts_on: date, unit: SharingPeriodUnit, count: int) -> PeriodBounds:
     match unit:
         case SharingPeriodUnit.DAY:
             following = starts_on + timedelta(days=count)
@@ -182,8 +191,88 @@ def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> Peri
     return PeriodBounds(starts_on, following - timedelta(days=1))
 
 
+def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> PeriodBounds:
+    """First period of a new group: it starts on the 1st of the current month, so the current month is covered"""
+    return build_period_bounds(today.replace(day=1), unit, count)
+
+
+def _following_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int) -> Iterator[PeriodBounds]:
+    starts_on = last_ends_on + timedelta(days=1)
+    while True:
+        bounds = build_period_bounds(starts_on, unit, count)
+        yield bounds
+        starts_on = bounds.ends_on + timedelta(days=1)
+
+
+def build_missing_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int, today: date) -> list[PeriodBounds]:
+    """Periods to create after the last one so that one of them covers `today` (none if it already is)."""
+    missing: list[PeriodBounds] = []
+    for bounds in _following_periods(last_ends_on, unit, count):
+        if bounds.starts_on > today:
+            break
+        missing.append(bounds)
+    return missing
+
+
+def build_future_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int, how_many: int) -> list[PeriodBounds]:
+    if not 1 <= how_many <= MAX_PERIODS_PER_BATCH:
+        raise InvalidInputError(f"Create between 1 and {MAX_PERIODS_PER_BATCH} periods at once")
+    return list(islice(_following_periods(last_ends_on, unit, count), how_many))
+
+
+def pick_terms_for_new_period(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
+    """A new period adopts the upcoming rules if there are any, else those in force."""
+    terms = list(terms)
+    return pick_upcoming_terms(terms, today) or pick_current_terms(terms, today)
+
+
+def plan_period_merge(open_periods: Iterable[SharingPeriod], today: date) -> PeriodMerge | None:
+    """
+    Past periods still open merge into the oldest one. Delete the absorbed rows BEFORE extending the
+    survivor: the exclusion constraint forbids overlapping periods.
+    """
+    past = sorted(
+        (period for period in open_periods if period.status is SharingPeriodStatus.OPEN and period.ends_on < today),
+        key=lambda period: period.starts_on,
+    )
+    if len(past) < 2:
+        return None
+
+    survivor, *absorbed = past
+    latest = past[-1]
+    return PeriodMerge(
+        survivor=survivor,
+        absorbed=tuple(absorbed),
+        ends_on=latest.ends_on,
+        merged_count=sum(period.merged_count for period in past),
+        terms=latest.terms,
+    )
+
+
+def build_merge_planned_on(open_periods: Iterable[SharingPeriod], today: date) -> date | None:
+    """Day of the next merge: the day after the current period ends if an older period is still unclosed."""
+    unclosed = [period for period in open_periods if period.status is SharingPeriodStatus.OPEN]
+    current = next((period for period in unclosed if period.starts_on <= today <= period.ends_on), None)
+    if current is None or not any(period.ends_on < current.starts_on for period in unclosed):
+        return None
+    return current.ends_on + timedelta(days=1)
+
+
+def ensure_period_deletable(period: SharingPeriod, today: date) -> None:
+    """Only a period that has not started: its status and settlements forbid nothing, since none can exist yet."""
+    if period.starts_on <= today:
+        raise ConflictError("Only a period that has not started can be deleted")
+
+
+def rebase_future_periods(periods: Iterable[SharingPeriod], terms: SharingTerms, today: date) -> None:
+    """Accepted rules govern every period that has not started (see rebase_open_period for the current one)."""
+    for period in periods:
+        if period.status is SharingPeriodStatus.OPEN and period.starts_on > today:
+            period.terms = terms
+
+
 def ensure_can_invite_members(actor_status: SharingMemberStatus, *, archived: bool) -> None:
-    """Only active members bring people in: an invitee has no accepted the group's rules yet."""
+    """Only active members bring people in: an invitee has not accepted the group's rules yet."""
     if archived:
         raise ConflictError("Sharing group is archived")
 
@@ -292,6 +381,13 @@ def supersede_accepted_terms(terms: Iterable[SharingTerms], effective_from: date
             term.status = SharingTermsStatus.CANCELLED
 
 
+def supersede_upcoming_terms(terms: Iterable[SharingTerms], accepted: SharingTerms, today: date) -> None:
+    """Rules accepted later win: other accepted rules not in force yet are dropped, every future period follows `accepted`."""
+    for term in terms:
+        if term is not accepted and term.status is SharingTermsStatus.ACCEPTED and term.effective_from > today:
+            term.status = SharingTermsStatus.CANCELLED
+
+
 def ensure_can_vote_on_terms(
         actor_status: SharingMemberStatus,
         terms_status: SharingTermsStatus,
@@ -329,7 +425,7 @@ def cancel_stale_pending_terms(
         payer_member_ids: Iterable[int],
         now: datetime,
 ) -> None:
-    """Frees the "one pending proposal" slot taken by a proposal nobody can accept any more."""
+    """Frees the "one pending proposal" slot taken by a proposal nobody can accept anymore."""
     active, payers = list(active_member_ids), list(payer_member_ids)
     for term in terms:
         if term.status is SharingTermsStatus.PENDING and is_terms_stale(term, latest, active, payers):
@@ -435,11 +531,12 @@ def ensure_matches_group_currency(currency: str, group_currency: str) -> None:
         raise InvalidInputError(f"A shared transaction uses the group currency ({group_currency})")
 
 
-def pick_booking_period(open_periods: Sequence[SharingPeriod], booked_on: date) -> SharingPeriod:
+def pick_booking_period(open_periods: Sequence[SharingPeriod], booked_on: date) -> SharingPeriod | None:
     """
     The open period a shared transaction is booked in: the one containing its date, or the first
     open one when the date is older (a forgotten expense keeps its date but is charged to the
-    first period that can still take it). A date past the open periods has no period yet.
+    first period that can still take it). `None` past the last period or in a gap: the transaction
+    waits for the period that will cover its date.
     """
     ordered = sorted(open_periods, key=lambda period: period.starts_on)
     if not ordered:
@@ -450,7 +547,7 @@ def pick_booking_period(open_periods: Sequence[SharingPeriod], booked_on: date) 
         return containing
     if booked_on < ordered[0].starts_on:
         return ordered[0]
-    raise ConflictError("No sharing period covers this date yet")
+    return None
 
 
 def ensure_payer_has_share(payer_member_id: int, share_member_ids: Iterable[int]) -> None:
@@ -539,7 +636,7 @@ def covers_member(terms: SharingTerms, member_id: int) -> bool:
 
 
 def build_member_share(mode: SharingSplitMode, member_id: int) -> SharingTermsShare:
-    """A share that changes nobody's part but the member's own: income 0 (prorata), weight 0 (manual)."""
+    """A share that changes nobody's part but the member's own: income 0 (pro rata), weight 0 (manual)."""
     if mode is SharingSplitMode.EQUAL:
         return SharingTermsShare(member_id=member_id)
     if mode is SharingSplitMode.INCOME_PRORATA:

@@ -156,8 +156,10 @@ def respond_to_invitation(
         group_public_id: UUID,
         payload: SharingInvitationWrite,
         now: datetime | None = None,
+        today: date | None = None,
 ) -> SharingInvitationOut:
     now = now or datetime.now(timezone.utc)
+    today = today or date.today()
 
     # Locked: accepting changes who the rules must cover, like a proposal or a vote.
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
@@ -169,7 +171,7 @@ def respond_to_invitation(
             actor.status = SharingMemberStatus.ACTIVE
             actor.joined_at = now
             actor.left_at = None
-            _cover_new_member(db, group, actor, now)
+            _cover_new_member(db, group, actor, now, today)
         case "decline":
             actor.status = SharingMemberStatus.LEFT
             actor.joined_at = None
@@ -207,7 +209,7 @@ def propose_sharing_terms(
             raise InvalidInputError("Shares can only target active members")
         requested.append(sharing_domain.ShareInput(member_id, weight=share.weight))
 
-    latest = _require_latest_period(db, group.id)
+    latest = _require_current_period(db, group.id, today)
     active_ids = [member.id for member in active]
     payer_ids = _payer_member_ids(db, group, latest)
 
@@ -245,17 +247,22 @@ def propose_sharing_terms(
         status=SharingTermsStatus.PENDING,
         decided_at=None,
     )
-    _settle_terms(db, group, terms, {actor.id: True}, active_ids, latest, now)
+    _settle_terms(db, group, terms, {actor.id: True}, active_ids, latest, now, today)
 
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
 
 
-def _require_latest_period(db: Session, group_id: int) -> SharingPeriod:
-    latest = sharing_repo.find_latest_sharing_period(db, group_id)
-    if latest is None:
-        raise RuntimeError("A sharing group always has a period")
-    return latest
+def _require_current_period(db: Session, group_id: int, today: date) -> SharingPeriod:
+    period = sharing_repo.find_current_sharing_period(db, group_id, today)
+    if period is None:
+        raise RuntimeError("A sharing group always has a started period")
+    return period
+
+
+def _rebase_future_periods(db: Session, group: SharingGroup, terms: SharingTerms, today: date) -> None:
+    periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    sharing_domain.rebase_future_periods(periods, terms, today)
 
 
 def vote_on_sharing_terms(
@@ -286,14 +293,14 @@ def vote_on_sharing_terms(
     )
 
     active_ids = [member.id for member in group.members if member.status is SharingMemberStatus.ACTIVE]
-    latest = _require_latest_period(db, group.id)
+    latest = _require_current_period(db, group.id, today)
     payer_ids = _payer_member_ids(db, group, latest)
     if sharing_domain.is_terms_stale(terms, latest, active_ids, payer_ids):
         raise ConflictError("These rules are outdated: propose them again")
 
     approvals = {vote.member_id: vote.approved for vote in terms.votes} | {actor.id: payload.approved}
     sharing_repo.add_sharing_terms_vote(db, terms_id=terms.id, member_id=actor.id, approved=payload.approved)
-    _settle_terms(db, group, terms, approvals, active_ids, latest, now)
+    _settle_terms(db, group, terms, approvals, active_ids, latest, now, today)
 
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
@@ -313,6 +320,7 @@ def _settle_terms(
         active_ids: Sequence[int],
         latest: SharingPeriod,
         now: datetime,
+        today: date,
 ) -> None:
     """Applies the outcome of the votes: nothing while pending, otherwise the terms are decided."""
     decision = sharing_domain.decide_terms(approvals, active_ids)
@@ -321,8 +329,10 @@ def _settle_terms(
 
     if decision is SharingTermsStatus.ACCEPTED:
         sharing_domain.supersede_accepted_terms(group.terms, terms.effective_from)
+        sharing_domain.supersede_upcoming_terms(group.terms, terms, today)
         db.flush()  # free the unique (group, effective_from) slot before the new rules take it
         sharing_domain.rebase_open_period(latest, terms)
+        _rebase_future_periods(db, group, terms, today)
 
     terms.status = decision
     terms.decided_at = now
@@ -402,11 +412,13 @@ def link_transactions_to_group(
         user_id: int,
         group_public_id: UUID,
         payload: SharingTransactionsWrite,
+        today: date | None = None,
 ) -> SharingTransactionsChangedOut:
     """
     Books existing expenses of the caller in the group, as at creation: each goes to the open period of
-    its date and the caller is the payer. All or nothing; what is already in the group is left alone.
+    its date or wait for one, and the caller is the payer. All or nothing; what is already in the group is left alone.
     """
+    today = today or date.today()
     group, actor = _get_group_for_transaction_links(db, user_id, group_public_id)
     transactions = transaction_repo.get_accessible_transactions(
         db, user_id, payload.transaction_public_ids, for_update=True,
@@ -421,13 +433,13 @@ def link_transactions_to_group(
         if transaction.sharing_group_id == group.id:
             continue
         period = sharing_domain.pick_booking_period(open_periods, transaction.booked_on)
-        sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in period.terms.shares])
+        terms = period.terms if period else sharing_domain.pick_terms_for_new_period(group.terms, today)
+        sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in terms.shares])
         plan.append((transaction, period))
 
     for transaction, period in plan:  # nothing is written before every transaction passed
-        # Written together: the composite foreign key is MATCH FULL.
         transaction.sharing_group_id = group.id
-        transaction.sharing_period_id = period.id
+        transaction.sharing_period_id = period.id if period else None  # None: waits for the period covering its date
         for posting in transaction.postings:
             if posting.account_id is not None:
                 posting.attributed_to_id = user_id
@@ -450,7 +462,7 @@ def unlink_transactions_from_group(
         db, user_id, payload.transaction_public_ids, for_update=True,
     )
     statuses = sharing_repo.load_period_statuses(
-        db, {transaction.sharing_period_id for transaction in transactions if transaction.sharing_period_id}
+        db, {transaction.sharing_period_id for transaction in transactions if transaction.sharing_period_id is not None}
     )
 
     to_unlink = []
@@ -458,7 +470,8 @@ def unlink_transactions_from_group(
         sharing_domain.ensure_not_shared_elsewhere(transaction.sharing_group_id, group.id)
         if transaction.sharing_group_id is None:
             continue
-        sharing_domain.ensure_sharing_period_open(statuses[transaction.sharing_period_id])
+        if transaction.sharing_period_id is not None:
+            sharing_domain.ensure_sharing_period_open(statuses[transaction.sharing_period_id])
         to_unlink.append(transaction)
 
     for transaction in to_unlink:
@@ -473,13 +486,13 @@ def unlink_transactions_from_group(
     return SharingTransactionsChangedOut(transaction_public_ids=changed)
 
 
-def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMember, now: datetime) -> None:
+def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMember, now: datetime, today: date) -> None:
     """
     Gives the member that just became active a share in the rules: from the first day of the open period
     (new rules derived from those in force, which closed periods keep using) and in the accepted rules
     no period uses yet. A proposal pending no longer covers the active members: it is cancelled.
     """
-    latest = _require_latest_period(db, group.id)
+    latest = _require_current_period(db, group.id, today)
     active_ids = [other.id for other in group.members if other.status is SharingMemberStatus.ACTIVE]
     payer_ids = _payer_member_ids(db, group, latest)
 

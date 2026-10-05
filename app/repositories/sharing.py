@@ -389,3 +389,13 @@ def detach_group_transactions(db: Session, group_id: int) -> None:
         .where(RecurringTransaction.sharing_group_id == group_id)
         .values(sharing_group_id=None)
     )
+
+
+def find_current_sharing_period(db: Session, group_id: int, today: date) -> SharingPeriod | None:
+    """The latest period that has started whether it is over: future periods are never the reference."""
+    return db.scalar(
+        select(SharingPeriod)
+        .where(SharingPeriod.group_id == group_id, SharingPeriod.starts_on <= today)
+        .order_by(SharingPeriod.starts_on.desc())
+        .limit(1)
+    )
