@@ -4,8 +4,8 @@
 > pour l'organisation générale du code ; ce document la complète pour le périmètre `sharing`
 > (voir §3 pour les écarts à corriger dans `CONVENTIONS.md`).
 >
-> Dernière mise à jour : 5 octobre 2026 (lot 1 implémenté : périodes nullables, fusion, création par Celery et en lot,
-> suppression d'une période future, propagation des règles ; décisions 1 à 17 intégrées).
+> Dernière mise à jour : 5 octobre 2026 (lot 2 implémenté : revenus par période, prorata recalculé, `declared_income`
+> supprimée ; décisions 1 à 24 intégrées).
 > Rien de ce qui est marqué 🎯, 🔶 ou ⛔ n'est implémenté.
 
 **Légende**
@@ -40,7 +40,9 @@ Toute transaction est datée. C'est la date qui détermine où elle se range.
    en gardant sa date.
 3. Une dépense datée **après toutes les périodes existantes** est acceptée, liée au groupe **sans période**, et
    comptabilisée quand la période qui la couvre est créée. Le front avertit l'utilisateur. 🎯
-4. Une période close verrouille ses transactions (modification, suppression, déliage : 409).
+4. Une période close verrouille ses transactions **et** les allocations de revenu qu'elle compte (modification,
+   suppression, déliage : 409 ; une allocation dans une période close ne peut être ni remplacée ni supprimée, et son
+   revenu non plus).
 
 Exemple de référence (scénario des utilisateurs A et B) :
 
@@ -112,30 +114,34 @@ Aucune décision de ce document ne contredit les règles de couches ni la règle
 
 ### 4.1 État actuel ✅
 
-| Table                                   | Rôle                                                                                                                                                                                                                                                                                                                                                     |
-|-----------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `sharing_groups`                        | public_id, name, currency, created_by_id (SET NULL), archived_at                                                                                                                                                                                                                                                                                         |
-| `sharing_group_members`                 | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user)                                                                                                                                                                                                                                                                            |
-| `sharing_terms`                         | Règles : status, split_mode, period_unit, period_count, `zero_income_policy`, effective_from, proposed_by_id, decided_at. Index partiels : un seul `pending` par groupe, un seul `accepted` par (groupe, effective_from)                                                                                                                                 |
-| `sharing_terms_shares`                  | Une ligne par membre : `declared_income` (instantané), `weight`                                                                                                                                                                                                                                                                                          |
-| `sharing_terms_votes`                   | Un vote par (règles, membre)                                                                                                                                                                                                                                                                                                                             |
-| `sharing_periods`                       | starts_on / ends_on inclusifs, status `open` / `closed` / `settled`, `terms_id` (RESTRICT), `merged_count` (≥ 1, CHECK `ck_sharing_periods_merged_count`), exclusion anti-chevauchement (gist), unique (group, starts_on), unique (group, id)                                                                                                            |
-| `sharing_period_balances`               | Snapshot de clôture : paid, due, carried_in, settled                                                                                                                                                                                                                                                                                                     |
-| `sharing_settlements` (+ confirmations) | Modèle seul, aucune logique. `period_id` en RESTRICT. Statuts `requested` / `awaiting_confirmation` / `confirmed` / `cancelled`. Index unique partiel `uq_sharing_settlements_active_pair` sur (period, débiteur, créditeur), **restreint aux statuts non confirmés** (`requested`, `awaiting_confirmation`) : les règlements `confirmed` s'additionnent |
-| `sharing_income_allocations`            | (groupe, membre, transaction de revenu, montant). Unique (groupe, transaction). `period_id` nullable, FK composite `fk_sharing_income_alloc_period` `(group_id, period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (period_id)`, index partiel. **Pas encore renseigné à l'écriture** (lot 2)                            |
-| `transactions`                          | `sharing_group_id` + `sharing_period_id` nullable. FK composite `fk_transactions_sharing_period` en `MATCH SIMPLE`, `ON DELETE SET NULL (sharing_period_id)`. CHECK `ck_transactions_sharing_expense_only` et `ck_transactions_sharing_period_needs_group` (pas de période sans groupe)                                                                  |
-| `recurring_transactions`                | `sharing_group_id` (RESTRICT)                                                                                                                                                                                                                                                                                                                            |
-| `postings.attributed_to_id`             | **Source unique du payeur**, sur la jambe compte uniquement                                                                                                                                                                                                                                                                                              |
+| Table                                   | Rôle                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|-----------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sharing_groups`                        | public_id, name, currency, created_by_id (SET NULL), archived_at                                                                                                                                                                                                                                                                                                                                                                     |
+| `sharing_group_members`                 | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user)                                                                                                                                                                                                                                                                                                                                                        |
+| `sharing_terms`                         | Règles : status, split_mode, period_unit, period_count, `zero_income_policy`, effective_from, proposed_by_id, decided_at. Index partiels : un seul `pending` par groupe, un seul `accepted` par (groupe, effective_from)                                                                                                                                                                                                             |
+| `sharing_terms_shares`                  | Une ligne par membre : `weight` (manuel uniquement). `declared_income` a été **supprimée** (migration `e816f09e7640`) : une part `equal` ou `income_prorata` ne porte aucune valeur                                                                                                                                                                                                                                                  |
+| `sharing_terms_votes`                   | Un vote par (règles, membre)                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `sharing_periods`                       | starts_on / ends_on inclusifs, status `open` / `closed` / `settled`, `terms_id` (RESTRICT), `merged_count` (≥ 1, CHECK `ck_sharing_periods_merged_count`), exclusion anti-chevauchement (gist), unique (group, starts_on), unique (group, id)                                                                                                                                                                                        |
+| `sharing_period_balances`               | Snapshot de clôture : paid, due, carried_in, settled                                                                                                                                                                                                                                                                                                                                                                                 |
+| `sharing_settlements` (+ confirmations) | Modèle seul, aucune logique. `period_id` en RESTRICT. Statuts `requested` / `awaiting_confirmation` / `confirmed` / `cancelled`. Index unique partiel `uq_sharing_settlements_active_pair` sur (period, débiteur, créditeur), **restreint aux statuts non confirmés** (`requested`, `awaiting_confirmation`) : les règlements `confirmed` s'additionnent                                                                             |
+| `sharing_income_allocations`            | (groupe, membre, transaction de revenu, montant). Unique (groupe, transaction). `period_id` nullable, FK composite `fk_sharing_income_alloc_period` `(group_id, period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (period_id)`, index partiel. **Renseigné à l'écriture** ✅ (`pick_booking_period` sur la date du revenu ; `NULL` après la dernière période, rattaché à la création d'une période) |
+| `transactions`                          | `sharing_group_id` + `sharing_period_id` nullable. FK composite `fk_transactions_sharing_period` en `MATCH SIMPLE`, `ON DELETE SET NULL (sharing_period_id)`. CHECK `ck_transactions_sharing_expense_only` et `ck_transactions_sharing_period_needs_group` (pas de période sans groupe)                                                                                                                                              |
+| `recurring_transactions`                | `sharing_group_id` (RESTRICT)                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `postings.attributed_to_id`             | **Source unique du payeur**, sur la jambe compte uniquement                                                                                                                                                                                                                                                                                                                                                                          |
 
 Migration `a6867d6f0175` ✅ (écrite à la main). Son downgrade est destructif : il détache (groupe et payeur) les dépenses
 sans période.
+
+Migration `e816f09e7640` ✅ (écrite à la main) : supprime `sharing_terms_shares.declared_income` et la CHECK
+`ck_sharing_terms_shares_income`. Son downgrade est destructif : il recrée une colonne vide (les revenus figés sont
+perdus ; l'ancien code lisait une règle `income_prorata` sans revenu comme un partage égal).
 
 ### 4.2 Évolutions
 
 1. ✅ **Périodes fusionnées** : `sharing_periods.merged_count`.
 2. ✅ **Période nullable** : `transactions.sharing_period_id` et `sharing_income_allocations.period_id` (voir §4.3).
-3. 🎯 **Revenus par période** : la colonne `period_id` existe, mais les services d'allocation ne la renseignent pas
-   encore ; les `declared_income` figés dans `sharing_terms_shares` restent dans le calcul jusqu'au lot 2 (voir §6.4).
+3. ✅ **Revenus par période** : `period_id` renseigné à l'écriture ; le prorata se calcule sur les allocations de la
+   période ; `declared_income` supprimée (voir §6.4).
 4. 🎯 **Règles par période** : cible d'une proposition (lot 3, voir §6.3).
 5. ✅ **Règlements et fusion** : l'index unique des règlements est restreint aux statuts non confirmés (§6.5, «
    Fusion »).
@@ -178,8 +184,8 @@ supprimée (§6.5).
 - Un ancien membre (`LEFT`) peut être réinvité.
 - À l'acceptation (étape 4) : le nouveau membre est couvert immédiatement.
     - Nouvelles règles **dérivées** (jamais modifiées en place : une ligne de règles peut servir à plusieurs périodes) :
-      copie du mode, de la cadence, de la politique de revenu nul et des parts, plus une part neutre (equal : part
-      égale ; prorata : revenu 0 ; manuel : poids 0).
+      copie du mode, de la cadence, de la politique de revenu nul et des parts, plus une part neutre (equal et prorata :
+      une part sans valeur ; manuel : poids 0).
     - Elles s'appliquent dès le début de la période ouverte, qui est rebasculée dessus.
     - Les règles acceptées à venir (qu'aucune période n'utilise) reçoivent la part neutre en place.
     - La proposition en attente est annulée (périmée).
@@ -199,7 +205,7 @@ supprimée (§6.5).
 
 - Les parts couvrent **exactement** les membres actifs.
 - Plus-fort-reste (`allocate_total`) : les parts additionnent toujours le total, départage par id de membre.
-- `declared_income` n'est **plus** envoyé par le client ✅.
+- `declared_income` n'existe plus (colonne supprimée, migration `e816f09e7640`) ✅.
 
 ### 6.3 Règles (terms) : proposition, vote, application
 
@@ -242,31 +248,56 @@ Acquis ✅ :
 - Conséquence : toutes les périodes futures partagent les mêmes règles. Seules la période en cours ou une période passée
   non close peuvent avoir des règles ciblées (lot 3).
 
-### 6.4 Revenus et prorata 🎯 (révise ✅ « instantané figé »)
+### 6.4 Revenus et prorata ✅
 
-Principe retenu : **le prorata se calcule sur les revenus alloués dans chaque période**, pas sur un instantané figé à la
-proposition.
+Principe : **le prorata se calcule sur les revenus alloués dans chaque période**
+(`sharing_income_allocations.period_id`),
+jamais sur un instantané figé à la proposition.
 
+- Une allocation relie (groupe, membre, transaction de revenu, montant). Un membre peut allouer zéro, un ou plusieurs
+  revenus
+  à un groupe (salaire, autres revenus) ; une seule allocation par (groupe, revenu). Le revenu est une transaction
+  `INCOME`
+  d'un compte du titulaire, dans la devise du groupe.
+- **Plafond partagé** : la somme des allocations d'un revenu, **tous groupes et tous membres confondus**, ne dépasse pas
+  le
+  montant du revenu (422 à l'écriture). Un revenu alloué ne peut ni changer de `kind` ni descendre sous cette somme
+  (409).
+  Sa suppression supprime ses allocations (cascade).
+- Co-titulaires d'un compte joint : un seul membre peut allouer un revenu à un groupe donné ; l'autre obtient 409.
+- **Période d'une allocation** : `pick_booking_period` sur la date du revenu, comme une dépense (§6.5). Aucune période
+  ouverte : 409. Revenu daté après la dernière période : `NULL`, il n'est compté nulle part et se rattache à la création
+  de
+  la période (`attach_orphan_income_allocations`).
+- **Modifier la date d'un revenu** recalcule la période de **chacune** de ses allocations (tous les groupes). Si une
+  allocation est dans une période close : 409 (remplacement ou suppression de l'allocation, modification ou suppression
+  du
+  revenu).
+- **Fusion** : les allocations suivent la période survivante. Le prorata d'une période fusionnée additionne les revenus
+  de
+  toute sa plage, avec les règles de la plus récente absorbée.
 - Un revenu saisi après la fin d'une période non close compte dans cette période et **change son calcul**.
-- Les `declared_income` stockés dans les règles ne servent plus au calcul. 🔶 Les supprimer ou les ignorer (à décider
-  lors de la migration).
-- Une allocation porte un `period_id`, fixé avec la même règle que les dépenses (`pick_booking_period`) : un revenu daté
-  d'août saisi après la clôture d'août tombe dans la première période non close.
-- Les allocations restent liées à un revenu (`INCOME`) du compte d'un titulaire. Montant libre, plafonné au montant du
-  revenu, devise du groupe. Un revenu peut alimenter plusieurs groupes (une ligne par groupe).
-- Un revenu alloué ne peut ni changer de `kind` ni descendre sous le montant alloué ✅. Sa suppression supprime ses
-  allocations (cascade).
-- Co-titulaires d'un compte joint : un seul membre peut allouer un revenu à un groupe donné (unique) ; l'autre obtient
-  409 ✅.
-- **Aucun revenu dans la période** :
-    - Proposer `income_prorata` reste **permis** (aucune limitation sur le choix des règles) ✅.
-    - Le calcul affiche les soldes d'un partage égal et `prorata_unavailable = true`, pour que le front explique
-      pourquoi ✅. À recalculer **par période** 🎯.
-    - Les membres choisissent alors : se rembourser à parts égales, ou ne pas se rembourser (voir §6.6).
-- **`zero_income_policy`** (voté avec les règles ; uniquement `income_prorata`, 422 sinon) ✅ :
-    - `reimburse` (défaut) : un membre sans revenu doit 0 ; ce qu'il paie est remboursé par les autres.
-    - `exclude` : ce qu'il paie n'est pas compté dans le partage (sa ligne est neutre).
+- **Parts `income_prorata`** : une ligne par membre actif, sans valeur. Les poids viennent des allocations de la
+  période, à la
+  lecture (`build_split_weights`). Le revenu d'un membre qui n'a pas de part est ignoré (chantier de départ, §6.8).
+- **Aucun revenu dans la période** : proposer `income_prorata` reste permis ; les soldes sont ceux d'un partage égal et
+  `prorata_unavailable = true`, **par période** ✅. Les membres choisissent alors : se rembourser à parts égales, ou ne
+  pas se
+  rembourser (§6.6).
+- **`zero_income_policy`** (votée avec les règles ; `income_prorata` uniquement, 422 sinon), appliquée **par période**
+  avec ses
+  propres règles ✅ :
+    - `reimburse` (défaut) : un membre sans revenu dans la période doit 0 ; ce qu'il paie est remboursé par les autres.
+    - `exclude` : ce qu'il paie n'est pas compté dans le partage.
     - N'a d'effet que si le total des revenus de la période est > 0.
+- **Concurrence** : les verrous se prennent toujours dans le même ordre, **groupe (s) par `group_id` croissant, puis
+  ligne du
+  revenu**. Deux allocations simultanées d'un même revenu vers deux groupes, ou une modification du revenu pendant une
+  allocation, se sérialisent donc sans interblocage. Risque résiduel : une allocation découverte sous verrou vers un
+  groupe
+  non verrouillé par l'édition du revenu (fenêtre minuscule, à revoir au lot 4).
+- **Remboursements déjà effectués entre membres** : leur déduction dans les soldes d'une période non close relève du lot
+  5 (`settled_by_member` est encore vide pour une période ouverte).
 
 ### 6.5 Périodes 🎯
 
@@ -508,7 +539,7 @@ Côté transactions : `sharing_group_public_id` à la création et au remplaceme
 
 - `equal` et `income_prorata` : aucune part ; `manual` : `shares = [{user_public_id, weight}]`.
 - `zero_income_policy` : optionnel, `income_prorata` uniquement.
-- `declared_income` n'est plus accepté en entrée. Il reste lisible en sortie tant que le modèle le porte.
+- `declared_income` n'existe plus, ni en entrée ni en sortie (`SharingTermsShareOut`).
 - 🎯 La proposition portera une **période cible**.
 
 ### 7.3 Prévu 🎯
@@ -536,6 +567,16 @@ d'un groupe ; archivage. La fusion n'a pas d'endpoint : elle est faite par la t�
 - Fichiers du lot 1 : `tests/unit/test_sharing_periods.py` (domaine) et `tests/integration/test_sharing_periods.py`
   (création, suppression, rattachement, fusion, sélection et dispatch Celery). Toute date « courante » est **injectée**
   (`today=...`) : avec `date.today()` (octobre 2026), les périodes de septembre ne seraient plus « courantes ».
+- Lot 2 : `tests/integration/test_sharing_income_allocations.py` couvre le plafond partagé entre groupes, la période des
+  allocations (date, revenu oublié, revenu en attente puis rattaché, changement de date), le verrou d'une période close,
+  et
+  les soldes du prorata (poids asymétriques, revenu alloué plus tard, période fusionnée, politique `exclude`).
+  `tests/unit/test_sharing_income_shares.py`, `test_sharing_terms.py` et `test_sharing_member_cover.py` suivent le
+  nouveau
+  contrat (parts sans valeur, revenus injectés en paramètre).
+- Un test hors du bundle peut figer l'ancien comportement (cas vécu : `test_sharing_member_cover.py`). Avant de retirer
+  un
+  champ ou une fonction, lancer un `git grep` sur `app` et `tests`.
 
 ## 9. Pièges connus (à ne pas reproduire)
 
@@ -562,6 +603,14 @@ d'un groupe ; archivage. La fusion n'a pas d'endpoint : elle est faite par la t�
 - `SET NULL` sans liste de colonnes sur la FK composite viderait aussi le groupe.
 - Un test qui suppose « la dernière période » comme référence des règles figeait l'ancien comportement : la référence
   est la période courante.
+- Verrous : toujours groupe (s) par `group_id` croissant, **puis** la ligne du revenu (`get_accessible_transactions(...,
+  for_update=True)`), et relire sous verrou ce qui a pu changer
+  (`db.expire(transaction, ["sharing_income_allocations"])`).
+  Un ordre différent ouvre un risque d'interblocage.
+- Retirer une colonne : d'abord retirer tout le code qui la lit ou l'écrit (chaque commit reste vert), la migration en
+  dernier.
+  Les tests créent le schéma par `create_all` : le modèle doit suivre la migration.
+- Un `git grep` avec une regex à `lookahead` peut remonter des faux positifs : lire chaque ligne avant de conclure.
 
 ## 10. Décisions
 
@@ -586,6 +635,13 @@ d'un groupe ; archivage. La fusion n'a pas d'endpoint : elle est faite par la t�
 | 15 | Des règles acceptées annulent les règles acceptées « à venir » plus anciennes                                                                                                                             | §6.3       |
 | 16 | Les règles se proposent contre la période **courante** (dernière période commencée), pas la dernière période                                                                                              | §6.3       |
 | 17 | Tâche des périodes à 00:20 Europe/Paris, groupes sélectionnés par requête, une tâche par groupe, idempotente                                                                                              | §6.5       |
+| 18 | `declared_income` **supprimée** de `sharing_terms_shares` (migration `e816f09e7640`) ; les parts `income_prorata` ne portent aucune valeur                                                                | §4.1, §6.4 |
+| 19 | Le prorata se calcule **par période**, sur les allocations de la période (`period_id`) ; une période fusionnée additionne les revenus de toute sa plage, avec les règles de la plus récente absorbée      | §6.4       |
+| 20 | Plafond d'un revenu : la **somme** de ses allocations (tous groupes, tous membres) ne dépasse pas son montant ; un revenu ne peut descendre sous cette somme                                              | §6.4       |
+| 21 | Période d'une allocation : `pick_booking_period` sur la date du revenu ; `NULL` après la dernière période, rattachée à la création d'une période ; aucune période ouverte : 409                           | §6.4       |
+| 22 | Une période close verrouille ses allocations et leur revenu (409) ; changer la date d'un revenu recalcule la période de chacune de ses allocations                                                        | §2, §6.4   |
+| 23 | Ordre des verrous : groupe(s) croissants, puis ligne du revenu                                                                                                                                            | §6.4, §9   |
+| 24 | `zero_income_policy` et `prorata_unavailable` se calculent par période, avec les règles propres à la période                                                                                              | §6.4       |
 
 ### 10.2 Encore ouvertes 🔶
 
@@ -594,7 +650,8 @@ d'un groupe ; archivage. La fusion n'a pas d'endpoint : elle est faite par la t�
 2. **Clôture** : confirmation de tous les membres actifs ? Définition de « réglée » ? (§6.6)
 3. **« Ne pas se rembourser »** : action « solder sans virement » confirmée par tous ? (§6.6)
 4. **Départ d'un membre** : refus tant qu'un solde passé est non nul ? Forme des options de règles ? (§6.8)
-5. **`declared_income`** : colonne supprimée ou ignorée ? (§6.4)
+5. **`income_amount`** : ajouter le revenu alloué de chaque membre dans la période à `SharingBalanceOut` pour le front ?
+   (§6.4)
 6. **Indicateur d'automatisme** (`is_automatic`) sur les règles dérivées à l'acceptation d'une invitation (§6.1).
 7. **Fusion** : annuler aussi les demandes non confirmées de la **survivante** ? (§6.5)
 8. **`merge_planned_on`** : emplacement dans la sortie. (§6.5)
@@ -602,14 +659,17 @@ d'un groupe ; archivage. La fusion n'a pas d'endpoint : elle est faite par la t�
    périodes fusionnées. (§6.5)
 10. **Rattrapage après une longue panne** : accepter de créer puis fusionner toutes les périodes manquantes, ou le
     optimiser ? (§6.5)
+11. **Aucune période ouverte** : une allocation ou une dépense est refusée (409). À reprendre au lot 4 (toutes les
+    périodes
+    closes : une allocation à date ancienne ne se rattacherait jamais). (§6.4)
 
 ## 11. Feuille de route révisée
 
 | Lot | Contenu                                                                                                                                                                                                       | Dépend de                             |
 |-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------|
-| 0   | Corrections : ✅ lecture sur `period.terms` ; ⛔ payeur `LEFT` sans part ; ⛔ `income_missing` par période                                                                                                    | Rien                                  |
+| 0   | Corrections : ✅ lecture sur `period.terms` ; ✅ `income_missing` = `prorata_unavailable` par période ; ⛔ payeur `LEFT` sans part (lot 6)                                                                    | Rien                                  |
 | 1   | ✅ **Modèle de périodes** : migration, création Celery et en lot, suppression d'une période future, rattachement, propagation des règles, `pick_booking_period`, fusion. Reste hors lot : récurrences (lot 7) | Fait                                  |
-| 2   | Revenus par période et prorata recalculé (`prorata_unavailable`, `exclude`)                                                                                                                                   | Lot 1                                 |
+| 2   | ✅ **Revenus par période et prorata recalculé** : `period_id` des allocations, plafond partagé, verrous, `declared_income` supprimée, `prorata_unavailable` et `exclude` par période                          | Lot 1                                 |
 | 3   | Règles par période (cible d'une proposition, changement d'une période passée)                                                                                                                                 | Lot 1, décision ouverte 1             |
 | 4   | Clôture manuelle avec snapshot et report                                                                                                                                                                      | Lots 1 à 3, décisions ouvertes 2 et 3 |
 | 5   | Règlements, calcul à 3 membres ou plus, masquage du compte de contrepartie, verrou du virement                                                                                                                | Lot 4                                 |
@@ -624,16 +684,16 @@ propagation des règles) avec tests unitaires ; (c) services et endpoints (créa
 
 ## 12. Impact sur le code déjà livré
 
-| Élément                                                                                                                          | État                                                            |
-|----------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------|
-| `pick_booking_period`, `_resolve_shared_bookings`, `link_transactions_to_group`, `unlink_transactions_from_group`                | ✅ adaptés (période `NULL`, règles de référence)                |
-| `propose_sharing_terms`, `vote_on_sharing_terms`, `_cover_new_member`, `_settle_terms`                                           | ✅ période courante, propagation aux périodes futures           |
-| `serialize_sharing_period`, `serialize_sharing_group`                                                                            | ✅ règles propres à la période ; ⛔ revenus par période (lot 2) |
-| `income_reference_window`, `load_income_totals`, `build_requested_shares`, `build_excluded_member_ids`, `is_prorata_unavailable` | ⛔ à faire évoluer (lot 2 : revenus par période)                |
-| `resolve_terms_effective_from`, `allowed_terms_start_dates`, `is_terms_stale`                                                    | ⛔ cible de période (lot 3)                                     |
-| `update_income_allocation`, `delete_income_allocation`                                                                           | ⛔ doivent renseigner `period_id` (lot 2)                       |
-| `scheduling.py::_instantiate_transaction`                                                                                        | ⛔ copier groupe, période et payeur (lot 7)                     |
-| Contrat `POST /terms`                                                                                                            | ⛔ gagne une cible (lot 3)                                      |
+| Élément                                                                                                           | État                                                                                                     |
+|-------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| `pick_booking_period`, `_resolve_shared_bookings`, `link_transactions_to_group`, `unlink_transactions_from_group` | ✅ adaptés (période `NULL`, règles de référence)                                                         |
+| `propose_sharing_terms`, `vote_on_sharing_terms`, `_cover_new_member`, `_settle_terms`                            | ✅ période courante, propagation aux périodes futures                                                    |
+| `serialize_sharing_period`, `serialize_sharing_group`                                                             | ✅ règles et revenus propres à la période                                                                |
+| `load_income_totals`, `build_split_weights`, `build_excluded_member_ids`, `is_prorata_unavailable`                | ✅ revenus de la période en paramètre ; `income_reference_window` et `build_requested_shares` supprimées |
+| `resolve_terms_effective_from`, `allowed_terms_start_dates`, `is_terms_stale`                                     | ⛔ cible de période (lot 3)                                                                              |
+| `update_income_allocation`, `delete_income_allocation`                                                            | ✅ `period_id`, plafond partagé, verrou de période close, verrous                                        |
+| `scheduling.py::_instantiate_transaction`                                                                         | ⛔ copier groupe, période et payeur (lot 7)                                                              |
+| Contrat `POST /terms`                                                                                             | ⛔ gagne une cible (lot 3)                                                                               |
 
 ## 13. Bugs et nettoyages en suspens
 
@@ -648,6 +708,8 @@ Restent :
 - Vérifier par `git grep` que l'option `periods` n'est plus utilisée dans `SHARING_GROUPS_DISPLAY_OPTIONS`.
 - Commentaire de `SharingPeriodBalance` : un caractère accentué s'affiche mal dans l'export du bundle (probablement
   l'encodage PowerShell) : à confirmer sur le fichier source.
-- Front : retirer `declared_income` de l'entrée ; ajouter `prorata_unavailable`, `paid_by_user_public_id`,
-  `sharing_income_allocations`, `open_periods`, `merged_count`, `merge_planned_on`, les endpoints de liaison et de
-  périodes ; afficher la période réelle d'imputation, l'état « en attente de période » et l'avertissement de fusion.
+- Front : retirer `declared_income` de l'entrée **et de la sortie** (`SharingTermsShareOut`) ; ajouter
+  `prorata_unavailable`, `paid_by_user_public_id`, `sharing_income_allocations`, `open_periods`, `merged_count`,
+  `merge_planned_on`, les endpoints de liaison et de périodes ; afficher la période réelle d'imputation, l'état « en
+  attente de période » (dépense ou revenu) et l'avertissement de fusion ; avertir qu'un changement de date d'un revenu
+  peut changer le calcul du groupe.
