@@ -2,14 +2,15 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
-from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind
+from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind, \
+    SharingPeriod, SharingIncomeAllocation, Transaction, SharingPeriodStatus
 from app.models.category import CategoryType
 from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupWrite, SharingIncomeAllocationWrite, SharingTermsWrite, \
-    SharingTermsVoteWrite
+    SharingTermsVoteWrite, SharingPeriodsWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions, delete_transaction, get_transaction, update_transaction
@@ -254,3 +255,87 @@ def test_an_income_cannot_drop_below_the_total_allocated_to_its_groups(db, alice
         update_transaction(db, alice.id, salary.public_id, replacement("1900"),
                            LOCALE)  # above the largest, below the sum
     update_transaction(db, alice.id, salary.public_id, replacement("2000"), LOCALE)
+
+
+def _period_id(db, group):
+    return db.scalar(select(SharingPeriod.id).where(SharingPeriod.group_id == group.id))
+
+
+def _allocation_period_id(db, group, income):
+    return db.scalar(
+        select(SharingIncomeAllocation.period_id)
+        .join(Transaction, Transaction.id == SharingIncomeAllocation.transaction_id)
+        .where(Transaction.public_id == income.public_id, SharingIncomeAllocation.group_id == group.id)
+    )
+
+
+def _replace_income(db, user, income, account, *, booked_on, amount="2000"):
+    return update_transaction(db, user.id, income.public_id, TransactionEntryWrite(
+        kind=TransactionKind.INCOME, amount=Decimal(amount), currency="EUR", label="Salary", booked_on=booked_on,
+        account_public_id=account.public_id,
+        category_public_id=make_category(db, category_type=CategoryType.INCOME).public_id,
+    ), LOCALE)
+
+
+def _close_period(db, group):
+    db.execute(update(SharingPeriod).where(SharingPeriod.group_id == group.id)
+               .values(status=SharingPeriodStatus.CLOSED))
+    db.expire_all()
+
+
+def test_an_allocation_takes_the_period_of_its_income_date(db, alice, group):
+    income = _transaction(db, alice, booked_on=date(2026, 9, 10))
+    _allocate(db, alice, group, income)
+
+    assert _allocation_period_id(db, group, income) == _period_id(db, group)
+
+
+def test_a_forgotten_income_goes_to_the_first_open_period(db, alice, group):
+    income = _transaction(db, alice, booked_on=date(2026, 8, 20))
+    _allocate(db, alice, group, income)
+
+    assert _allocation_period_id(db, group, income) == _period_id(db, group)
+
+
+def test_an_income_after_the_last_period_waits_for_one(db, alice, group):
+    income = _transaction(db, alice, booked_on=date(2026, 10, 12))
+    _allocate(db, alice, group, income)
+
+    assert _allocation_period_id(db, group, income) is None
+
+    sharing_service.create_future_periods(
+        db, user_id=alice.id, group_public_id=group.public_id, payload=SharingPeriodsWrite(count=1), today=TODAY)
+
+    assert _allocation_period_id(db, group, income) is not None
+
+
+def test_changing_the_date_of_an_income_rebooks_its_allocation(db, alice, group):
+    account = make_account(db, alice)
+    income = _transaction(db, alice, account=account, booked_on=date(2026, 10, 12))
+    _allocate(db, alice, group, income)
+    assert _allocation_period_id(db, group, income) is None
+
+    _replace_income(db, alice, income, account, booked_on=date(2026, 9, 10))
+
+    assert _allocation_period_id(db, group, income) == _period_id(db, group)
+
+    _replace_income(db, alice, income, account, booked_on=date(2026, 10, 12))
+
+    assert _allocation_period_id(db, group, income) is None
+
+
+def test_a_closed_period_freezes_the_allocation_and_its_income(db, alice, group):
+    account = make_account(db, alice)
+    income = _transaction(db, alice, account=account, booked_on=date(2026, 9, 10))
+    _allocate(db, alice, group, income)
+    _close_period(db, group)
+
+    with pytest.raises(ConflictError):
+        _allocate(db, alice, group, income, "1000")
+    with pytest.raises(ConflictError):
+        sharing_service.delete_income_allocation(
+            db, user_id=alice.id, group_public_id=group.public_id, transaction_public_id=income.public_id)
+    with pytest.raises(ConflictError):
+        _replace_income(db, alice, income, account, booked_on=date(2026, 9, 11))
+    with pytest.raises(ConflictError):
+        delete_transaction(db, alice.id, income.public_id)

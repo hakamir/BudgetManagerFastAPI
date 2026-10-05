@@ -10,7 +10,7 @@ from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, t
 from app.domain.transaction_search import parse_search_terms
 import app.domain.sharing as sharing_domain
 
-from app.models import Account, Category, Posting, Transaction
+from app.models import Account, Category, Posting, Transaction, SharingIncomeAllocation
 
 import app.repositories.transaction_search as search_repo
 import app.repositories.transactions as transaction_repo
@@ -129,6 +129,34 @@ def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
     status = sharing_repo.find_period_status(db, transaction.sharing_period_id)
     if status is not None:
         sharing_domain.ensure_sharing_period_open(status)
+
+
+def _lock_income_allocations(db: Session, transaction: Transaction) -> list[SharingIncomeAllocation]:
+    """
+    Locks the groups an income feeds (ascending ids: no deadlock), then refuses the change if one
+    of its allocations sits in a closed period. Allocations are reloaded: a merge may have moved them.
+    """
+    allocations = list(transaction.sharing_income_allocations)
+    for group_id in sorted({allocation.group_id for allocation in allocations}):
+        sharing_repo.lock_sharing_group(db, group_id)
+    for allocation in allocations:
+        db.refresh(allocation)
+
+    statuses = sharing_repo.load_period_statuses(
+        db, [allocation.period_id for allocation in allocations if allocation.period_id is not None])
+    for status in statuses.values():
+        sharing_domain.ensure_sharing_period_open(status)
+    return allocations
+
+
+def _rebook_income_allocations(db: Session, allocations: Sequence[SharingIncomeAllocation], booked_on: date) -> None:
+    """The date of an income decides the period of each of its allocations, like an expense."""
+    if not allocations:
+        return
+    open_periods = sharing_repo.list_open_periods(db, {allocation.group_id for allocation in allocations})
+    for allocation in allocations:
+        period = sharing_domain.pick_booking_period(open_periods.get(allocation.group_id, []), booked_on)
+        allocation.period_id = period.id if period else None
 
 
 def _build_postings(references: _References, item: TransactionCreate, payer_user_id: int | None = None) -> list[Posting]:
@@ -276,8 +304,9 @@ def update_transaction(
     today = today or date.today()
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
+    allocations = _lock_income_allocations(db, transaction)
     sharing_domain.ensure_income_allocations_still_valid(
-        payload.kind, payload.amount, [allocation.amount for allocation in transaction.sharing_income_allocations],
+        payload.kind, payload.amount, [allocation.amount for allocation in allocations],
     )
 
     current_payer = next((p.attributed_to_id for p in transaction.postings if p.account_id is not None), None)
@@ -295,6 +324,7 @@ def update_transaction(
     transaction.booked_on = payload.booked_on
     transaction.sharing_group_id = booking.group_id if booking else None
     transaction.sharing_period_id = booking.period_id if booking else None
+    _rebook_income_allocations(db, allocations, payload.booked_on)
 
     db.commit()
     db.refresh(transaction)
@@ -304,5 +334,6 @@ def update_transaction(
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_sharing_unlocked(db, transaction)
+    _lock_income_allocations(db, transaction)
     db.delete(transaction)
     db.commit()

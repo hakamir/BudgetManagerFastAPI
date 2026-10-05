@@ -332,9 +332,10 @@ def find_income_allocation(db: Session, group_id: int, transaction_id: int) -> S
 
 def add_income_allocation(
         db: Session, *, group_id: int, member_id: int, transaction_id: int, amount: Decimal,
+        period_id: int | None = None,
 ) -> SharingIncomeAllocation:
     allocation = SharingIncomeAllocation(
-        group_id=group_id, member_id=member_id, transaction_id=transaction_id, amount=amount,
+        group_id=group_id, member_id=member_id, transaction_id=transaction_id, amount=amount, period_id=period_id,
     )
     db.add(allocation)
     db.flush()

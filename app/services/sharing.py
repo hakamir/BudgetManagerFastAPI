@@ -18,7 +18,7 @@ import app.repositories.transactions as transaction_repo
 from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
 
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
-    SharingPeriod, SharingTerms, SharingSplitMode, SharingPeriodStatus
+    SharingPeriod, SharingTerms, SharingSplitMode, SharingPeriodStatus, SharingIncomeAllocation
 
 import app.domain.sharing as sharing_domain
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
@@ -345,6 +345,15 @@ def _settle_terms(
     terms.decided_at = now
 
 
+def _ensure_allocation_unlocked(db: Session, allocation: SharingIncomeAllocation) -> None:
+    """A closed period freezes the incomes it counted. The caller holds the lock of the group."""
+    if allocation.period_id is None:
+        return
+    status = sharing_repo.find_period_status(db, allocation.period_id)
+    if status is not None:
+        sharing_domain.ensure_sharing_period_open(status)
+
+
 def list_income_allocations(db: Session, *, user_id: int, group_public_id: UUID) -> list[SharingIncomeAllocationOut]:
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
     actor = _find_membership(group, user_id)
@@ -374,6 +383,12 @@ def update_income_allocation(
     sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
 
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
+    if allocation is not None:
+        _ensure_allocation_unlocked(db, allocation)
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    period = sharing_domain.pick_booking_period(open_periods, transaction.booked_on)
+    period_id = period.id if period else None
+
     sharing_domain.ensure_allocation_within_income(
         amount=payload.amount,
         income_amount=sharing_domain.build_income_amount(transaction.postings),
@@ -382,11 +397,13 @@ def update_income_allocation(
         current_allocation_amount=allocation.amount if allocation else sharing_domain.ZERO)
     if allocation is None:
         allocation = sharing_repo.add_income_allocation(
-            db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id, amount=payload.amount,
+            db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id,
+            amount=payload.amount, period_id=period_id,
         )
     else:
         sharing_domain.ensure_allocation_owner(allocation.member_id, actor.id)
         allocation.amount = payload.amount
+        allocation.period_id = period_id
 
     db.commit()
     return serialize_income_allocation(allocation)
@@ -404,6 +421,7 @@ def delete_income_allocation(
     if allocation is None or allocation.member_id != actor.id:
         raise NotFoundError("Income allocation not found")
 
+    _ensure_allocation_unlocked(db, allocation)
     db.delete(allocation)
     db.commit()
 
