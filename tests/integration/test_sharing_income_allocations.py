@@ -100,6 +100,8 @@ def test_can_allocate_income_across_multiple_groups(db, alice, group):
     salary = _transaction(db, alice)
     _allocate(db, alice, group, salary, "1500")
     _allocate(db, alice, new_group, salary, "500")
+    assert [item.amount for item in _list(db, alice, group)] == [Decimal("1500")]
+    assert [item.amount for item in _list(db, alice, new_group)] == [Decimal("500")]
 
 
 def test_cannot_allocate_more_than_income_across_groups(db, alice, group):
@@ -110,6 +112,7 @@ def test_cannot_allocate_more_than_income_across_groups(db, alice, group):
     _allocate(db, alice, group, salary, "1500")
     with pytest.raises(InvalidInputError):
         _allocate(db, alice, new_group, salary, "500.01")
+    assert [item.amount for item in _list(db, alice, group)] == [Decimal("1500")]
 
 
 def test_only_an_income_can_be_allocated(db, alice, group):
@@ -229,3 +232,25 @@ def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob
 
     assert voted.current_terms.split_mode is SharingSplitMode.INCOME_PRORATA
     assert voted.current_period.prorata_unavailable is True
+
+
+def test_an_income_cannot_drop_below_the_total_allocated_to_its_groups(db, alice, group):
+    other = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="Trip", currency="EUR"), today=TODAY, now=NOW,
+    )
+    account = make_account(db, alice)
+    salary = _transaction(db, alice, account=account)
+    _allocate(db, alice, group, salary, "1500")
+    _allocate(db, alice, other, salary, "500")
+    category = make_category(db, category_type=CategoryType.INCOME)
+
+    def replacement(amount):
+        return TransactionEntryWrite(
+            kind=TransactionKind.INCOME, amount=Decimal(amount), currency="EUR", label="Salary",
+            booked_on=date(2026, 9, 10), account_public_id=account.public_id, category_public_id=category.public_id,
+        )
+
+    with pytest.raises(ConflictError):
+        update_transaction(db, alice.id, salary.public_id, replacement("1900"),
+                           LOCALE)  # above the largest, below the sum
+    update_transaction(db, alice.id, salary.public_id, replacement("2000"), LOCALE)

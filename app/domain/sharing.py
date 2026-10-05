@@ -609,13 +609,13 @@ def ensure_allocation_owner(allocation_member_id: int, actor_member_id: int) -> 
 
 
 def ensure_income_allocations_still_valid(kind: TransactionKind, amount: Decimal, allocated: Sequence[Decimal]) -> None:
-    """An income feeding sharing groups keeps its kind and keeps covering what was allocated."""
+    """An income feeding sharing groups keeps its kind and keeps covering the total allocated to all its groups."""
     if not allocated:
         return
     if kind is not TransactionKind.INCOME:
         raise ConflictError("This income feeds a sharing group: remove its allocations first")
-    if amount < max(allocated):
-        raise ConflictError("The income cannot drop below the amount allocated to a sharing group")
+    if amount < sum(allocated, ZERO):
+        raise ConflictError("The income cannot drop below the total allocated to sharing groups")
 
 
 def ensure_can_delete_sharing_group(
