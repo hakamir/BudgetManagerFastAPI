@@ -1,3 +1,4 @@
+from collections.abc import Sequence, Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Iterable
@@ -111,6 +112,7 @@ def serialize_sharing_period(
         settled_at=period.settled_at,
         balances=serialize_sharing_balances(balances.values(), member_public_ids),
         prorata_unavailable=sharing_domain.is_prorata_unavailable(terms.split_mode, terms.shares),
+        merged_count=period.merged_count,
     )
 
 
@@ -120,13 +122,18 @@ def serialize_sharing_group(
         paid_by_user_id: dict[int, Decimal],
         today: date,
         current_user_id: int,
+        open_periods: Sequence[SharingPeriod] = (),
+        paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]] | None = None,
 ) -> SharingGroupOut:
     member_id_by_user_id = {member.user_id: member.id for member in group.members}
-    paid_by_member_id = {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user_id.items()}
+
+    def to_member_ids(paid_by_user: Mapping[int, Decimal]) -> dict[int, Decimal]:
+        return {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user.items()}
 
     current_terms = sharing_domain.pick_current_terms(group.terms, today)
     pending_terms = sharing_domain.pick_pending_terms(group.terms)
     member_public_ids = sharing_domain.build_member_public_ids(group)
+    paid_by_period = paid_by_user_id_by_period or {}
 
     return SharingGroupOut(
         public_id=group.public_id,
@@ -140,17 +147,26 @@ def serialize_sharing_group(
         members=serialize_sharing_members(group.members, current_user_id),
 
         current_terms=serialize_sharing_terms(current_terms),
-
         pending_terms=serialize_sharing_terms(pending_terms),
-
         upcoming_terms=serialize_sharing_terms(sharing_domain.pick_upcoming_terms(group.terms, today)),
 
+        # A period is read with its own rules, not with those in force today.
         current_period=serialize_sharing_period(
             period=current_period,
-            terms=current_terms,
-            paid_by_member=paid_by_member_id,
+            terms=current_period.terms if current_period else None,
+            paid_by_member=to_member_ids(paid_by_user_id),
             member_public_ids=member_public_ids,
         ),
+        open_periods=[
+            serialize_sharing_period(
+                period=period,
+                terms=period.terms,
+                paid_by_member=to_member_ids(paid_by_period.get(period.id, {})),
+                member_public_ids=member_public_ids,
+            )
+            for period in open_periods
+        ],
+        merge_planned_on=sharing_domain.build_merge_planned_on(open_periods, today),
     )
 
 

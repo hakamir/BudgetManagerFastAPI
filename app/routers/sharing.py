@@ -8,11 +8,11 @@ from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
     respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms, update_income_allocation, \
     list_income_allocations, delete_income_allocation, delete_sharing_group, link_transactions_to_group, \
-    unlink_transactions_from_group
+    unlink_transactions_from_group, create_future_periods, delete_future_period
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
-    SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite
+    SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -188,4 +188,26 @@ def unlink_user_transactions(
 ) -> SharingTransactionsChangedOut:
     return unlink_transactions_from_group(
         db=db, user_id=current_user.id, group_public_id=public_id, payload=payload,
+    )
+
+
+@router.post("/groups/{public_id}/periods", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+def create_user_future_periods(
+        public_id: UUID,
+        payload: SharingPeriodsWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return create_future_periods(db=db, user_id=current_user.id, group_public_id=public_id, payload=payload)
+
+
+@router.delete("/groups/{public_id}/periods/{period_public_id}", response_model=SharingGroupOut)
+def delete_user_future_period(
+        public_id: UUID,
+        period_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return delete_future_period(
+        db=db, user_id=current_user.id, group_public_id=public_id, period_public_id=period_public_id,
     )

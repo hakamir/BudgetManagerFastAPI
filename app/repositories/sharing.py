@@ -12,7 +12,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy, \
-    RecurringTransaction
+    RecurringTransaction, SharingSettlement, SharingSettlementStatus
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -398,4 +398,91 @@ def find_current_sharing_period(db: Session, group_id: int, today: date) -> Shar
         .where(SharingPeriod.group_id == group_id, SharingPeriod.starts_on <= today)
         .order_by(SharingPeriod.starts_on.desc())
         .limit(1)
+    )
+
+
+def find_sharing_group_for_update(db: Session, group_id: int) -> SharingGroup | None:
+    """The locked group with its rules, for the scheduled job (no user, hence no access predicate)."""
+    return db.scalar(
+        select(SharingGroup)
+        .where(SharingGroup.id == group_id)
+        .options(selectinload(SharingGroup.terms))
+        .with_for_update(of=SharingGroup)
+        .execution_options(populate_existing=True)
+    )
+
+
+def find_group_period(db: Session, group_id: int, period_public_id: UUID) -> SharingPeriod | None:
+    return db.scalar(
+        select(SharingPeriod).where(SharingPeriod.group_id == group_id, SharingPeriod.public_id == period_public_id)
+    )
+
+
+def attach_orphan_transactions(db: Session, group_id: int) -> None:
+    """Gives their period to the shared expenses that waited for one: the open period covering their date."""
+    db.execute(
+        update(Transaction)
+        .where(
+            Transaction.sharing_group_id == group_id,
+            Transaction.sharing_period_id.is_(None),
+            SharingPeriod.group_id == group_id,
+            SharingPeriod.status == SharingPeriodStatus.OPEN,
+            Transaction.booked_on.between(SharingPeriod.starts_on, SharingPeriod.ends_on),
+        )
+        .values(sharing_period_id=SharingPeriod.id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def attach_orphan_income_allocations(db: Session, group_id: int) -> None:
+    """Same for income allocations, by the date of the income they come from."""
+    db.execute(
+        update(SharingIncomeAllocation)
+        .where(
+            SharingIncomeAllocation.group_id == group_id,
+            SharingIncomeAllocation.period_id.is_(None),
+            Transaction.id == SharingIncomeAllocation.transaction_id,
+            SharingPeriod.group_id == group_id,
+            SharingPeriod.status == SharingPeriodStatus.OPEN,
+            Transaction.booked_on.between(SharingPeriod.starts_on, SharingPeriod.ends_on),
+        )
+        .values(period_id=SharingPeriod.id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def cancel_unconfirmed_settlements(db: Session, period_ids: Collection[int]) -> None:
+    """Their suggested amount is outdated once periods merge. Confirmed settlements are kept."""
+    db.execute(
+        update(SharingSettlement)
+        .where(
+            SharingSettlement.period_id.in_(period_ids),
+            SharingSettlement.status.in_(
+                (SharingSettlementStatus.REQUESTED, SharingSettlementStatus.AWAITING_CONFIRMATION)),
+        )
+        .values(status=SharingSettlementStatus.CANCELLED)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def move_period_content(db: Session, from_period_ids: Collection[int], to_period_id: int) -> None:
+    """Moves what hangs on the periods (transactions, allocations, settlements) before they are deleted."""
+    db.execute(
+        update(Transaction).where(Transaction.sharing_period_id.in_(from_period_ids))
+        .values(sharing_period_id=to_period_id).execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(SharingIncomeAllocation).where(SharingIncomeAllocation.period_id.in_(from_period_ids))
+        .values(period_id=to_period_id).execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(SharingSettlement).where(SharingSettlement.period_id.in_(from_period_ids))
+        .values(period_id=to_period_id).execution_options(synchronize_session=False)
+    )
+
+
+def delete_sharing_periods(db: Session, period_ids: Collection[int]) -> None:
+    """Core delete: the database clears the period of what still points to it (SET NULL), the ORM would not."""
+    db.execute(
+        delete(SharingPeriod).where(SharingPeriod.id.in_(period_ids)).execution_options(synchronize_session=False)
     )

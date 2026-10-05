@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
-    SharingIncomeAllocationWrite, SharingTransactionsWrite, SharingTransactionsChangedOut
+    SharingIncomeAllocationWrite, SharingTransactionsWrite, SharingTransactionsChangedOut, SharingPeriodSyncOut, \
+    SharingPeriodsWrite
 
 import app.repositories.sharing as sharing_repo
 import app.repositories.users as user_repo
@@ -40,8 +41,12 @@ def _serialize_groups(
         groups: Sequence[SharingGroup],
         today: date
 ) -> list[SharingGroupOut]:
-    current_periods = sharing_repo.load_current_periods(db, [group.id for group in groups], today)
-    paid_totals = sharing_repo.load_paid_totals(db, [period.id for period in current_periods.values()])
+    group_ids = [group.id for group in groups]
+    current_periods = sharing_repo.load_current_periods(db, group_ids, today)
+    open_periods = sharing_repo.list_open_periods(db, group_ids)
+    period_ids = {period.id for periods in open_periods.values() for period in periods}
+    period_ids |= {period.id for period in current_periods.values()}
+    paid_totals = sharing_repo.load_paid_totals(db, list(period_ids))
 
     result = []
     for group in groups:
@@ -52,6 +57,8 @@ def _serialize_groups(
             paid_by_user_id=paid_totals.get(period.id, {}) if period else {},
             today=today,
             current_user_id=user_id,
+            open_periods=open_periods.get(group.id, []),
+            paid_by_user_id_by_period=paid_totals,
         ))
     return result
 
@@ -365,7 +372,8 @@ def update_income_allocation(
     transaction = transaction_repo.get_accessible_transaction(db, user_id, transaction_public_id)
     sharing_domain.ensure_income_transaction(transaction.kind)
     sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
-    sharing_domain.ensure_allocation_within_income(payload.amount, sharing_domain.build_income_amount(transaction.postings))
+    sharing_domain.ensure_allocation_within_income(payload.amount,
+                                                   sharing_domain.build_income_amount(transaction.postings))
 
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
     if allocation is None:
@@ -523,3 +531,121 @@ def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMemb
         decided_at=now,
     )
     sharing_domain.rebase_open_period(latest, derived)
+
+
+def _create_missing_periods(db: Session, group: SharingGroup, today: date) -> list[SharingPeriod]:
+    """Periods missing after the latest one so that one covers today, with the rules a new period adopts."""
+    latest = sharing_repo.find_latest_sharing_period(db, group.id)
+    terms = sharing_domain.pick_terms_for_new_period(group.terms, today)
+    if latest is None or terms is None:
+        raise RuntimeError("A sharing group always has a period and rules in force")
+
+    bounds = sharing_domain.build_missing_periods(latest.ends_on, terms.period_unit, terms.period_count, today)
+    return [
+        sharing_repo.add_sharing_period(
+            db, group_id=group.id, terms_id=terms.id, starts_on=period.starts_on, ends_on=period.ends_on,
+        )
+        for period in bounds
+    ]
+
+
+def _attach_waiting_transactions(db: Session, group: SharingGroup) -> None:
+    sharing_repo.attach_orphan_transactions(db, group.id)
+    sharing_repo.attach_orphan_income_allocations(db, group.id)
+
+
+def _apply_period_merge(db: Session, merge: sharing_domain.PeriodMerge) -> None:
+    """
+    The absorbed rows go once their content moved and BEFORE the survivor grows: the exclusion
+    constraint forbids overlapping periods. The survivor's unconfirmed settlements are outdated too.
+    """
+    survivor = merge.survivor
+    absorbed_ids = [period.id for period in merge.absorbed]
+
+    sharing_repo.cancel_unconfirmed_settlements(db, [survivor.id, *absorbed_ids])
+    sharing_repo.move_period_content(db, absorbed_ids, survivor.id)
+    sharing_repo.delete_sharing_periods(db, absorbed_ids)
+    for period in merge.absorbed:
+        db.expunge(period)
+
+    survivor.ends_on = merge.ends_on
+    survivor.merged_count = merge.merged_count
+    survivor.terms = merge.terms
+    db.flush()
+
+
+def sync_sharing_periods(db: Session, *, group_id: int, today: date) -> SharingPeriodSyncOut:
+    """
+    Scheduled job, one group: creates the missing periods, attaches what waited for them, then merges
+    the past periods still unclosed. Never closes nor settles anything. No user: the job is the actor.
+    """
+    group = sharing_repo.find_sharing_group_for_update(db, group_id)
+    if group is None or group.archived_at is not None:
+        return SharingPeriodSyncOut(created=0, merged=0)
+
+    created = _create_missing_periods(db, group, today)
+    _attach_waiting_transactions(db, group)
+
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    merge = sharing_domain.plan_period_merge(open_periods, today)
+    merged = len(merge.absorbed) if merge else 0
+    if merge is not None:
+        _apply_period_merge(db, merge)
+
+    db.commit()
+    return SharingPeriodSyncOut(created=len(created), merged=merged)
+
+
+def create_future_periods(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingPeriodsWrite,
+        today: date | None = None,
+) -> SharingGroupOut:
+    """Creates `count` periods after the latest one, in one click. Catches up first, never merges."""
+    today = today or date.today()
+
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    sharing_domain.ensure_can_manage_periods(actor.status, archived=group.archived_at is not None)
+
+    _create_missing_periods(db, group, today)
+    latest = sharing_repo.find_latest_sharing_period(db, group.id)
+    terms = sharing_domain.pick_terms_for_new_period(group.terms, today)
+    for bounds in sharing_domain.build_future_periods(latest.ends_on, terms.period_unit, terms.period_count,
+                                                      payload.count):
+        sharing_repo.add_sharing_period(
+            db, group_id=group.id, terms_id=terms.id, starts_on=bounds.starts_on, ends_on=bounds.ends_on,
+        )
+    _attach_waiting_transactions(db, group)
+
+    db.commit()
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def delete_future_period(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        period_public_id: UUID,
+        today: date | None = None,
+) -> SharingGroupOut:
+    """Deletes a period that has not started. What it held stays in the group and waits for a period."""
+    today = today or date.today()
+
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    sharing_domain.ensure_can_manage_periods(actor.status, archived=group.archived_at is not None)
+
+    period = sharing_repo.find_group_period(db, group.id, period_public_id)
+    if period is None:
+        raise NotFoundError("Sharing period not found")
+    sharing_domain.ensure_period_deletable(period, today)
+
+    sharing_repo.delete_sharing_periods(db, [period.id])
+    db.expunge(period)
+    db.commit()
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)

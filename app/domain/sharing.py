@@ -264,6 +264,13 @@ def ensure_period_deletable(period: SharingPeriod, today: date) -> None:
         raise ConflictError("Only a period that has not started can be deleted")
 
 
+def ensure_can_manage_periods(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can manage periods")
+
+
 def rebase_future_periods(periods: Iterable[SharingPeriod], terms: SharingTerms, today: date) -> None:
     """Accepted rules govern every period that has not started (see rebase_open_period for the current one)."""
     for period in periods:

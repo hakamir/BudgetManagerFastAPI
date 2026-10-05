@@ -38,6 +38,7 @@ class SharingPeriodOut(BaseModel):
     settled_at: datetime | None
     balances: list[SharingBalanceOut]  # snapshot if closed, computed live if open
     prorata_unavailable: bool  # income_prorata rules without any income: balances show an equal split
+    merged_count: int # Periods folded into this one (1 = None)
 
 
 class SharingTermsShareOut(BaseModel):
@@ -80,6 +81,19 @@ class SharingGroupOut(BaseModel):
     pending_terms: SharingTermsOut | None
     upcoming_terms: SharingTermsOut | None
     current_period: SharingPeriodOut | None
+    open_periods: list[SharingPeriodOut] # Unclosed periods, oldest first: merged, current, future
+    merge_planned_on: date | None # the day the next merge happens, if one is comint
+
+
+class SharingPeriodsWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    count: int = Field(ge=1)
+
+
+class SharingPeriodSyncOut(BaseModel):
+    created: int
+    merged: int  # periods absorbed into the oldest unclosed one
 
 
 class SharingGroupWrite(BaseModel):
