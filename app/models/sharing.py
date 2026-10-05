@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, Enum as SqlEnum, ForeignKey,
-    Index, Numeric, String, UUID, UniqueConstraint, func, text,
+    Index, Numeric, String, UUID, UniqueConstraint, func, text, SmallInteger, ForeignKeyConstraint,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -207,6 +207,7 @@ class SharingPeriod(Base):
         ),
         UniqueConstraint("group_id", "id", name="uq_sharing_periods_group_id_id"),
         Index("ix_sharing_periods_group_range", "group_id", "starts_on", "ends_on"),
+        CheckConstraint("merged_count >= 1", name="ck_sharing_periods_merged_count"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -220,6 +221,7 @@ class SharingPeriod(Base):
         server_default=SharingPeriodStatus.OPEN.value, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    merged_count: Mapped[int] = mapped_column(SmallInteger, server_default="1", nullable=False)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="periods")
     terms: Mapped["SharingTerms"] = relationship()
@@ -264,7 +266,7 @@ class SharingSettlement(Base):
             name="ck_sharing_settlements_account_when_active"),
         # Only one demand per debtor/creditor couple and per period
         Index("uq_sharing_settlements_active_pair", "period_id", "from_member_id", "to_member_id",
-              unique=True, postgresql_where=text("status <> 'cancelled'")),
+              unique=True, postgresql_where=text("status IN ('requested', 'awaiting_confirmation')")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -329,6 +331,11 @@ class SharingIncomeAllocation(Base):
         CheckConstraint("amount > 0", name="ck_sharing_income_alloc_positive"),
         Index("ix_sharing_income_alloc_group_member", "group_id", "member_id"),
         Index("ix_sharing_income_alloc_transaction_id", "transaction_id"),
+        ForeignKeyConstraint(
+            ["group_id", "period_id"], ["sharing_periods.group_id", "sharing_periods.id"],
+            name="fk_sharing_income_alloc_period", ondelete="SET NULL (period_id)", match="SIMPLE",
+        ),
+        Index("ix_sharing_income_alloc_period_id", "period_id", postgresql_where=text("period_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -339,6 +346,8 @@ class SharingIncomeAllocation(Base):
     transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    period_id: Mapped[int | None] = mapped_column(nullable=True)
 
     group: Mapped["SharingGroup"] = relationship()
     member: Mapped["SharingGroupMember"] = relationship()

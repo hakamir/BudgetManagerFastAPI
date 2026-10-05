@@ -144,7 +144,7 @@ Une dépense peut porter un groupe **sans** période : dépense datée dans le f
 - **FK composite** : `MATCH FULL` interdit « groupe renseigné, période `NULL` ». Elle devient `MATCH SIMPLE` (`(sharing_group_id, sharing_period_id)` → `sharing_periods(group_id, id)`) : la FK n'est pas vérifiée si une colonne est `NULL`, et reste garantie quand les deux sont renseignées.
 - **CHECK à ajouter** : `sharing_period_id IS NULL OR sharing_group_id IS NOT NULL` (jamais de période sans groupe).
 - **Suppression d'une période** ✅ décidé : PostgreSQL **18.4**, donc `ON DELETE SET NULL (sharing_period_id)` (colonnes listées, PostgreSQL ≥ 15) remet la période à `NULL` **en base**, sans toucher au groupe. Un `SET NULL` sans liste de colonnes viderait aussi `sharing_group_id` : à ne pas utiliser. 🔶 À vérifier avant d'écrire la migration : la syntaxe exacte avec `MATCH SIMPLE`, et le rendu SQLAlchemy 2.0 (`ondelete="SET NULL (sharing_period_id)"`) ; sinon DDL brut dans la migration écrite à la main.
-- **Allocations de revenu** : `period_id` nullable, même règle que les dépenses. 🔶 FK proposée : composite `(group_id, period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (period_id)`. Ici `group_id` est `NOT NULL`, donc la colonne listée évite aussi de toucher au groupe. Pas de CHECK nécessaire (le groupe est toujours renseigné).
+- **Allocations de revenu** : `period_id` nullable, même règle que les dépenses. 🎯 FK décidée : composite `(group_id, period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (period_id)`. Ici `group_id` est `NOT NULL`, donc la colonne listée évite aussi de toucher au groupe. Pas de CHECK nécessaire (le groupe est toujours renseigné).
 - **Détachement d'un groupe** (`detach_group_transactions`) : remet toujours **groupe et période** à `NULL`, et le payeur.
 - **Lecture** : une dépense sans période n'est pas comptée dans un solde et n'est pas affichée dans une période. Elle reste visible dans `?sharing_group=`. 🔶 le front l'affiche comme « en attente de période ».
 - **Inchangés** : exclusion gist, unique `(group, starts_on)`, unique `(group, id)`.
@@ -281,8 +281,8 @@ Conséquences à implémenter :
 
 - Le règlement reste rattaché à la ligne **survivante** (la plus ancienne). La ligne absorbée est supprimée après rattachement de ses transactions, allocations et règlements : l'ordre compte, car `transactions` et `sharing_settlements` pointent vers les périodes en `RESTRICT`.
 - Le calcul d'une période non close est : `paid − due + carried_in − (règlements confirmés)`. Il est fait **en lecture**, jusqu'au snapshot de clôture.
-- ⛔ **Index unique `uq_sharing_settlements_active_pair`** : il porte sur (période, débiteur, créditeur) hors `cancelled`. Après rattachement, deux règlements du même couple (un par période absorbée) entreraient en collision. 🔶 Proposition : restreindre l'unicité aux statuts **non confirmés** (`requested`, `awaiting_confirmation`) ; les règlements `confirmed` s'additionnent librement.
-- 🔶 Les demandes **non confirmées** (`requested`, `awaiting_confirmation`) de la période absorbée sont **annulées** à la fusion : leur `suggested_amount` n'a plus de sens. Les règlements `confirmed` sont conservés. À valider.
+- 🎯 **Index unique `uq_sharing_settlements_active_pair`** (décidé) : il porte sur (période, débiteur, créditeur) hors `cancelled`, ce qui ferait entrer en collision deux règlements du même couple après rattachement. Il est restreint aux statuts **non confirmés** (`requested`, `awaiting_confirmation`) ; les règlements `confirmed` s'additionnent librement. Migration écrite (lot 1a).
+- 🎯 Les demandes **non confirmées** (`requested`, `awaiting_confirmation`) de la période absorbée sont **annulées** à la fusion : leur `suggested_amount` n'a plus de sens. Les règlements `confirmed` sont conservés (décidé).
 - ⛔ Cas à tester : règles différentes entre les périodes absorbées. Le dû est recalculé avec les règles de la plus récente sur **toute** la plage ; un règlement confirmé peut alors dépasser le dû, ce qui crée une créance inverse. C'est cohérent mathématiquement, mais à afficher clairement.
 
 **Imputation d'une dépense** (`pick_booking_period`, à faire évoluer) :
@@ -431,6 +431,9 @@ Création de périodes en lot (manuelle) et suppression d'une période future ; 
 | 8 | Fusion et règlements : les règlements confirmés sont **conservés et déduits** du solde cumulé de la période fusionnée | §6.5 |
 | 9 | Règles acceptées (immédiates ou non) : **toutes les périodes futures** passent sur ces règles | §6.3 |
 | 10 | Payeur d'une dépense sans période : **non bloquant** ; risque résiduel limité au départ d'un membre | §6.5, §6.8 |
+| 11 | Index unique des règlements restreint aux statuts non confirmés ; les règlements `confirmed` s'additionnent | §6.5 |
+| 12 | Demandes non confirmées de la période absorbée **annulées** à la fusion ; règlements confirmés conservés | §6.5 |
+| 13 | `sharing_income_allocations.period_id` : FK composite `(group_id, period_id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (period_id)` | §4.3 |
 
 ### 10.2 Encore ouvertes 🔶
 
@@ -440,17 +443,14 @@ Création de périodes en lot (manuelle) et suppression d'une période future ; 
 4. **Départ d'un membre** : refus tant qu'un solde passé est non nul ? Forme des options de règles ? (§6.8)
 5. **`declared_income`** : colonne supprimée ou ignorée ? (§6.4)
 6. **Indicateur d'automatisme** (`is_automatic`) sur les règles dérivées à l'acceptation d'une invitation (§6.1).
-7. **Index unique des règlements** : restreindre aux statuts non confirmés pour permettre la fusion ? (§6.5)
-8. **Demandes non confirmées à la fusion** : les annuler automatiquement ? (§6.5)
-9. **FK de `period_id` sur les allocations** : composite `MATCH SIMPLE` + `SET NULL (period_id)` comme proposé en §4.3 ? (à confirmer en lisant la migration)
-10. **`merge_planned_on`** : champ exposé et son emplacement dans la sortie. (§6.5)
+7. **`merge_planned_on`** : champ exposé et son emplacement dans la sortie. (§6.5)
 
 ## 11. Feuille de route révisée
 
 | Lot | Contenu | Dépend de |
 |---|---|---|
 | 0 | Corrections : lecture sur `period.terms`, payeur `LEFT` sans part, `income_missing` par période | Rien |
-| 1 | **Modèle de périodes** : migration (`merged_count`, `MATCH SIMPLE` + CHECK + `SET NULL (sharing_period_id)`, `period_id` nullable sur les allocations), création Celery, création manuelle en lot, suppression d'une période future, rattachement des dépenses et allocations, propagation des règles aux périodes futures, `pick_booking_period` revu, fusion (avec conservation des règlements confirmés) | Décisions ouvertes 7 à 9 (§10.2) pour la fusion ; migration et création : aucune |
+| 1 | **Modèle de périodes** : migration (`merged_count`, `MATCH SIMPLE` + CHECK + `SET NULL (sharing_period_id)`, `period_id` nullable sur les allocations), création Celery, création manuelle en lot, suppression d'une période future, rattachement des dépenses et allocations, propagation des règles aux périodes futures, `pick_booking_period` revu, fusion (avec conservation des règlements confirmés) | Aucune décision ouverte bloquante |
 | 2 | Revenus par période et prorata recalculé (`prorata_unavailable`, `exclude`) | Lot 1 |
 | 3 | Règles par période (cible d'une proposition, changement d'une période passée) | Lot 1, décision ouverte 1 |
 | 4 | Clôture manuelle avec snapshot et report | Lots 1 à 3, décisions ouvertes 2 et 3 |

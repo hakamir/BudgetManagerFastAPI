@@ -63,8 +63,11 @@ class Transaction(Base):
         ForeignKeyConstraint(
             ["sharing_group_id", "sharing_period_id"],
             ["sharing_periods.group_id", "sharing_periods.id"],
-            name="fk_transactions_sharing_period", ondelete="RESTRICT", match="FULL",
+            name="fk_transactions_sharing_period",
+            ondelete="SET NULL (sharing_period_id)", match="SIMPLE",
         ),
+        CheckConstraint("sharing_period_id IS NULL OR sharing_group_id IS NOT NULL",
+                        name="ck_transactions_sharing_period_needs_group"),
         CheckConstraint("sharing_group_id IS NULL OR kind = 'expense'",
                         name="ck_transactions_sharing_expense_only"),
         Index("ix_transactions_sharing_group_booked_on", "sharing_group_id", "booked_on",

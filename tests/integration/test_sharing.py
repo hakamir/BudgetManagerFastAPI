@@ -349,17 +349,28 @@ def _transaction(*, kind=TransactionKind.EXPENSE, group_id=None, period_id=None)
     )
 
 
-def test_a_transaction_cannot_use_the_period_of_another_group(db, alice, group):
-    other_group = get_group(db, create_group(db, alice, name="Other").public_id)
-
-    db.add(_transaction(group_id=group.id, period_id=period_of(db, other_group).id))
+def test_a_transaction_cannot_use_the_period_of_another_group(db, group, bob):
+    other = sharing_service.create_sharing_group(
+        db=db, user_id=bob.id, payload=SharingGroupWrite(name="Other", currency="EUR"),
+        today=date(2026, 9, 15), now=datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc),
+    )
+    other_period_id = db.scalars(
+        select(SharingPeriod.id).join(SharingGroup).where(SharingGroup.public_id == other.public_id)
+    ).one()
+    db.add(_transaction(group_id=group.id, period_id=other_period_id))
 
     with pytest.raises(IntegrityError):
         db.flush()
 
 
-def test_a_transaction_needs_both_the_group_and_the_period(db, group):
+def test_a_transaction_may_have_a_group_without_a_period(db, group):
     db.add(_transaction(group_id=group.id, period_id=None))
+
+    db.flush()  # a future-dated shared expense waits for its period
+
+
+def test_a_transaction_cannot_have_a_period_without_a_group(db, group):
+    db.add(_transaction(group_id=None, period_id=group.periods[0].id))
 
     with pytest.raises(IntegrityError):
         db.flush()
