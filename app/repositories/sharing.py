@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, func, delete, update
+from sqlalchemy import select, func, delete, update, exists, or_
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
@@ -486,3 +486,22 @@ def delete_sharing_periods(db: Session, period_ids: Collection[int]) -> None:
     db.execute(
         delete(SharingPeriod).where(SharingPeriod.id.in_(period_ids)).execution_options(synchronize_session=False)
     )
+
+
+def list_group_ids_to_sync(db: Session, today: date) -> Sequence[int]:
+    """
+    Groups the period job has something to do for: no period covers today any more, or past unclosed
+    periods are waiting to merge. Archived groups are left alone.
+    """
+    uncovered = ~exists().where(SharingPeriod.group_id == SharingGroup.id, SharingPeriod.ends_on >= today)
+    merge_pending = (
+        select(SharingPeriod.group_id)
+        .where(SharingPeriod.status == SharingPeriodStatus.OPEN, SharingPeriod.ends_on < today)
+        .group_by(SharingPeriod.group_id)
+        .having(func.count() >= 2)
+    )
+    return db.scalars(
+        select(SharingGroup.id)
+        .where(SharingGroup.archived_at.is_(None), or_(uncovered, SharingGroup.id.in_(merge_pending)))
+        .order_by(SharingGroup.id)
+    ).all()
