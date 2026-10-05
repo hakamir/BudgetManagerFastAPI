@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from contextlib import nullcontext
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +12,8 @@ from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions
 from tests.factories import make_account, make_category
+import app.repositories.sharing as sharing_repo
+from app.worker import tasks
 
 TODAY = date(2026, 9, 15)
 LOCALE = "en-US"
@@ -131,3 +134,51 @@ def test_sync_is_idempotent(db, group):
     result = _sync(db, group, date(2026, 11, 5))
 
     assert (result.created, result.merged) == (0, 0)
+
+
+def _to_sync(db, today):
+    return list(sharing_repo.list_group_ids_to_sync(db, today))
+
+
+def _add_period(db, group, starts_on, ends_on):
+    terms_id = _periods(db, group)[0].terms_id
+    sharing_repo.add_sharing_period(db, group_id=group.id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
+
+
+def test_a_covered_group_is_not_synced(db, group):
+    assert group.id not in _to_sync(db, date(2026, 9, 15))
+
+
+def test_a_group_without_a_period_covering_today_is_synced(db, group):
+    assert group.id in _to_sync(db, date(2026, 10, 5))
+
+
+def test_a_group_with_a_merge_pending_is_synced(db, group):
+    _add_period(db, group, date(2026, 10, 1), date(2026, 10, 31))
+    _add_period(db, group, date(2026, 11, 1), date(2026, 11, 30))
+
+    assert group.id in _to_sync(db, date(2026, 11, 5))  # September and October are both past and unclosed
+
+
+def test_a_group_with_one_past_period_and_a_current_one_is_not_synced(db, group):
+    _add_period(db, group, date(2026, 10, 1), date(2026, 10, 31))
+
+    assert group.id not in _to_sync(db, date(2026, 10, 5))
+
+
+def test_an_archived_group_is_not_synced(db, group):
+    group.archived_at = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    db.flush()
+
+    assert group.id not in _to_sync(db, date(2026, 10, 5))
+
+
+def test_dispatch_sends_one_task_per_group_with_the_same_date(db, group, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(tasks.sync_group_periods, "delay", lambda *args: calls.append(args))
+
+    dispatched = tasks.dispatch_period_sync("2026-10-05")
+
+    assert dispatched == len(calls)
+    assert (group.id, "2026-10-05") in calls
