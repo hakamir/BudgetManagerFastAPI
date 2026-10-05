@@ -197,20 +197,6 @@ def test_deleting_the_income_removes_its_allocation(db, alice, group):
     assert _list(db, alice, group) == []
 
 
-def test_a_prorata_proposal_reads_the_allocated_incomes(db, alice, bob, group):
-    _join(db, group, bob)
-    _allocate(db, alice, group, _transaction(db, alice))
-
-    out = sharing_service.propose_sharing_terms(
-        db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
-        payload=SharingTermsWrite(
-            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1),
-    )
-
-    incomes = {share.user_public_id: share.declared_income for share in out.pending_terms.shares}
-    assert incomes == {alice.public_id: Decimal("1500"), bob.public_id: Decimal("0")}
-
-
 def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob, group):
     _join(db, group, bob)
 
@@ -221,9 +207,8 @@ def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob
             apply_immediately=True),
     )
 
-    # Allowed even without any income: pending until bob votes, incomes frozen at 0.
+    # Allowed even without any income: pending until bob votes.
     assert proposed.pending_terms.split_mode is SharingSplitMode.INCOME_PRORATA
-    assert {share.declared_income for share in proposed.pending_terms.shares} == {Decimal("0")}
     assert proposed.current_period.prorata_unavailable is False  # the rules in force are still equal
 
     voted = sharing_service.vote_on_sharing_terms(
@@ -339,3 +324,39 @@ def test_a_closed_period_freezes_the_allocation_and_its_income(db, alice, group)
         _replace_income(db, alice, income, account, booked_on=date(2026, 9, 11))
     with pytest.raises(ConflictError):
         delete_transaction(db, alice.id, income.public_id)
+
+
+def _prorata_in_force(db, alice, bob, group):
+    proposed = sharing_service.propose_sharing_terms(
+        db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
+        payload=SharingTermsWrite(
+            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1,
+            apply_immediately=True),
+    )
+    return sharing_service.vote_on_sharing_terms(
+        db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=proposed.pending_terms.public_id,
+        payload=SharingTermsVoteWrite(approved=True), today=TODAY, now=NOW,
+    )
+
+
+def _read_group(db, user, group):
+    return sharing_service.get_sharing_group(db, user_id=user.id, public_id=group.public_id, today=TODAY)
+
+
+def test_a_prorata_period_counts_the_incomes_allocated_to_it(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group)
+    assert _read_group(db, alice, group).current_period.prorata_unavailable is True
+
+    _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 9, 10)))
+
+    assert _read_group(db, alice, group).current_period.prorata_unavailable is False
+
+
+def test_an_income_waiting_for_a_period_is_not_counted(db, alice, bob, group):
+    _join(db, group, bob)
+    _prorata_in_force(db, alice, bob, group)
+
+    _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 10, 12)))
+
+    assert _read_group(db, alice, group).current_period.prorata_unavailable is True

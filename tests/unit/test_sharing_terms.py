@@ -23,7 +23,7 @@ def test_decide_terms(approvals, expected):
 
 def test_equal_split_creates_a_share_per_active_member():
     shares = build_terms_shares(SharingSplitMode.EQUAL, [], [2, 1])
-    assert [(s.member_id, s.declared_income, s.weight) for s in shares] == [(1, None, None), (2, None, None)]
+    assert [(s.member_id, s.weight) for s in shares] == [(1, None), (2, None)]
 
 
 @pytest.mark.parametrize("mode, requested", [
@@ -31,19 +31,11 @@ def test_equal_split_creates_a_share_per_active_member():
     (SharingSplitMode.MANUAL, [ShareInput(1, weight=Decimal("100"))]),  # member 2 missing
     (SharingSplitMode.MANUAL, [ShareInput(1, weight=Decimal("60")), ShareInput(1, weight=Decimal("40"))]),  # duplicate
     (SharingSplitMode.MANUAL, [ShareInput(1, weight=Decimal("60")), ShareInput(2, weight=Decimal("30"))]),  # sum != 100
-    (SharingSplitMode.MANUAL, [ShareInput(1, Decimal("5"), Decimal("50")), ShareInput(2, weight=Decimal("50"))]),
-    (SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("10")), ShareInput(2)]),
+    (SharingSplitMode.INCOME_PRORATA, [ShareInput(1), ShareInput(2)]),  # prorata takes no shares
 ])
 def test_invalid_shares_are_refused(mode, requested):
     with pytest.raises(InvalidInputError):
         build_terms_shares(mode, requested, [1, 2])
-
-
-def test_income_prorata_without_any_income_is_allowed():
-    shares = build_terms_shares(
-        SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("0")), ShareInput(2, Decimal("0"))], [1, 2]
-    )
-    assert [share.declared_income for share in shares] == [Decimal("0"), Decimal("0")]
 
 
 def test_valid_manual_and_prorata_shares():
@@ -51,9 +43,8 @@ def test_valid_manual_and_prorata_shares():
         SharingSplitMode.MANUAL, [ShareInput(2, weight=Decimal("40")), ShareInput(1, weight=Decimal("60"))], [1, 2])
     assert [(s.member_id, s.weight) for s in manual] == [(1, Decimal("60")), (2, Decimal("40"))]
 
-    prorata = build_terms_shares(
-        SharingSplitMode.INCOME_PRORATA, [ShareInput(1, Decimal("3000")), ShareInput(2, Decimal("0"))], [1, 2])
-    assert [s.declared_income for s in prorata] == [Decimal("3000"), Decimal("0")]
+    prorata = build_terms_shares(SharingSplitMode.INCOME_PRORATA, [], [2, 1])
+    assert [(s.member_id, s.weight) for s in prorata] == [(1, None), (2, None)]
 
 
 def make_period(starts_on=date(2026, 9, 1), ends_on=date(2026, 9, 30), status=SharingPeriodStatus.OPEN):

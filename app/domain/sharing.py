@@ -47,6 +47,12 @@ class PeriodMerge:
     terms: SharingTerms
 
 
+@dataclass(frozen=True)
+class ShareInput:
+    member_id: int
+    weight: Decimal | None = None
+
+
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
 MAX_PERIODS_PER_BATCH = 24
@@ -102,7 +108,17 @@ def pick_pending_terms(terms: Iterable[SharingTerms]) -> SharingTerms | None:
     return next((term for term in terms if term.status == SharingTermsStatus.PENDING), None)
 
 
-def build_split_weights(mode: SharingSplitMode, shares: Iterable[SharingTermsShare]):
+def _member_incomes(shares: Iterable[SharingTermsShare], incomes: Mapping[int, Decimal]) -> dict[int, Decimal]:
+    """Income allocated to the period for each member holding a share (others do not take part)."""
+    return {share.member_id: incomes.get(share.member_id, ZERO) for share in shares}
+
+
+def build_split_weights(
+        mode: SharingSplitMode,
+        shares: Iterable[SharingTermsShare],
+        incomes: Mapping[int, Decimal],
+) -> dict[int, Decimal]:
+    """Weights in percent per member id. `incomes` are the incomes allocated to the period, per member id."""
     shares = list(shares)
 
     if mode == SharingSplitMode.EQUAL:
@@ -114,17 +130,14 @@ def build_split_weights(mode: SharingSplitMode, shares: Iterable[SharingTermsSha
         return {share.member_id: weights for share in shares}
 
     if mode == SharingSplitMode.INCOME_PRORATA:
-        total_income = sum((share.declared_income or Decimal("0") for share in shares), Decimal("0"))
+        member_incomes = _member_incomes(shares, incomes)
+        total_income = sum(member_incomes.values(), ZERO)
 
         if total_income <= 0:
-            # Nobody declared an income: nothing to be proportional to, split equally.
-            return build_split_weights(SharingSplitMode.EQUAL, shares)
+            # No income allocated in the period: nothing to be proportional to, split equally.
+            return build_split_weights(SharingSplitMode.EQUAL, shares, incomes)
 
-        return {
-            share.member_id: (
-                    (share.declared_income or Decimal("0")) / total_income * Decimal("100")
-            ) for share in shares
-        }
+        return {member_id: income / total_income * Decimal("100") for member_id, income in member_incomes.items()}
 
     if mode == SharingSplitMode.MANUAL:
         return {
@@ -341,27 +354,24 @@ def build_terms_shares(
     requested = list(requested)
     active = sorted(set(active_member_ids))
 
-    if mode is SharingSplitMode.EQUAL:
+    if mode in (SharingSplitMode.EQUAL, SharingSplitMode.INCOME_PRORATA):
+        # Nothing to store: an income_prorata split reads the incomes allocated to each period.
         if requested:
-            raise InvalidInputError("An equal split takes no shares")
+            raise InvalidInputError("This split mode takes no shares")
         return [SharingTermsShare(member_id=member_id) for member_id in active]
+
+    if mode is not SharingSplitMode.MANUAL:
+        raise ValueError(f"Unknown split mode: {mode}")
 
     if sorted(share.member_id for share in requested) != active:
         raise InvalidInputError("Shares must cover each active members exactly once")
-
-    if mode is SharingSplitMode.INCOME_PRORATA:
-        if any(share.declared_income is None or share.weight is not None for share in requested):
-            raise InvalidInputError("Income prorata split requires declared income and no weights, for each member")
-    elif mode is SharingSplitMode.MANUAL:
-        if any(share.weight is None or share.declared_income is not None for share in requested):
-            raise InvalidInputError("Manual split requires weights and no income, for each member")
-        if sum((share.weight or ZERO for share in requested), ZERO) != Decimal("100"):
-            raise InvalidInputError("Weights must sum to 100")
-    else:
-        raise ValueError(f"Unknown split mode: {mode}")
+    if any(share.weight is None for share in requested):
+        raise InvalidInputError("Manual split requires weights, for each member")
+    if sum((share.weight or ZERO for share in requested), ZERO) != Decimal("100"):
+        raise InvalidInputError("Weights must sum to 100")
 
     return [
-        SharingTermsShare(member_id=share.member_id, declared_income=share.declared_income, weight=share.weight)
+        SharingTermsShare(member_id=share.member_id, weight=share.weight)
         for share in sorted(requested, key=lambda share: share.member_id)
     ]
 
@@ -466,36 +476,6 @@ def rebase_open_period(period: SharingPeriod, terms: SharingTerms) -> None:
         period.terms = terms
 
 
-def income_reference_window(latest: SharingPeriod) -> tuple[date, date]:
-    """Incomes counted by an income_prorata proposal: those booked during the latest period."""
-    return latest.starts_on, latest.ends_on
-
-
-def build_requested_shares(
-        mode: SharingSplitMode,
-        requested: Iterable[ShareInput],
-        active_member_ids: Iterable[int],
-        incomes: Mapping[int, Decimal],
-) -> list[ShareInput]:
-    """
-    Shares a proposal is built from. The client dictates them only for a manual split:
-    an income_prorata split reads the incomes from the database (a member without any counts 0).
-    """
-    requested = list(requested)
-
-    if mode is SharingSplitMode.MANUAL:
-        return requested
-    if requested:
-        raise InvalidInputError("This split mode takes no shares")
-    if mode is SharingSplitMode.EQUAL:
-        return []
-
-    return [
-        ShareInput(member_id, declared_income=incomes.get(member_id, ZERO))
-        for member_id in sorted(set(active_member_ids))
-    ]
-
-
 def resolve_zero_income_policy(
         mode: SharingSplitMode,
         requested: SharingZeroIncomePolicy | None,
@@ -512,18 +492,19 @@ def build_excluded_member_ids(
         mode: SharingSplitMode,
         policy: SharingZeroIncomePolicy,
         shares: Iterable[SharingTermsShare],
+        incomes: Mapping[int, Decimal],
 ) -> set[int]:
     """
-    Members whose payments are left out of the split: those without income under the EXCLUDE policy.
-    Nobody is excluded when nobody has an income (the split falls back to equal).
+    Members whose payments are left out of the split: those without income in the period under the EXCLUDE
+    policy. Nobody is excluded when nobody has an income (the split falls back to equal).
     """
     if mode is not SharingSplitMode.INCOME_PRORATA or policy is not SharingZeroIncomePolicy.EXCLUDE:
         return set()
 
-    incomes = {share.member_id: share.declared_income or ZERO for share in shares}
-    if sum(incomes.values(), ZERO) <= 0:
+    member_incomes = _member_incomes(shares, incomes)
+    if sum(member_incomes.values(), ZERO) <= 0:
         return set()
-    return {member_id for member_id, income in incomes.items() if income == 0}
+    return {member_id for member_id, income in member_incomes.items() if income == 0}
 
 
 def ensure_can_book_shared_transaction(actor_status: SharingMemberStatus, *, archived: bool) -> None:
@@ -655,11 +636,9 @@ def covers_member(terms: SharingTerms, member_id: int) -> bool:
 
 
 def build_member_share(mode: SharingSplitMode, member_id: int) -> SharingTermsShare:
-    """A share that changes nobody's part but the member's own: income 0 (pro rata), weight 0 (manual)."""
-    if mode is SharingSplitMode.EQUAL:
+    """A share that changes nobody's part but the member's own: weight 0 (manual); other modes store no value."""
+    if mode in (SharingSplitMode.EQUAL, SharingSplitMode.INCOME_PRORATA):
         return SharingTermsShare(member_id=member_id)
-    if mode is SharingSplitMode.INCOME_PRORATA:
-        return SharingTermsShare(member_id=member_id, declared_income=ZERO)
     if mode is SharingSplitMode.MANUAL:
         return SharingTermsShare(member_id=member_id, weight=ZERO)
     raise ValueError(f"Unknown split mode: {mode}")
@@ -669,10 +648,7 @@ def build_shares_with_member(
         shares: Iterable[SharingTermsShare], mode: SharingSplitMode, member_id: int,
 ) -> list[SharingTermsShare]:
     """New rows copying `shares` (a row belongs to one terms), plus the member's if missing."""
-    copies = [
-        SharingTermsShare(member_id=share.member_id, declared_income=share.declared_income, weight=share.weight)
-        for share in shares
-    ]
+    copies = [SharingTermsShare(member_id=share.member_id, weight=share.weight) for share in shares]
     if all(copy.member_id != member_id for copy in copies):
         copies.append(build_member_share(mode, member_id))
     return copies
@@ -686,8 +662,8 @@ def pick_unused_accepted_terms(terms: Iterable[SharingTerms], latest: SharingPer
     ]
 
 
-def is_prorata_unavailable(mode: SharingSplitMode, shares: Iterable[SharingTermsShare]) -> bool:
-    """An income_prorata split with no income has nothing to weigh: balances fall back to an equal split."""
-    return mode is SharingSplitMode.INCOME_PRORATA and sum(
-        (share.declared_income or ZERO for share in shares), ZERO
-    ) <= 0
+def is_prorata_unavailable(
+        mode: SharingSplitMode, shares: Iterable[SharingTermsShare], incomes: Mapping[int, Decimal],
+) -> bool:
+    """An income_prorata split with no income in the period has nothing to weigh: balances fall back to equal."""
+    return mode is SharingSplitMode.INCOME_PRORATA and sum(_member_incomes(shares, incomes).values(), ZERO) <= 0

@@ -13,15 +13,15 @@ from app.models import (
 D = Decimal
 
 
-@pytest.mark.parametrize("mode, income, weight", [
-    (SharingSplitMode.EQUAL, None, None),
-    (SharingSplitMode.INCOME_PRORATA, D("0"), None),
-    (SharingSplitMode.MANUAL, None, D("0")),
+@pytest.mark.parametrize("mode, weight", [
+    (SharingSplitMode.EQUAL, None),
+    (SharingSplitMode.INCOME_PRORATA, None),  # the income of the period comes from the allocations
+    (SharingSplitMode.MANUAL, D("0")),
 ])
-def test_a_new_member_starts_with_a_neutral_share(mode, income, weight):
+def test_a_new_member_starts_with_a_neutral_share(mode, weight):
     share = build_member_share(mode, 7)
 
-    assert (share.member_id, share.declared_income, share.weight) == (7, income, weight)
+    assert (share.member_id, share.weight) == (7, weight)
 
 
 def test_copied_shares_are_new_rows_and_never_duplicate_a_member():

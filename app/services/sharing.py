@@ -1,6 +1,5 @@
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
-from decimal import Decimal
 from typing import Mapping, assert_never
 from uuid import UUID
 
@@ -18,7 +17,7 @@ import app.repositories.transactions as transaction_repo
 from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
 
 from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
-    SharingPeriod, SharingTerms, SharingSplitMode, SharingPeriodStatus, SharingIncomeAllocation
+    SharingPeriod, SharingTerms, SharingPeriodStatus, SharingIncomeAllocation
 
 import app.domain.sharing as sharing_domain
 from app.domain.errors import NotFoundError, InvalidInputError, ConflictError
@@ -47,6 +46,7 @@ def _serialize_groups(
     period_ids = {period.id for periods in open_periods.values() for period in periods}
     period_ids |= {period.id for period in current_periods.values()}
     paid_totals = sharing_repo.load_paid_totals(db, list(period_ids))
+    income_totals = sharing_repo.load_income_totals(db, list(period_ids))
 
     result = []
     for group in groups:
@@ -55,6 +55,7 @@ def _serialize_groups(
             group=group,
             current_period=period,
             paid_by_user_id=paid_totals.get(period.id, {}) if period else {},
+            income_by_member_by_period=income_totals,
             today=today,
             current_user_id=user_id,
             open_periods=open_periods.get(group.id, []),
@@ -224,16 +225,8 @@ def propose_sharing_terms(
     zero_income_policy = sharing_domain.resolve_zero_income_policy(payload.split_mode, payload.zero_income_policy)
     effective_from = sharing_domain.resolve_terms_effective_from(payload.apply_immediately, latest)
 
-    incomes: dict[int, Decimal] = {}
-    if payload.split_mode == SharingSplitMode.INCOME_PRORATA:
-        window_start, window_end = sharing_domain.income_reference_window(latest)
-        incomes = sharing_repo.load_income_totals(db, group.id, window_start, window_end)
+    shares = sharing_domain.build_terms_shares(payload.split_mode, requested, active_ids)
 
-    shares = sharing_domain.build_terms_shares(
-        payload.split_mode,
-        sharing_domain.build_requested_shares(payload.split_mode, requested, active_ids, incomes),
-        active_ids,
-    )
     if payload.apply_immediately:
         sharing_domain.ensure_payers_have_share(payer_ids, active_ids)
 

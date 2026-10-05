@@ -11,7 +11,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
-    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, TransactionKind, SharingZeroIncomePolicy, \
+    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, SharingZeroIncomePolicy, \
     RecurringTransaction, SharingSettlement, SharingSettlementStatus
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
@@ -255,26 +255,24 @@ def add_sharing_terms_vote(db: Session, *, terms_id: int, member_id: int, approv
     return vote
 
 
-def load_income_totals(
-        db: Session,
-        group_id: int,
-        starts_on: date,
-        ends_on: date,
-) -> dict[int, Decimal]:
-    """Income allocated to the group per member id, over the income transactions booked in the window."""
+def load_income_totals(db: Session, period_ids: Collection[int]) -> dict[int, dict[int, Decimal]]:
+    """Income allocated per period id, then per member id. A merged period holds the allocations of its range."""
+    if not period_ids:
+        return {}
+
     rows = db.execute(
-        select(SharingIncomeAllocation.member_id, func.sum(SharingIncomeAllocation.amount))
-        .select_from(SharingIncomeAllocation)
-        .join(Transaction, Transaction.id == SharingIncomeAllocation.transaction_id)
-        .where(
-            SharingIncomeAllocation.group_id == group_id,
-            Transaction.kind == TransactionKind.INCOME,
-            Transaction.booked_on.between(starts_on, ends_on),
-        )
-        .group_by(SharingIncomeAllocation.member_id)
+        select(
+            SharingIncomeAllocation.period_id, SharingIncomeAllocation.member_id,
+            func.sum(SharingIncomeAllocation.amount))
+        .where(SharingIncomeAllocation.period_id.in_(period_ids))
+        .group_by(SharingIncomeAllocation.period_id, SharingIncomeAllocation.member_id)
     ).all()
 
-    return {member_id: total for member_id, total in rows}
+    totals: defaultdict[int, dict[int, Decimal]] = defaultdict(dict)
+    for period_id, member_id, total in rows:
+        totals[period_id][member_id] = total
+
+    return dict(totals)
 
 
 def get_accessible_sharing_groups(
