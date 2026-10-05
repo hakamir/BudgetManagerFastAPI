@@ -20,6 +20,10 @@ celery_app.conf.update(
             "task": "recurrences.dispatch_due",
             "schedule": crontab(hour=0, minute=10),
         },
+        "sync-sharing-periods": {
+            "task": "sharing.dispatch_period_sync",
+            "schedule": crontab(hour=0, minute=20),
+        },
     },
 )
 
