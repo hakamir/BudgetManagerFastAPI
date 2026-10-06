@@ -4,9 +4,11 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from app.models import (
-    SharingGroupMember, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, SharingTerms, TransactionKind,
+    SharingGroupMember, SharingMemberStatus, SharingPeriod, SharingSplitMode, SharingTerms, TransactionKind,
 )
-from app.schemas.sharing import SharingInvitationWrite, SharingInviteWrite, SharingTermsShareWrite, SharingTermsWrite
+from app.schemas.sharing import (
+    SharingInvitationWrite, SharingInviteWrite, SharingPeriodsWrite, SharingTermsShareWrite, SharingTermsWrite,
+)
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions
@@ -52,12 +54,23 @@ def _expense(db, user, group, amount="100"):
     return created
 
 
-def _propose_manual(db, user, group, weights, *, apply_immediately=False):
+def _period_starting(db, group, starts_on):
+    return db.scalars(select(SharingPeriod).where(
+        SharingPeriod.group_id == group.id, SharingPeriod.starts_on == starts_on)).one()
+
+
+def _add_next_period(db, owner, group):
+    """The group is created with September only: October is created the way a user does."""
+    sharing_service.create_future_periods(
+        db, user_id=owner.id, group_public_id=group.public_id, payload=SharingPeriodsWrite(count=1), today=TODAY,
+    )
+
+
+def _propose_manual(db, user, group, weights, target):
     return sharing_service.propose_sharing_terms(
         db, user_id=user.id, group_public_id=group.public_id, today=TODAY, now=NOW,
         payload=SharingTermsWrite(
-            split_mode=SharingSplitMode.MANUAL, period_unit=SharingPeriodUnit.MONTH, period_count=1,
-            apply_immediately=apply_immediately,
+            target_period_public_id=target.public_id, split_mode=SharingSplitMode.MANUAL,
             shares=[SharingTermsShareWrite(user_public_id=u.public_id, weight=Decimal(w))
                     for u, w in weights.items()],
         ),
@@ -85,7 +98,7 @@ def test_the_new_member_can_book_a_shared_expense_right_away(db, alice, bob, gro
 
 
 def test_a_new_member_has_a_zero_weight_under_manual_rules(db, alice, bob, group):
-    _propose_manual(db, alice, group, {alice: "100"}, apply_immediately=True)
+    _propose_manual(db, alice, group, {alice: "100"}, _period_starting(db, group, date(2026, 9, 1)))
 
     _join(db, alice, group, bob)
 
@@ -96,7 +109,10 @@ def test_a_new_member_has_a_zero_weight_under_manual_rules(db, alice, bob, group
 
 
 def test_accepted_rules_to_come_get_the_share_in_place(db, alice, bob, group):
-    _propose_manual(db, alice, group, {alice: "100"})  # accepted alone, starts with the next period
+    _add_next_period(db, alice, group)
+    october = _period_starting(db, group, date(2026, 10, 1))
+
+    _propose_manual(db, alice, group, {alice: "100"}, october)  # accepted alone, starts with October
 
     _join(db, alice, group, bob)
 
@@ -111,7 +127,8 @@ def test_a_pending_proposal_is_cancelled_when_a_member_joins(db, alice, bob, gro
     sharing_service.propose_sharing_terms(
         db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
         payload=SharingTermsWrite(
-            split_mode=SharingSplitMode.EQUAL, period_unit=SharingPeriodUnit.MONTH, period_count=1),
+            target_period_public_id=_period_starting(db, group, date(2026, 9, 1)).public_id,
+            split_mode=SharingSplitMode.EQUAL),
     )
     assert _view(db, alice, group).pending_terms is not None
 

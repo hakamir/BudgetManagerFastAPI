@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
-from app.models import SharingGroup, SharingMemberStatus, SharingPeriodUnit, SharingSplitMode, TransactionKind, \
+from app.models import SharingGroup, SharingMemberStatus, SharingSplitMode, TransactionKind, \
     SharingPeriod, SharingIncomeAllocation, Transaction, SharingPeriodStatus, SharingZeroIncomePolicy
 from app.models.category import CategoryType
 from app.repositories import sharing as sharing_repo
@@ -202,9 +202,8 @@ def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob
 
     proposed = sharing_service.propose_sharing_terms(
         db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
-        payload=SharingTermsWrite(
-            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1,
-            apply_immediately=True),
+        payload=SharingTermsWrite(target_period_public_id=_period_public_id(db, group),
+                                  split_mode=SharingSplitMode.INCOME_PRORATA),
     )
 
     # Allowed even without any income: pending until bob votes.
@@ -244,6 +243,10 @@ def test_an_income_cannot_drop_below_the_total_allocated_to_its_groups(db, alice
 
 def _period_id(db, group):
     return db.scalar(select(SharingPeriod.id).where(SharingPeriod.group_id == group.id))
+
+
+def _period_public_id(db, group):
+    return db.scalar(select(SharingPeriod.public_id).where(SharingPeriod.group_id == group.id))
 
 
 def _allocation_period_id(db, group, income):
@@ -329,9 +332,8 @@ def test_a_closed_period_freezes_the_allocation_and_its_income(db, alice, group)
 def _prorata_in_force(db, alice, bob, group, zero_income_policy=None):
     proposed = sharing_service.propose_sharing_terms(
         db, user_id=alice.id, group_public_id=group.public_id, today=TODAY, now=NOW,
-        payload=SharingTermsWrite(
-            split_mode=SharingSplitMode.INCOME_PRORATA, period_unit=SharingPeriodUnit.MONTH, period_count=1,
-            apply_immediately=True, zero_income_policy=zero_income_policy),
+        payload=SharingTermsWrite(target_period_public_id=_period_public_id(db, group),
+                                  split_mode=SharingSplitMode.INCOME_PRORATA, zero_income_policy=zero_income_policy),
     )
     return sharing_service.vote_on_sharing_terms(
         db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=proposed.pending_terms.public_id,

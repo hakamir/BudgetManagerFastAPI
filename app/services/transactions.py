@@ -114,7 +114,7 @@ def _resolve_shared_bookings(
 
         payer_user_id = keep_payer[1] if keep_payer and keep_payer[0] == group.id else user_id
         period = sharing_domain.pick_booking_period(open_periods.get(group.id, []), item.booked_on)
-        terms = period.terms if period else sharing_domain.pick_terms_for_new_period(group.terms, today)
+        terms = period.terms if period else sharing_domain.pick_current_terms(group.terms, item.booked_on)
         sharing_domain.ensure_payer_has_share(members[payer_user_id].id, [share.member_id for share in terms.shares])
 
         bookings.append(_SharedBooking(group.id, period.id if period else None, payer_user_id))

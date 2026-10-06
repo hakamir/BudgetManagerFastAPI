@@ -127,17 +127,6 @@ def test_only_a_period_that_has_not_started_can_be_deleted():
     sharing_domain.ensure_period_deletable(future, TODAY)
 
 
-def test_accepted_rules_rebase_the_future_periods_only():
-    old, new = _terms(), _terms()
-    current = _period(date(2026, 10, 1), date(2026, 10, 31), terms=old)
-    future = _period(date(2026, 11, 1), date(2026, 11, 30), terms=old)
-
-    sharing_domain.rebase_future_periods([current, future], new, TODAY)
-
-    assert current.terms is old
-    assert future.terms is new
-
-
 def test_later_accepted_rules_drop_the_upcoming_ones():
     from app.models import SharingTermsStatus
 

@@ -150,11 +150,11 @@ class SharingTermsShareWrite(BaseModel):
 class SharingTermsWrite(BaseModel):
     model_config = {"extra": "forbid"}
 
+    # Rules apply from this period on (the current or a future one), or to this period alone (a past one).
+    # The cadence of the periods is not part of the rules: it keeps the one of the target.
+    target_period_public_id: UUID
     split_mode: SharingSplitMode
-    period_unit: SharingPeriodUnit
-    period_count: int = Field(ge=1)
     zero_income_policy: SharingZeroIncomePolicy | None = None  # income_prorata only, default: reimburse
-    apply_immediately: bool = False
     shares: list[SharingTermsShareWrite] = Field(default_factory=list)
 
 

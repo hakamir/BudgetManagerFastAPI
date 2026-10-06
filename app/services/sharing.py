@@ -218,20 +218,25 @@ def propose_sharing_terms(
             raise InvalidInputError("Shares can only target active members")
         requested.append(sharing_domain.ShareInput(member_id, weight=share.weight))
 
-    latest = _require_current_period(db, group.id, today)
+    target = sharing_repo.find_group_period(db, group.id, payload.target_period_public_id)
+    if target is None:
+        raise NotFoundError("Sharing period not found")
+    sharing_domain.ensure_terms_target_open(target.status)
+    period_only = sharing_domain.is_terms_target_past(target, today)
+
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
     active_ids = [member.id for member in active]
-    payer_ids = _payer_member_ids(db, group, latest)
+    payers_by_period = _payer_member_ids_by_period(db, group, open_periods)
 
-    sharing_domain.ensure_valid_period_length(payload.period_unit, payload.period_count)
     zero_income_policy = sharing_domain.resolve_zero_income_policy(payload.split_mode, payload.zero_income_policy)
-    effective_from = sharing_domain.resolve_terms_effective_from(payload.apply_immediately, latest)
-
     shares = sharing_domain.build_terms_shares(payload.split_mode, requested, active_ids)
 
-    if payload.apply_immediately:
-        sharing_domain.ensure_payers_have_share(payer_ids, active_ids)
+    governed = sharing_domain.pick_governed_periods(open_periods, target, period_only=period_only)
+    sharing_domain.ensure_payers_have_share(
+        {member_id for period in governed for member_id in payers_by_period.get(period.id, ())}, active_ids,
+    )
 
-    sharing_domain.cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
+    sharing_domain.cancel_outdated_pending_terms(group.terms, open_periods, active_ids, payers_by_period, today, now)
     db.flush()  # the canceled proposal must leave the "one pending" index before the insert
     sharing_domain.ensure_terms_can_be_proposed(group.terms)
 
@@ -240,16 +245,17 @@ def propose_sharing_terms(
         group_id=group.id,
         proposer_member_id=actor.id,
         split_mode=payload.split_mode,
-        period_unit=payload.period_unit,
-        period_count=payload.period_count,
+        period_unit=target.terms.period_unit,  # the cadence is not decided here: the target's one stays
+        period_count=target.terms.period_count,
         zero_income_policy=zero_income_policy,
-        effective_from=effective_from,
+        effective_from=target.starts_on,
+        period_only=period_only,
+        target_period_id=target.id,
         shares=shares,
         status=SharingTermsStatus.PENDING,
         decided_at=None,
     )
-    _settle_terms(db, group, terms, {actor.id: True}, active_ids, latest, now, today)
-
+    _settle_terms(db, group, terms, {actor.id: True}, active_ids, open_periods, now)
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
 
@@ -259,11 +265,6 @@ def _require_current_period(db: Session, group_id: int, today: date) -> SharingP
     if period is None:
         raise RuntimeError("A sharing group always has a started period")
     return period
-
-
-def _rebase_future_periods(db: Session, group: SharingGroup, terms: SharingTerms, today: date) -> None:
-    periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
-    sharing_domain.rebase_future_periods(periods, terms, today)
 
 
 def vote_on_sharing_terms(
@@ -295,23 +296,28 @@ def vote_on_sharing_terms(
     )
 
     active_ids = [member.id for member in group.members if member.status is SharingMemberStatus.ACTIVE]
-    latest = _require_current_period(db, group.id, today)
-    payer_ids = _payer_member_ids(db, group, latest)
-    if sharing_domain.is_terms_stale(terms, latest, active_ids, payer_ids):
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    payers_by_period = _payer_member_ids_by_period(db, group, open_periods)
+
+    if sharing_domain.is_terms_outdated(terms, open_periods, active_ids, payers_by_period, today):
         raise ConflictError("These rules are outdated: propose them again")
 
     approvals = {vote.member_id: vote.approved for vote in terms.votes} | {actor.id: payload.approved}
     sharing_repo.add_sharing_terms_vote(db, terms_id=terms.id, member_id=actor.id, approved=payload.approved)
-    _settle_terms(db, group, terms, approvals, active_ids, latest, now, today)
-
+    _settle_terms(db, group, terms, approvals, active_ids, open_periods, now)
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
 
 
-def _payer_member_ids(db: Session, group: SharingGroup, period: SharingPeriod) -> set[int]:
-    paid = sharing_repo.load_paid_totals(db, [period.id]).get(period.id, {})
+def _payer_member_ids_by_period(
+        db: Session, group: SharingGroup, periods: Sequence[SharingPeriod],
+) -> dict[int, set[int]]:
+    paid = sharing_repo.load_paid_totals(db, [period.id for period in periods])
     member_id_by_user_id = {member.user_id: member.id for member in group.members}
-    return {member_id_by_user_id[user_id] for user_id in paid}
+    return {
+        period_id: {member_id_by_user_id[user_id] for user_id in paid_by_user}
+        for period_id, paid_by_user in paid.items()
+    }
 
 
 def _settle_terms(
@@ -320,9 +326,8 @@ def _settle_terms(
         terms: SharingTerms,
         approvals: Mapping[int, bool],
         active_ids: Sequence[int],
-        latest: SharingPeriod,
+        open_periods: Sequence[SharingPeriod],
         now: datetime,
-        today: date,
 ) -> None:
     """Applies the outcome of the votes: nothing while pending, otherwise the terms are decided."""
     decision = sharing_domain.decide_terms(approvals, active_ids)
@@ -330,11 +335,11 @@ def _settle_terms(
         return
 
     if decision is SharingTermsStatus.ACCEPTED:
-        sharing_domain.supersede_accepted_terms(group.terms, terms.effective_from)
-        sharing_domain.supersede_upcoming_terms(group.terms, terms, today)
+        # The target is among the open periods: a proposal whose target is gone is outdated and never settled.
+        target = next(period for period in open_periods if period.id == terms.target_period_id)
+        sharing_domain.supersede_terms_from(group.terms, terms)
         db.flush()  # free the unique (group, effective_from) slot before the new rules take it
-        sharing_domain.rebase_open_period(latest, terms)
-        _rebase_future_periods(db, group, terms, today)
+        sharing_domain.rebase_governed_periods(open_periods, target, terms, period_only=terms.period_only)
 
     terms.status = decision
     terms.decided_at = now
@@ -460,7 +465,7 @@ def link_transactions_to_group(
         if transaction.sharing_group_id == group.id:
             continue
         period = sharing_domain.pick_booking_period(open_periods, transaction.booked_on)
-        terms = period.terms if period else sharing_domain.pick_terms_for_new_period(group.terms, today)
+        terms = period.terms if period else sharing_domain.pick_current_terms(group.terms, transaction.booked_on)
         sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in terms.shares])
         plan.append((transaction, period))
 
@@ -520,10 +525,11 @@ def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMemb
     no period uses yet. A proposal pending no longer covers the active members: it is cancelled.
     """
     latest = _require_current_period(db, group.id, today)
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
     active_ids = [other.id for other in group.members if other.status is SharingMemberStatus.ACTIVE]
-    payer_ids = _payer_member_ids(db, group, latest)
+    payers_by_period = _payer_member_ids_by_period(db, group, open_periods)
 
-    sharing_domain.cancel_stale_pending_terms(group.terms, latest, active_ids, payer_ids, now)
+    sharing_domain.cancel_outdated_pending_terms(group.terms, open_periods, active_ids, payers_by_period, today, now)
 
     for terms in sharing_domain.pick_unused_accepted_terms(group.terms, latest):
         if not sharing_domain.covers_member(terms, member.id):
@@ -549,20 +555,29 @@ def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMemb
         status=SharingTermsStatus.ACCEPTED,
         decided_at=now,
     )
-    sharing_domain.rebase_open_period(latest, derived)
+    latest.terms = derived  # the derived rules start with the open period: they govern it from now on
+
+
+def _terms_for_period_start(group: SharingGroup, starts_on: date) -> SharingTerms:
+    """The group rules a period starting on `starts_on` follows: those in force on that day."""
+    terms = sharing_domain.pick_current_terms(group.terms, starts_on)
+    if terms is None:
+        raise RuntimeError("A sharing group always has rules in force")
+    return terms
 
 
 def _create_missing_periods(db: Session, group: SharingGroup, today: date) -> list[SharingPeriod]:
-    """Periods missing after the latest one so that one covers today, with the rules a new period adopts."""
+    """Periods missing after the latest one so that one covers today, each with the rules in force on its first day."""
     latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    terms = sharing_domain.pick_terms_for_new_period(group.terms, today)
-    if latest is None or terms is None:
+    cadence = sharing_domain.pick_current_terms(group.terms, today)
+    if latest is None or cadence is None:
         raise RuntimeError("A sharing group always has a period and rules in force")
 
-    bounds = sharing_domain.build_missing_periods(latest.ends_on, terms.period_unit, terms.period_count, today)
+    bounds = sharing_domain.build_missing_periods(latest.ends_on, cadence.period_unit, cadence.period_count, today)
     return [
         sharing_repo.add_sharing_period(
-            db, group_id=group.id, terms_id=terms.id, starts_on=period.starts_on, ends_on=period.ends_on,
+            db, group_id=group.id, terms_id=_terms_for_period_start(group, period.starts_on).id,
+            starts_on=period.starts_on, ends_on=period.ends_on,
         )
         for period in bounds
     ]
@@ -632,11 +647,12 @@ def create_future_periods(
 
     _create_missing_periods(db, group, today)
     latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    terms = sharing_domain.pick_terms_for_new_period(group.terms, today)
-    for bounds in sharing_domain.build_future_periods(latest.ends_on, terms.period_unit, terms.period_count,
+    cadence = _terms_for_period_start(group, today)
+    for bounds in sharing_domain.build_future_periods(latest.ends_on, cadence.period_unit, cadence.period_count,
                                                       payload.count):
         sharing_repo.add_sharing_period(
-            db, group_id=group.id, terms_id=terms.id, starts_on=bounds.starts_on, ends_on=bounds.ends_on,
+            db, group_id=group.id, terms_id=_terms_for_period_start(group, bounds.starts_on).id,
+            starts_on=bounds.starts_on, ends_on=bounds.ends_on,
         )
     _attach_waiting_transactions(db, group)
 

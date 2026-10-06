@@ -33,7 +33,7 @@ from app.models import (
 )
 from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite, \
-    SharingTermsShareWrite, SharingTermsWrite, SharingTermsVoteWrite
+    SharingTermsShareWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingPeriodsWrite
 from app.services import sharing as sharing_service
 
 TODAY = date(2026, 9, 15)
@@ -665,13 +665,49 @@ def test_response_targets_only_the_given_group(db, group, alice, bob):
 
 
 NEXT_START = date(2026, 10, 1)
+CURRENT_START = date(2026, 9, 1)
+LATE = date(2026, 10, 5)  # October: September is over, but not merged yet
 
 
-def propose(db, user, group, **overrides):
-    data = {"split_mode": SharingSplitMode.EQUAL, "period_unit": SharingPeriodUnit.MONTH, "period_count": 1}
+def period_starting(db, group, starts_on: date) -> SharingPeriod:
+    return db.scalars(select(SharingPeriod).where(
+        SharingPeriod.group_id == group.id, SharingPeriod.starts_on == starts_on)).one()
+
+
+def current_period(db, group) -> SharingPeriod:
+    """September: the only period of a new group."""
+    return period_starting(db, group, CURRENT_START)
+
+
+def add_period(db, group, starts_on: date, ends_on: date) -> SharingPeriod:
+    """A period after the existing ones, on the first rules of the group."""
+    terms_id = db.scalars(
+        select(SharingPeriod.terms_id).where(SharingPeriod.group_id == group.id).order_by(SharingPeriod.starts_on)
+    ).first()
+    period = sharing_repo.add_sharing_period(
+        db, group_id=group.id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
+    db.flush()
+    return period
+
+
+def next_period(db, group) -> SharingPeriod:
+    """October, added on first use."""
+    existing = db.scalars(select(SharingPeriod).where(
+        SharingPeriod.group_id == group.id, SharingPeriod.starts_on == NEXT_START)).one_or_none()
+    return existing or add_period(db, group, NEXT_START, date(2026, 10, 31))
+
+
+def manual_shares(*weights: tuple[User, str]) -> list[SharingTermsShareWrite]:
+    return [SharingTermsShareWrite(user_public_id=user.public_id, weight=Decimal(weight)) for user, weight in weights]
+
+
+def propose(db, user, group, target=None, *, today=TODAY, **overrides):
+    """Rules from `target` on, October (the next period) by default."""
+    target = target or next_period(db, group)
+    data = {"split_mode": SharingSplitMode.EQUAL, "target_period_public_id": target.public_id}
     return sharing_service.propose_sharing_terms(
         db=db, user_id=user.id, group_public_id=group.public_id,
-        payload=SharingTermsWrite(**(data | overrides)), today=TODAY, now=NOW,
+        payload=SharingTermsWrite(**(data | overrides)), today=today, now=NOW,
     )
 
 
@@ -681,12 +717,15 @@ def terms_from(db, group, effective_from=NEXT_START) -> SharingTerms:
 
 
 def test_single_member_proposal_is_accepted_at_once(db, group, alice):
-    propose(db, alice, group, period_unit=SharingPeriodUnit.WEEK, period_count=2)
+    october = next_period(db, group)
+
+    propose(db, alice, group, october)
 
     terms = terms_from(db, group)
     assert terms.status is SharingTermsStatus.ACCEPTED
     assert terms.decided_at == NOW
-    assert terms.period_unit is SharingPeriodUnit.WEEK
+    assert (terms.period_only, terms.target_period_id) == (False, october.id)
+    assert (terms.period_unit, terms.period_count) == (SharingPeriodUnit.MONTH, 1)  # the cadence of the periods
 
 
 def test_proposal_with_several_members_waits_for_votes(db, group, alice, bob):
@@ -726,38 +765,43 @@ def test_invited_member_cannot_propose_and_outsider_gets_not_found(db, group, bo
         propose(db, outsider, group)
 
 
-def test_wrong_effective_from_and_bad_manual_shares_are_refused(db, group, alice, bob):
+def test_bad_manual_shares_are_refused(db, group, alice, bob):
     add_member(db, group, bob)
 
     with pytest.raises(InvalidInputError):  # bob has no share
-        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL,
-                shares=[SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("100"))])
+        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))
     with pytest.raises(InvalidInputError):  # does not add up to 100
-        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=[
-            SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("60")),
-            SharingTermsShareWrite(user_public_id=bob.public_id, weight=Decimal("30")),
-        ])
+        propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "60"), (bob, "30")))
+
+
+def test_rules_need_a_period_of_the_group_as_target(db, group, alice):
+    other = get_group(db, create_group(db, alice, "Other").public_id)
+
+    with pytest.raises(NotFoundError):  # unknown
+        propose(db, alice, group, target_period_public_id=uuid.uuid4())
+    with pytest.raises(NotFoundError):  # a period of another group
+        propose(db, alice, group, period_of(db, other))
 
 
 def test_second_solo_proposal_supersedes_the_first(db, group, alice):
-    propose(db, alice, group, period_count=2)
-    propose(db, alice, group, period_count=3)
+    propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))
+    propose(db, alice, group)
 
     rows = db.scalars(
         select(SharingTerms)
         .where(SharingTerms.group_id == group.id, SharingTerms.effective_from == NEXT_START)
         .order_by(SharingTerms.id)
     ).all()
-    assert [(t.period_count, t.status) for t in rows] == [
-        (2, SharingTermsStatus.CANCELLED),
-        (3, SharingTermsStatus.ACCEPTED),
+    assert [(t.split_mode, t.status) for t in rows] == [
+        (SharingSplitMode.MANUAL, SharingTermsStatus.CANCELLED),
+        (SharingSplitMode.EQUAL, SharingTermsStatus.ACCEPTED),
     ]
 
 
-def vote(db, user, group, terms_public_id, approved=True):
+def vote(db, user, group, terms_public_id, approved=True, today=TODAY):
     return sharing_service.vote_on_sharing_terms(
         db=db, user_id=user.id, group_public_id=group.public_id, terms_public_id=terms_public_id,
-        payload=SharingTermsVoteWrite(approved=approved), today=TODAY, now=NOW,
+        payload=SharingTermsVoteWrite(approved=approved), today=today, now=NOW,
     )
 
 
@@ -783,7 +827,8 @@ def test_a_single_refusal_rejects_and_frees_the_slot(db, group, alice, bob):
 
     assert out.pending_terms is None and out.upcoming_terms is None
     assert terms_from(db, group).status is SharingTermsStatus.REJECTED
-    assert propose(db, alice, group, period_count=2).pending_terms is not None
+    again = propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "60"), (bob, "40")))
+    assert again.pending_terms is not None
 
 
 def test_proposer_and_invited_members_cannot_vote(db, group, alice, bob):
@@ -809,9 +854,9 @@ def test_terms_of_another_group_are_not_found(db, group, alice, bob):
 
 
 def test_accepted_terms_supersede_the_previous_ones(db, group, alice, bob):
-    propose(db, alice, group, period_count=2)  # alone: accepted at once
+    propose(db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))  # alone
     add_member(db, group, bob)
-    pending_id = propose(db, alice, group, period_count=3).pending_terms.public_id
+    pending_id = propose(db, alice, group).pending_terms.public_id
 
     vote(db, bob, group, pending_id)
 
@@ -820,9 +865,9 @@ def test_accepted_terms_supersede_the_previous_ones(db, group, alice, bob):
         .where(SharingTerms.group_id == group.id, SharingTerms.effective_from == NEXT_START)
         .order_by(SharingTerms.id)
     ).all()
-    assert [(t.period_count, t.status) for t in rows] == [
-        (2, SharingTermsStatus.CANCELLED),
-        (3, SharingTermsStatus.ACCEPTED),
+    assert [(t.split_mode, t.status) for t in rows] == [
+        (SharingSplitMode.MANUAL, SharingTermsStatus.CANCELLED),
+        (SharingSplitMode.EQUAL, SharingTermsStatus.ACCEPTED),
     ]
 
 
@@ -834,60 +879,96 @@ def test_membership_change_makes_the_proposal_stale_and_a_new_one_replaces_it(db
     with pytest.raises(ConflictError):
         vote(db, bob, group, stale_id)
 
-    out = propose(db, alice, group, period_count=2)
+    out = propose(db, alice, group)
 
     assert out.pending_terms.public_id != stale_id
     statuses = {t.public_id: t.status for t in get_group(db, group.public_id).terms}
     assert statuses[stale_id] is SharingTermsStatus.CANCELLED
 
 
-def _add_future_periods(db, group, terms_id):
-    for starts_on, ends_on in ((NEXT_START, date(2026, 10, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
-        sharing_repo.add_sharing_period(db, group_id=group.id, terms_id=terms_id, starts_on=starts_on, ends_on=ends_on)
-
-
-def _vote(db, user, group, terms_public_id, today):
-    return sharing_service.vote_on_sharing_terms(
-        db=db, user_id=user.id, group_public_id=group.public_id, terms_public_id=terms_public_id,
-        payload=SharingTermsVoteWrite(approved=True), today=today,
-    )
-
-
-def test_a_proposal_for_a_start_that_is_behind_us_is_stale(db, group, alice, bob):
+def test_a_proposal_from_a_period_that_has_since_ended_is_outdated(db, group, alice, bob):
     add_member(db, group, bob)
-    pending_id = propose(db, alice, group).pending_terms.public_id
-    _add_future_periods(db, group, period_of(db, group).terms_id)  # period_of expects exactly one: call it first
+    pending_id = propose(db, alice, group, current_period(db, group)).pending_terms.public_id
 
-    with pytest.raises(ConflictError):  # in November, a start on October 1st is no longer allowed
-        _vote(db, bob, group, pending_id, today=date(2026, 11, 15))
+    with pytest.raises(ConflictError):  # in October, rules "from September" no longer mean the same
+        vote(db, bob, group, pending_id, today=LATE)
 
 
-def test_accepted_rules_are_followed_by_every_future_period(db, group, alice, bob):
+def test_accepted_rules_are_followed_by_the_target_and_every_later_period(db, group, alice, bob):
     add_member(db, group, bob)
-    pending_id = propose(db, alice, group).pending_terms.public_id
-    current_terms_id = period_of(db, group).terms_id
-    _add_future_periods(db, group, current_terms_id)
+    october = next_period(db, group)
+    add_period(db, group, date(2026, 11, 1), date(2026, 11, 30))
+    initial_terms_id = current_period(db, group).terms_id
+    pending_id = propose(db, alice, group, october).pending_terms.public_id
 
-    _vote(db, bob, group, pending_id, today=date(2026, 9, 15))
+    vote(db, bob, group, pending_id)
 
     accepted = db.scalars(select(SharingTerms).where(SharingTerms.public_id == pending_id)).one()
     periods = db.scalars(select(SharingPeriod).where(SharingPeriod.group_id == group.id)
                          .order_by(SharingPeriod.starts_on)).all()
-    assert [period.terms_id for period in periods] == [current_terms_id, accepted.id, accepted.id]
+    assert [period.terms_id for period in periods] == [initial_terms_id, accepted.id, accepted.id]
 
 
-def test_immediate_terms_re_split_the_open_period_once_accepted(db, group, alice, bob):
+def test_rules_accepted_later_replace_the_group_rules_starting_with_or_after_them(db, group, alice):
+    october = next_period(db, group)
+    november = add_period(db, group, date(2026, 11, 1), date(2026, 11, 30))
+    initial_terms_id = current_period(db, group).terms_id
+
+    propose(db, alice, group, november, split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))
+    propose(db, alice, group, october)
+
+    by_start = {t.effective_from: t for t in db.scalars(select(SharingTerms).where(SharingTerms.group_id == group.id))}
+    assert {start: t.status for start, t in by_start.items()} == {
+        CURRENT_START: SharingTermsStatus.ACCEPTED,
+        NEXT_START: SharingTermsStatus.ACCEPTED,
+        date(2026, 11, 1): SharingTermsStatus.CANCELLED,  # replaced by the rules from October
+    }
+    periods = db.scalars(select(SharingPeriod).where(SharingPeriod.group_id == group.id)
+                         .order_by(SharingPeriod.starts_on)).all()
+    assert [period.terms_id for period in periods] == [initial_terms_id, by_start[NEXT_START].id,
+                                                       by_start[NEXT_START].id]
+
+
+def test_rules_aimed_at_a_past_period_govern_it_alone(db, group, alice):
+    september = current_period(db, group)
+    next_period(db, group)  # today is LATE: October is the current period and September is over, not merged yet
+    initial = db.get(SharingTerms, september.terms_id)
+    initial_public_id, initial_terms_id = initial.public_id, initial.id
+
+    out = propose(db, alice, group, september, today=LATE,
+                  split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))
+
+    retro = db.scalars(select(SharingTerms).where(
+        SharingTerms.group_id == group.id, SharingTerms.period_only.is_(True))).one()
+    assert (retro.status, retro.effective_from) == (SharingTermsStatus.ACCEPTED, CURRENT_START)
+    assert retro.target_period_id == september.id
+    assert period_starting(db, group, CURRENT_START).terms_id == retro.id
+    assert period_starting(db, group, NEXT_START).terms_id == initial_terms_id  # October keeps the group rules
+    assert db.get(SharingTerms, initial_terms_id).status is SharingTermsStatus.ACCEPTED  # same date, not replaced
+    assert out.current_terms.public_id == initial_public_id  # period-only rules are never the group's rules
+
+    sharing_service.create_future_periods(
+        db=db, user_id=alice.id, group_public_id=group.public_id, payload=SharingPeriodsWrite(count=1), today=LATE)
+    assert period_starting(db, group, date(2026, 11, 1)).terms_id == initial_terms_id  # nor a new period's rules
+
+
+def test_rules_aimed_at_a_closed_period_are_refused(db, group, alice):
+    period_of(db, group).status = SharingPeriodStatus.CLOSED
+    db.flush()
+
+    with pytest.raises(ConflictError):
+        propose(db, alice, group, period_of(db, group))
+
+
+def test_rules_aimed_at_the_current_period_re_split_it_once_accepted(db, group, alice, bob):
     add_member(db, group, bob)
     book_shared_leg(db, group, period_of(db, group), alice, "-100")
-    shares = [
-        SharingTermsShareWrite(user_public_id=alice.public_id, weight=Decimal("70")),
-        SharingTermsShareWrite(user_public_id=bob.public_id, weight=Decimal("30")),
-    ]
 
     pending = propose(
-        db, alice, group, split_mode=SharingSplitMode.MANUAL, shares=shares, apply_immediately=True,
+        db, alice, group, period_of(db, group),
+        split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "70"), (bob, "30")),
     ).pending_terms
-    assert pending.effective_from == date(2026, 9, 1)  # the start of the open period
+    assert pending.effective_from == CURRENT_START  # the start of the open period
 
     out = vote(db, bob, group, pending.public_id)
 
@@ -899,40 +980,42 @@ def test_immediate_terms_re_split_the_open_period_once_accepted(db, group, alice
     assert period_of(db, group).terms_id == terms.id  # the period now follows the new rules
 
 
-def test_immediate_solo_proposal_replaces_the_initial_terms(db, group, alice):
+def test_solo_rules_aimed_at_the_current_period_replace_the_initial_terms(db, group, alice):
     initial_id = period_of(db, group).terms_id
 
-    out = propose(db, alice, group, period_count=2, apply_immediately=True)
+    out = propose(db, alice, group, period_of(db, group),
+                  split_mode=SharingSplitMode.MANUAL, shares=manual_shares((alice, "100")))
 
-    assert out.current_terms.period_count == 2
+    assert out.current_terms.split_mode is SharingSplitMode.MANUAL
     assert out.pending_terms is None and out.upcoming_terms is None
     assert period_of(db, group).terms_id != initial_id
     assert db.get(SharingTerms, initial_id).status is SharingTermsStatus.CANCELLED
 
 
-def test_immediate_proposal_needs_an_open_period(db, group, alice):
-    period_of(db, group).status = SharingPeriodStatus.CLOSED
-    db.flush()
-
-    with pytest.raises(ConflictError):
-        propose(db, alice, group, apply_immediately=True)
-
-
-def test_immediate_proposal_is_refused_when_a_former_member_paid(db, group, alice, bob):
+def test_rules_are_refused_when_a_former_member_paid_in_the_target(db, group, alice, bob):
     add_member(db, group, bob, SharingMemberStatus.LEFT)
     book_shared_leg(db, group, period_of(db, group), bob, "-40")
 
     with pytest.raises(ConflictError):
-        propose(db, alice, group, apply_immediately=True)
+        propose(db, alice, group, period_of(db, group))
+
+
+def test_rules_are_refused_when_a_former_member_paid_in_a_later_period(db, group, alice, bob):
+    add_member(db, group, bob, SharingMemberStatus.LEFT)
+    book_shared_leg(db, group, next_period(db, group), bob, "-40")
+
+    with pytest.raises(ConflictError):  # from September on, October is governed too
+        propose(db, alice, group, current_period(db, group))
 
 
 def test_proposing_and_voting_default_today_to_the_current_date(db, group, alice, bob):
     """The router passes no `today`: the services settle it themselves."""
     add_member(db, group, bob)
-    payload = SharingTermsWrite(split_mode=SharingSplitMode.EQUAL, period_unit=SharingPeriodUnit.MONTH, period_count=1)
+    target = current_period(db, group)
 
     out = sharing_service.propose_sharing_terms(
-        db=db, user_id=alice.id, group_public_id=group.public_id, payload=payload, now=NOW,
+        db=db, user_id=alice.id, group_public_id=group.public_id, now=NOW,
+        payload=SharingTermsWrite(split_mode=SharingSplitMode.EQUAL, target_period_public_id=target.public_id),
     )
     pending_id = out.pending_terms.public_id
     sharing_service.vote_on_sharing_terms(

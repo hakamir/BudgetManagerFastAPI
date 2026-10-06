@@ -228,6 +228,8 @@ def add_sharing_terms(
         shares: Iterable[SharingTermsShare],
         status: SharingTermsStatus,
         decided_at: datetime | None,
+        period_only: bool = False,
+        target_period_id: int | None = None,
 ) -> SharingTerms:
     """A proposal, with the proposer's approval recorded as its first vote"""
     terms = SharingTerms(
@@ -238,6 +240,8 @@ def add_sharing_terms(
         period_count=period_count,
         zero_income_policy=zero_income_policy,
         effective_from=effective_from,
+        period_only=period_only,
+        target_period_id=target_period_id,
         proposed_by_id=proposer_member_id,
         decided_at=decided_at,
         shares=list(shares),

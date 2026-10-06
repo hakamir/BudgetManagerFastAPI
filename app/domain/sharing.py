@@ -287,13 +287,6 @@ def ensure_can_manage_periods(actor_status: SharingMemberStatus, *, archived: bo
         raise ConflictError("Only active members can manage periods")
 
 
-def rebase_future_periods(periods: Iterable[SharingPeriod], terms: SharingTerms, today: date) -> None:
-    """Accepted rules govern every period that has not started (see rebase_open_period for the current one)."""
-    for period in periods:
-        if period.status is SharingPeriodStatus.OPEN and period.starts_on > today:
-            period.terms = terms
-
-
 def ensure_can_invite_members(actor_status: SharingMemberStatus, *, archived: bool) -> None:
     """Only active members bring people in: an invitee has not accepted the group's rules yet."""
     if archived:
@@ -333,14 +326,6 @@ def ensure_valid_period_length(unit: SharingPeriodUnit, count: int) -> None:
     maximum = PERIOD_MAX_COUNT[unit]
     if not 1 <= count <= maximum:
         raise InvalidInputError(f"A period lasts between 1 and {maximum} ({unit.value})")
-
-
-def resolve_terms_effective_from(apply_immediately: bool, latest: SharingPeriod) -> date:
-    if not apply_immediately:
-        return latest.ends_on + timedelta(days=1)
-    if latest.status is not SharingPeriodStatus.OPEN:
-        raise ConflictError("The current period is closed: rules can only apply from the next one")
-    return latest.starts_on
 
 
 def ensure_terms_can_be_proposed(terms: Iterable[SharingTerms]) -> None:
@@ -392,12 +377,13 @@ def decide_terms(approvals: Mapping[int, bool], active_member_ids: Iterable[int]
 
 def supersede_accepted_terms(terms: Iterable[SharingTerms], effective_from: date) -> None:
     """
-    Newly accepted rules replace those accepted for the same start date: the unique index
-    allows one accepted line per (group, effective_from). Call it BEFORE the new terms
-    become accepted, so they never supersede themselves.
+    Newly accepted group rules replace those accepted for the same start date: the unique index
+    allows one accepted line per (group, effective_from) among the group rules. Call it BEFORE the
+    new terms become accepted, so they never supersede themselves. Period-only rules are left alone.
     """
     for term in terms:
-        if term.status is SharingTermsStatus.ACCEPTED and term.effective_from == effective_from:
+        if (term.status is SharingTermsStatus.ACCEPTED and not term.period_only
+                and term.effective_from == effective_from):
             term.status = SharingTermsStatus.CANCELLED
 
 
@@ -425,34 +411,6 @@ def ensure_can_vote_on_terms(
         raise ConflictError("You have already voted on these rules")
 
 
-def is_terms_stale(
-        terms: SharingTerms,
-        latest: SharingPeriod,
-        active_member_ids: Iterable[int],
-        payer_member_ids: Iterable[int],
-) -> bool:
-    """Obsolete once the start date is no longer allowed, the members changed, or an immediate split misses a payer."""
-    covered = {share.member_id for share in terms.shares}
-    if terms.effective_from not in allowed_terms_start_dates(latest) or covered != set(active_member_ids):
-        return True
-    return terms.effective_from == latest.starts_on and not set(payer_member_ids) <= covered
-
-
-def cancel_stale_pending_terms(
-        terms: Iterable[SharingTerms],
-        latest: SharingPeriod,
-        active_member_ids: Iterable[int],
-        payer_member_ids: Iterable[int],
-        now: datetime,
-) -> None:
-    """Frees the "one pending proposal" slot taken by a proposal nobody can accept anymore."""
-    active, payers = list(active_member_ids), list(payer_member_ids)
-    for term in terms:
-        if term.status is SharingTermsStatus.PENDING and is_terms_stale(term, latest, active, payers):
-            term.status = SharingTermsStatus.CANCELLED
-            term.decided_at = now
-
-
 def pick_upcoming_terms(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
     """Accepted rules that are not in force yet."""
     accepted = (
@@ -460,14 +418,6 @@ def pick_upcoming_terms(terms: Iterable[SharingTerms], today: date) -> SharingTe
         if term.status is SharingTermsStatus.ACCEPTED and not term.period_only and term.effective_from > today
     )
     return min(accepted, key=lambda term: term.effective_from, default=None)
-
-
-def allowed_terms_start_dates(latest: SharingPeriod) -> set[date]:
-    """Rules start with the next period, or with the open period itself (immediate application)."""
-    dates = {latest.ends_on + timedelta(days=1)}
-    if latest.status is SharingPeriodStatus.OPEN:
-        dates.add(latest.starts_on)
-    return dates
 
 
 def ensure_terms_target_open(status: SharingPeriodStatus) -> None:
@@ -569,15 +519,9 @@ def supersede_terms_from(terms: Iterable[SharingTerms], accepted: SharingTerms) 
 
 
 def ensure_payers_have_share(payer_member_ids: Iterable[int], share_member_ids: Iterable[int]) -> None:
-    """Immediate rules re-split what was already paid: every payer of the period needs a share."""
+    """Rules re-split what was already paid in the periods they govern: every payer needs a share."""
     if not set(payer_member_ids) <= set(share_member_ids):
-        raise ConflictError("A former member paid in this period: rules can only apply from the next one")
-
-
-def rebase_open_period(period: SharingPeriod, terms: SharingTerms) -> None:
-    """Rules starting with the open period govern it from now on (its balances are computed live)."""
-    if period.status is SharingPeriodStatus.OPEN and period.starts_on == terms.effective_from:
-        period.terms = terms
+        raise ConflictError("A former member paid in a period these rules would govern")
 
 
 def resolve_zero_income_policy(
