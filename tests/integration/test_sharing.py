@@ -926,6 +926,24 @@ def test_immediate_proposal_is_refused_when_a_former_member_paid(db, group, alic
         propose(db, alice, group, apply_immediately=True)
 
 
+def test_proposing_and_voting_default_today_to_the_current_date(db, group, alice, bob):
+    """The router passes no `today`: the services settle it themselves."""
+    add_member(db, group, bob)
+    payload = SharingTermsWrite(split_mode=SharingSplitMode.EQUAL, period_unit=SharingPeriodUnit.MONTH, period_count=1)
+
+    out = sharing_service.propose_sharing_terms(
+        db=db, user_id=alice.id, group_public_id=group.public_id, payload=payload, now=NOW,
+    )
+    pending_id = out.pending_terms.public_id
+    sharing_service.vote_on_sharing_terms(
+        db=db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=pending_id,
+        payload=SharingTermsVoteWrite(approved=True), now=NOW,
+    )
+
+    accepted = db.scalars(select(SharingTerms).where(SharingTerms.public_id == pending_id)).one()
+    assert accepted.status is SharingTermsStatus.ACCEPTED
+
+
 def test_delete_group_by_creator(db, alice, group):
     sharing_service.delete_sharing_group(db=db, user_id=alice.id, public_id=group.public_id)
 

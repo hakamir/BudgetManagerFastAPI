@@ -200,6 +200,7 @@ def propose_sharing_terms(
         today: date | None = None,
         now: datetime | None = None,
 ) -> SharingGroupOut:
+    today = today or date.today()
     now = now or datetime.now(timezone.utc)
 
     # Locked: two concurrent proposals must not both pass the "one pending" check.
@@ -275,6 +276,7 @@ def vote_on_sharing_terms(
         today: date | None = None,
         now: datetime | None = None,
 ) -> SharingGroupOut:
+    today = today or date.today()
     now = now or datetime.now(timezone.utc)
 
     # Locked: the last two votes must not both miss each other and leave the proposal pending.
