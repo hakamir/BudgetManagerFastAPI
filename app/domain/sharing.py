@@ -98,7 +98,11 @@ def allocate_total(total: Decimal, weights: Mapping[int, Decimal], quantum: Deci
 
 
 def pick_current_terms(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
-    accepted = (term for term in terms if term.status == SharingTermsStatus.ACCEPTED and term.effective_from <= today)
+    """The group rules in force on `today`; a period starting on that date follows them too. Period-only rules never are."""
+    accepted = (
+        term for term in terms
+        if term.status == SharingTermsStatus.ACCEPTED and not term.period_only and term.effective_from <= today
+    )
 
     return max(accepted, key=lambda term: term.effective_from, default=None)
 
@@ -451,7 +455,10 @@ def cancel_stale_pending_terms(
 
 def pick_upcoming_terms(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
     """Accepted rules that are not in force yet."""
-    accepted = (term for term in terms if term.status is SharingTermsStatus.ACCEPTED and term.effective_from > today)
+    accepted = (
+        term for term in terms
+        if term.status is SharingTermsStatus.ACCEPTED and not term.period_only and term.effective_from > today
+    )
     return min(accepted, key=lambda term: term.effective_from, default=None)
 
 
@@ -461,6 +468,104 @@ def allowed_terms_start_dates(latest: SharingPeriod) -> set[date]:
     if latest.status is SharingPeriodStatus.OPEN:
         dates.add(latest.starts_on)
     return dates
+
+
+def ensure_terms_target_open(status: SharingPeriodStatus) -> None:
+    """A closed period has frozen balances: its rules can no longer change."""
+    if status is not SharingPeriodStatus.OPEN:
+        raise ConflictError("This period is closed: its rules can no longer change")
+
+
+def is_terms_target_past(target: SharingPeriod, today: date) -> bool:
+    """A past period takes rules of its own; the current and the future ones take rules from their start on."""
+    return target.ends_on < today
+
+
+def pick_governed_periods(
+        open_periods: Iterable[SharingPeriod], target: SharingPeriod, *, period_only: bool,
+) -> list[SharingPeriod]:
+    """The open periods rules aimed at `target` govern: it alone (period_only), or it and every later one."""
+    if period_only:
+        return [target] if target.status is SharingPeriodStatus.OPEN else []
+
+    return sorted(
+        (
+            period for period in open_periods
+            if period.status is SharingPeriodStatus.OPEN and period.starts_on >= target.starts_on
+        ),
+        key=lambda period: period.starts_on,
+    )
+
+
+def is_terms_outdated(
+        terms: SharingTerms,
+        open_periods: Iterable[SharingPeriod],
+        active_member_ids: Iterable[int],
+        payer_member_ids_by_period: Mapping[int, Iterable[int]],
+        today: date,
+) -> bool:
+    """
+    Obsolete once nobody can accept it anymore: its target is gone (deleted, absorbed by a merge) or closed,
+    a "from P" proposal aims at a period that has since ended, the members changed, or a member who paid in a
+    governed period has no share.
+    """
+    open_periods = list(open_periods)
+    target = next((period for period in open_periods if period.id == terms.target_period_id), None)
+    if terms.target_period_id is None or target is None or target.status is not SharingPeriodStatus.OPEN:
+        return True
+    if not terms.period_only and is_terms_target_past(target, today):
+        return True
+
+    covered = {share.member_id for share in terms.shares}
+    if covered != set(active_member_ids):
+        return True
+
+    governed = pick_governed_periods(open_periods, target, period_only=bool(terms.period_only))
+    payers = set().union(*(payer_member_ids_by_period.get(period.id, ()) for period in governed))
+    return not payers <= covered
+
+
+def cancel_outdated_pending_terms(
+        terms: Iterable[SharingTerms],
+        open_periods: Iterable[SharingPeriod],
+        active_member_ids: Iterable[int],
+        payer_member_ids_by_period: Mapping[int, Iterable[int]],
+        today: date,
+        now: datetime,
+) -> None:
+    """Frees the "one pending proposal" slot taken by a proposal nobody can accept anymore."""
+    open_periods, active = list(open_periods), list(active_member_ids)
+    for term in terms:
+        if term.status is SharingTermsStatus.PENDING and is_terms_outdated(
+                term, open_periods, active, payer_member_ids_by_period, today,
+        ):
+            term.status = SharingTermsStatus.CANCELLED
+            term.decided_at = now
+
+
+def rebase_governed_periods(
+        open_periods: Iterable[SharingPeriod], target: SharingPeriod, terms: SharingTerms, *, period_only: bool,
+) -> None:
+    """Accepted rules govern their target alone (period_only) or the target and every later open period."""
+    for period in pick_governed_periods(open_periods, target, period_only=period_only):
+        period.terms = terms
+
+
+def supersede_terms_from(terms: Iterable[SharingTerms], accepted: SharingTerms) -> None:
+    """
+    Rules accepted later win. Group rules replace the accepted group rules starting with or after them (every
+    period from their start on follows them); period-only rules replace those of the same period. Call it BEFORE
+    `accepted` becomes accepted, then flush: the unique indexes allow one accepted line per start date.
+    """
+    for term in terms:
+        if term is accepted or term.status is not SharingTermsStatus.ACCEPTED:
+            continue
+        if accepted.period_only:
+            replaced = bool(term.period_only) and term.effective_from == accepted.effective_from
+        else:
+            replaced = not term.period_only and term.effective_from >= accepted.effective_from
+        if replaced:
+            term.status = SharingTermsStatus.CANCELLED
 
 
 def ensure_payers_have_share(payer_member_ids: Iterable[int], share_member_ids: Iterable[int]) -> None:
