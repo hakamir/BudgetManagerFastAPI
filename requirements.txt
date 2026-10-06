@@ -4,7 +4,7 @@ sqlalchemy
 alembic
 psycopg2-binary
 pydantic[email]
-pydantic-settings==2.14.2
+pydantic-settings
 argon2-cffi
 python-jose[cryptography]
 redis
