@@ -186,3 +186,19 @@ def test_period_only_rules_replace_those_of_the_same_period_only():
     sharing_domain.supersede_terms_from([group_rules, old, other_period, new], new)
 
     assert [t.status for t in (group_rules, old, other_period, new)] == [ACCEPTED, CANCELLED, ACCEPTED, PENDING]
+
+
+def test_rebase_following_periods_moves_the_later_open_periods_that_followed_the_previous_rules(periods):
+    previous, other, new = (make_terms(ACCEPTED, date(2026, start, 1)) for start in (1, 11, 9))
+    december = make_period(5, date(2026, 12, 1), date(2026, 12, 31), SharingPeriodStatus.CLOSED)
+    for period in (periods["aug"], periods["sep"], periods["oct"], december):
+        period.terms = previous
+    periods["nov"].terms = other
+
+    sharing_domain.rebase_following_periods([*periods.values(), december], previous, new, after=date(2026, 9, 1))
+
+    assert periods["aug"].terms is previous  # before
+    assert periods["sep"].terms is previous  # the period itself: the caller derives its rules
+    assert periods["oct"].terms is new
+    assert periods["nov"].terms is other  # follows other rules
+    assert december.terms is previous  # closed

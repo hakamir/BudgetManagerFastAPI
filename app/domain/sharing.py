@@ -501,6 +501,15 @@ def rebase_governed_periods(
         period.terms = terms
 
 
+def rebase_following_periods(
+        periods: Iterable[SharingPeriod], previous: SharingTerms, terms: SharingTerms, *, after: date,
+) -> None:
+    """The open periods starting after `after` that follow the `previous` rules follow `terms` instead."""
+    for period in periods:
+        if period.status is SharingPeriodStatus.OPEN and period.starts_on > after and period.terms is previous:
+            period.terms = terms
+
+
 def supersede_terms_from(terms: Iterable[SharingTerms], accepted: SharingTerms) -> None:
     """
     Rules accepted later win. Group rules replace the accepted group rules starting with or after them (every

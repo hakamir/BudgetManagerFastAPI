@@ -28,7 +28,7 @@ def _invite(db, owner, group, guest):
 def _respond(db, user, group, response):
     return sharing_service.respond_to_invitation(
         db, user_id=user.id, group_public_id=group.public_id,
-        payload=SharingInvitationWrite(response=response), now=NOW,
+        payload=SharingInvitationWrite(response=response), now=NOW, today=TODAY,
     )
 
 
@@ -45,10 +45,10 @@ def _terms_rows(db, group):
     return db.scalars(select(SharingTerms).where(SharingTerms.group_id == group.id)).all()
 
 
-def _expense(db, user, group, amount="100"):
+def _expense(db, user, group, amount="100", booked_on=date(2026, 9, 10)):
     [created] = create_transactions(db, user.id, [TransactionEntryWrite(
         kind=TransactionKind.EXPENSE, amount=Decimal(amount), currency="EUR", label="Groceries",
-        booked_on=date(2026, 9, 10), account_public_id=make_account(db, user).public_id,
+        booked_on=booked_on, account_public_id=make_account(db, user).public_id,
         category_public_id=make_category(db).public_id, sharing_group_public_id=group.public_id,
     )], "en-US")
     return created
@@ -158,3 +158,13 @@ def test_a_returning_member_already_covered_adds_no_rules(db, alice, bob, group)
     _join(db, alice, group, bob)
 
     assert len(_terms_rows(db, group)) == rows_before
+
+
+def test_a_new_member_is_covered_in_the_later_periods_following_the_same_rules(db, alice, bob, group):
+    _add_next_period(db, alice, group)
+
+    _join(db, alice, group, bob)
+
+    september, october = (_period_starting(db, group, date(2026, month, 1)) for month in (9, 10))
+    assert october.terms_id == september.terms_id  # both follow the rules derived for bob
+    _expense(db, bob, group, booked_on=date(2026, 10, 10))  # no 409: bob has a share in October too

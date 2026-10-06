@@ -520,9 +520,9 @@ def unlink_transactions_from_group(
 
 def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMember, now: datetime, today: date) -> None:
     """
-    Gives the member that just became active a share in the rules: from the first day of the open period
-    (new rules derived from those in force, which closed periods keep using) and in the accepted rules
-    no period uses yet. A proposal pending no longer covers the active members: it is cancelled.
+    Gives the member that just became active a share in the rules: Gives the member that just became active a share in
+    the rules: from the first day of the open period (new rules derived from those in force, which closed periods keep
+    using, followed by the later periods that followed them too) and in the accepted rules no period uses yet.
     """
     latest = _require_current_period(db, group.id, today)
     open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
@@ -556,6 +556,7 @@ def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMemb
         decided_at=now,
     )
     latest.terms = derived  # the derived rules start with the open period: they govern it from now on
+    sharing_domain.rebase_following_periods(open_periods, in_force, derived, after=latest.starts_on)
 
 
 def _terms_for_period_start(group: SharingGroup, starts_on: date) -> SharingTerms:
