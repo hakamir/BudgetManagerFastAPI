@@ -106,7 +106,7 @@ class SharingGroupMember(Base):
 
 class SharingTerms(Base):
     """Sharing rules. An unanimously accepted proposal becomes the rule in force
-    starting from effective_from (always a period boundary, guaranteed by the service)."""
+    starting from effective_from (always the start of a period, guaranteed by the service)."""
     __tablename__ = "sharing_terms"
     __table_args__ = (
         CheckConstraint(
@@ -119,7 +119,16 @@ class SharingTerms(Base):
         Index("uq_sharing_terms_one_pending", "group_id", unique=True,
               postgresql_where=text("status = 'pending'")),
         Index("uq_sharing_terms_accepted_effective_from", "group_id", "effective_from", unique=True,
-              postgresql_where=text("status = 'accepted'")),
+              postgresql_where=text("status = 'accepted' AND NOT period_only")),
+        Index("uq_sharing_terms_accepted_period_only", "group_id", "effective_from", unique=True,
+              postgresql_where=text("status = 'accepted' AND period_only")),
+        ForeignKeyConstraint(
+            ["group_id", "target_period_id"], ["sharing_periods.group_id", "sharing_periods.id"],
+            name="fk_sharing_terms_target_period", ondelete="SET NULL (target_period_id)", match="SIMPLE",
+            use_alter=True,  # sharing_periods.terms_id points back here
+        ),
+        Index("ix_sharing_terms_target_period_id", "target_period_id",
+              postgresql_where=text("target_period_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -143,6 +152,12 @@ class SharingTerms(Base):
         server_default=SharingZeroIncomePolicy.REIMBURSE.value, nullable=False)
 
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+
+    # period_only: governs one past period, never the group's reference rules (see pick_current_terms).
+    period_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
+    # The period a proposal aims at; cleared (SET NULL) when that period is deleted or absorbed by a merge.
+    target_period_id: Mapped[int | None] = mapped_column(nullable=True)
+
     proposed_by_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
                                                 nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -222,7 +237,7 @@ class SharingPeriod(Base):
     merged_count: Mapped[int] = mapped_column(SmallInteger, server_default="1", nullable=False)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="periods")
-    terms: Mapped["SharingTerms"] = relationship()
+    terms: Mapped["SharingTerms"] = relationship(foreign_keys=[terms_id])
     balances: Mapped[list["SharingPeriodBalance"]] = relationship(back_populates="period",
                                                                   cascade="all, delete-orphan")
     settlements: Mapped[list["SharingSettlement"]] = relationship(back_populates="period")

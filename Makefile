@@ -5,6 +5,9 @@ db:
 alembic-upgrade:
 	@docker compose exec api alembic upgrade head
 
+alembic-downgrade:
+	@docker compose exec api alembic downgrade -1
+
 alembic-revision:
 	@if "$(name)"=="" (echo Usage: make alembic-revision name="revision-name" & exit /b 1)
 	@docker compose exec api alembic revision --autogenerate -m "$(name)"
