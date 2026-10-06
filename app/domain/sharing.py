@@ -236,12 +236,6 @@ def build_future_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int
     return list(islice(_following_periods(last_ends_on, unit, count), how_many))
 
 
-def pick_terms_for_new_period(terms: Iterable[SharingTerms], today: date) -> SharingTerms | None:
-    """A new period adopts the upcoming rules if there are any, else those in force."""
-    terms = list(terms)
-    return pick_upcoming_terms(terms, today) or pick_current_terms(terms, today)
-
-
 def plan_period_merge(open_periods: Iterable[SharingPeriod], today: date) -> PeriodMerge | None:
     """
     Past periods still open merge into the oldest one. Delete the absorbed rows BEFORE extending the
@@ -384,13 +378,6 @@ def supersede_accepted_terms(terms: Iterable[SharingTerms], effective_from: date
     for term in terms:
         if (term.status is SharingTermsStatus.ACCEPTED and not term.period_only
                 and term.effective_from == effective_from):
-            term.status = SharingTermsStatus.CANCELLED
-
-
-def supersede_upcoming_terms(terms: Iterable[SharingTerms], accepted: SharingTerms, today: date) -> None:
-    """Rules accepted later win: other accepted rules not in force yet are dropped, every future period follows `accepted`."""
-    for term in terms:
-        if term is not accepted and term.status is SharingTermsStatus.ACCEPTED and term.effective_from > today:
             term.status = SharingTermsStatus.CANCELLED
 
 

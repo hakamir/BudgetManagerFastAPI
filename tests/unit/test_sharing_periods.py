@@ -125,16 +125,3 @@ def test_only_a_period_that_has_not_started_can_be_deleted():
     with pytest.raises(ConflictError):
         sharing_domain.ensure_period_deletable(started, TODAY)
     sharing_domain.ensure_period_deletable(future, TODAY)
-
-
-def test_later_accepted_rules_drop_the_upcoming_ones():
-    from app.models import SharingTermsStatus
-
-    accepted = SharingTerms(status=SharingTermsStatus.PENDING, effective_from=date(2026, 10, 1))
-    upcoming = SharingTerms(status=SharingTermsStatus.ACCEPTED, effective_from=date(2026, 11, 1))
-    in_force = SharingTerms(status=SharingTermsStatus.ACCEPTED, effective_from=date(2026, 9, 1))
-
-    sharing_domain.supersede_upcoming_terms([accepted, upcoming, in_force], accepted, TODAY)
-
-    assert upcoming.status is SharingTermsStatus.CANCELLED
-    assert in_force.status is SharingTermsStatus.ACCEPTED
