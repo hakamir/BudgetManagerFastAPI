@@ -4,10 +4,10 @@ from decimal import Decimal
 import pytest
 
 from app.domain.errors import InvalidInputError, ConflictError
-from app.domain.sharing import decide_terms, build_terms_shares, ShareInput, ensure_valid_period_length, \
+from app.domain.sharing import decide_terms, build_terms_shares, ShareInput, \
     ensure_can_vote_on_terms, pick_upcoming_terms, ensure_payers_have_share
 from app.models import SharingTermsStatus, SharingSplitMode, SharingTerms, SharingTermsShare, \
-    SharingMemberStatus, SharingPeriodUnit
+    SharingMemberStatus
 
 
 @pytest.mark.parametrize("approvals, expected", [
@@ -44,19 +44,6 @@ def test_valid_manual_and_prorata_shares():
 
     prorata = build_terms_shares(SharingSplitMode.INCOME_PRORATA, [], [2, 1])
     assert [(s.member_id, s.weight) for s in prorata] == [(1, None), (2, None)]
-
-
-@pytest.mark.parametrize("unit, count, valid", [
-    (SharingPeriodUnit.MONTH, 12, True), (SharingPeriodUnit.MONTH, 13, False),
-    (SharingPeriodUnit.WEEK, 52, True), (SharingPeriodUnit.WEEK, 53, False),
-    (SharingPeriodUnit.DAY, 365, True), (SharingPeriodUnit.DAY, 366, False),
-])
-def test_period_length_limits(unit, count, valid):
-    if valid:
-        ensure_valid_period_length(unit, count)
-    else:
-        with pytest.raises(InvalidInputError):
-            ensure_valid_period_length(unit, count)
 
 
 def make_terms(status=SharingTermsStatus.PENDING, effective_from=date(2026, 10, 1), members=(1, 2)) -> SharingTerms:

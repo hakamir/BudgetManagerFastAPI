@@ -56,12 +56,6 @@ CENT = Decimal("0.01")
 ZERO = Decimal("0")
 MAX_PERIODS_PER_BATCH = 24
 
-PERIOD_MAX_COUNT: dict[SharingPeriodUnit, int] = {
-    SharingPeriodUnit.DAY: 365,  # Ignore leap years for now
-    SharingPeriodUnit.WEEK: 52,
-    SharingPeriodUnit.MONTH: 12,
-}
-
 
 def allocate_total(total: Decimal, weights: Mapping[int, Decimal], quantum: Decimal = CENT) -> dict[int, Decimal]:
     """
@@ -196,44 +190,38 @@ def build_member_public_ids(group: SharingGroup) -> dict[int, UUID]:
     }
 
 
-def build_period_bounds(starts_on: date, unit: SharingPeriodUnit, count: int) -> PeriodBounds:
-    match unit:
-        case SharingPeriodUnit.DAY:
-            following = starts_on + timedelta(days=count)
-        case SharingPeriodUnit.WEEK:
-            following = starts_on + timedelta(weeks=count)
-        case SharingPeriodUnit.MONTH:
-            following = starts_on + relativedelta(months=count)
-    return PeriodBounds(starts_on, following - timedelta(days=1))
+def build_period_bounds(starts_on: date) -> PeriodBounds:
+    """A period is one calendar month: it starts on the 1st and ends on the last day of the month (leap years included)."""
+    return PeriodBounds(starts_on, starts_on + relativedelta(months=1) - timedelta(days=1))
 
 
-def build_first_period(today: date, unit: SharingPeriodUnit, count: int) -> PeriodBounds:
+def build_first_period(today: date) -> PeriodBounds:
     """First period of a new group: it starts on the 1st of the current month, so the current month is covered"""
-    return build_period_bounds(today.replace(day=1), unit, count)
+    return build_period_bounds(today.replace(day=1))
 
 
-def _following_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int) -> Iterator[PeriodBounds]:
+def _following_periods(last_ends_on: date) -> Iterator[PeriodBounds]:
     starts_on = last_ends_on + timedelta(days=1)
     while True:
-        bounds = build_period_bounds(starts_on, unit, count)
+        bounds = build_period_bounds(starts_on)
         yield bounds
         starts_on = bounds.ends_on + timedelta(days=1)
 
 
-def build_missing_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int, today: date) -> list[PeriodBounds]:
+def build_missing_periods(last_ends_on: date, today: date) -> list[PeriodBounds]:
     """Periods to create after the last one so that one of them covers `today` (none if it already is)."""
     missing: list[PeriodBounds] = []
-    for bounds in _following_periods(last_ends_on, unit, count):
+    for bounds in _following_periods(last_ends_on):
         if bounds.starts_on > today:
             break
         missing.append(bounds)
     return missing
 
 
-def build_future_periods(last_ends_on: date, unit: SharingPeriodUnit, count: int, how_many: int) -> list[PeriodBounds]:
+def build_future_periods(last_ends_on: date, how_many: int) -> list[PeriodBounds]:
     if not 1 <= how_many <= MAX_PERIODS_PER_BATCH:
         raise InvalidInputError(f"Create between 1 and {MAX_PERIODS_PER_BATCH} periods at once")
-    return list(islice(_following_periods(last_ends_on, unit, count), how_many))
+    return list(islice(_following_periods(last_ends_on), how_many))
 
 
 def plan_period_merge(open_periods: Iterable[SharingPeriod], today: date) -> PeriodMerge | None:
@@ -314,12 +302,6 @@ def ensure_can_propose_terms(actor_status: SharingMemberStatus, *, archived: boo
 
     if actor_status is not SharingMemberStatus.ACTIVE:
         raise ConflictError("Only active members can propose terms")
-
-
-def ensure_valid_period_length(unit: SharingPeriodUnit, count: int) -> None:
-    maximum = PERIOD_MAX_COUNT[unit]
-    if not 1 <= count <= maximum:
-        raise InvalidInputError(f"A period lasts between 1 and {maximum} ({unit.value})")
 
 
 def ensure_terms_can_be_proposed(terms: Iterable[SharingTerms]) -> None:

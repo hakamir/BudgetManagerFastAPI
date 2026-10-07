@@ -90,7 +90,7 @@ def create_sharing_group(
     member = sharing_repo.add_sharing_group_member(
         db, group_id=group.id, user_id=user_id, status=SharingMemberStatus.ACTIVE, joined_at=now,
     )
-    bounds = sharing_domain.build_first_period(today, SharingPeriodUnit.MONTH, 1)
+    bounds = sharing_domain.build_first_period(today)
     terms = sharing_repo.add_initial_terms(
         db, group_id=group.id, member_id=member.id, effective_from=bounds.starts_on, now=now
     )
@@ -570,11 +570,10 @@ def _terms_for_period_start(group: SharingGroup, starts_on: date) -> SharingTerm
 def _create_missing_periods(db: Session, group: SharingGroup, today: date) -> list[SharingPeriod]:
     """Periods missing after the latest one so that one covers today, each with the rules in force on its first day."""
     latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    cadence = sharing_domain.pick_current_terms(group.terms, today)
-    if latest is None or cadence is None:
-        raise RuntimeError("A sharing group always has a period and rules in force")
+    if latest is None:
+        raise RuntimeError("A sharing group always has a period")
 
-    bounds = sharing_domain.build_missing_periods(latest.ends_on, cadence.period_unit, cadence.period_count, today)
+    bounds = sharing_domain.build_missing_periods(latest.ends_on, today)
     return [
         sharing_repo.add_sharing_period(
             db, group_id=group.id, terms_id=_terms_for_period_start(group, period.starts_on).id,
@@ -648,9 +647,7 @@ def create_future_periods(
 
     _create_missing_periods(db, group, today)
     latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    cadence = _terms_for_period_start(group, today)
-    for bounds in sharing_domain.build_future_periods(latest.ends_on, cadence.period_unit, cadence.period_count,
-                                                      payload.count):
+    for bounds in sharing_domain.build_future_periods(latest.ends_on, payload.count):
         sharing_repo.add_sharing_period(
             db, group_id=group.id, terms_id=_terms_for_period_start(group, bounds.starts_on).id,
             starts_on=bounds.starts_on, ends_on=bounds.ends_on,

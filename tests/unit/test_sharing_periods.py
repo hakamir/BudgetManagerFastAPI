@@ -6,7 +6,6 @@ import app.domain.sharing as sharing_domain
 from app.domain.errors import ConflictError, InvalidInputError
 from app.models import SharingPeriod, SharingPeriodStatus, SharingPeriodUnit, SharingTerms
 
-MONTH = SharingPeriodUnit.MONTH
 TODAY = date(2026, 10, 5)
 
 
@@ -18,8 +17,19 @@ def _terms():
     return SharingTerms()
 
 
+@pytest.mark.parametrize("starts_on, ends_on", [
+    (date(2026, 12, 1), date(2026, 12, 31)),
+    (date(2027, 2, 1), date(2027, 2, 28)),
+    (date(2028, 2, 1), date(2028, 2, 29)),  # leap year
+])
+def test_a_period_is_a_calendar_month(starts_on, ends_on):
+    bounds = sharing_domain.build_period_bounds(starts_on)
+
+    assert (bounds.starts_on, bounds.ends_on) == (starts_on, ends_on)
+
+
 def test_missing_periods_cover_today():
-    missing = sharing_domain.build_missing_periods(date(2026, 8, 31), MONTH, 1, TODAY)
+    missing = sharing_domain.build_missing_periods(date(2026, 8, 31), TODAY)
 
     assert [(b.starts_on, b.ends_on) for b in missing] == [
         (date(2026, 9, 1), date(2026, 9, 30)),
@@ -28,29 +38,29 @@ def test_missing_periods_cover_today():
 
 
 def test_no_missing_period_when_today_is_covered():
-    assert sharing_domain.build_missing_periods(date(2026, 10, 31), MONTH, 1, TODAY) == []
-
-
-def test_missing_periods_follow_a_weekly_cadence():
-    missing = sharing_domain.build_missing_periods(date(2026, 10, 4), SharingPeriodUnit.WEEK, 2, date(2026, 10, 30))
-
-    assert [(b.starts_on, b.ends_on) for b in missing] == [
-        (date(2026, 10, 5), date(2026, 10, 18)),
-        (date(2026, 10, 19), date(2026, 11, 1)),
-    ]
+    assert sharing_domain.build_missing_periods(date(2026, 10, 31), TODAY) == []
 
 
 def test_future_periods_are_contiguous():
-    periods = sharing_domain.build_future_periods(date(2026, 10, 31), MONTH, 1, 3)
+    periods = sharing_domain.build_future_periods(date(2026, 10, 31), 3)
 
     assert [b.starts_on for b in periods] == [date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1)]
     assert periods[-1].ends_on == date(2027, 1, 31)
 
 
+def test_future_periods_follow_the_length_of_february():
+    periods = sharing_domain.build_future_periods(date(2028, 1, 31), 2)
+
+    assert [(b.starts_on, b.ends_on) for b in periods] == [
+        (date(2028, 2, 1), date(2028, 2, 29)),
+        (date(2028, 3, 1), date(2028, 3, 31)),
+    ]
+
+
 @pytest.mark.parametrize("how_many", [0, sharing_domain.MAX_PERIODS_PER_BATCH + 1])
 def test_a_batch_has_a_bounded_size(how_many):
     with pytest.raises(InvalidInputError):
-        sharing_domain.build_future_periods(date(2026, 10, 31), MONTH, 1, how_many)
+        sharing_domain.build_future_periods(date(2026, 10, 31), how_many)
 
 
 def test_booking_period_picks_the_containing_one():
