@@ -203,7 +203,6 @@ class SharingPeriod(Base):
         ),
         UniqueConstraint("group_id", "id", name="uq_sharing_periods_group_id_id"),
         Index("ix_sharing_periods_group_range", "group_id", "starts_on", "ends_on"),
-        CheckConstraint("merged_count >= 1", name="ck_sharing_periods_merged_count"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -217,7 +216,6 @@ class SharingPeriod(Base):
         server_default=SharingPeriodStatus.OPEN.value, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    merged_count: Mapped[int] = mapped_column(SmallInteger, server_default="1", nullable=False)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="periods")
     terms: Mapped["SharingTerms"] = relationship(foreign_keys=[terms_id])

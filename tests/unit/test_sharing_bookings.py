@@ -36,7 +36,7 @@ def test_forgotten_expense_goes_to_the_first_open_period():
 def test_date_past_the_open_periods_has_no_period_yet():
     october = SharingPeriod(
         starts_on=date(2026, 10, 1), ends_on=date(2026, 10, 31),
-        merged_count=1, status=SharingPeriodStatus.OPEN,
+        status=SharingPeriodStatus.OPEN,
     )
 
     assert pick_booking_period([october], date(2026, 11, 2)) is None

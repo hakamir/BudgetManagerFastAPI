@@ -9,8 +9,8 @@ from app.models import SharingPeriod, SharingPeriodStatus, SharingTerms
 TODAY = date(2026, 10, 5)
 
 
-def _period(starts_on, ends_on, *, merged_count=1, terms=None, status=SharingPeriodStatus.OPEN):
-    return SharingPeriod(starts_on=starts_on, ends_on=ends_on, merged_count=merged_count, terms=terms, status=status)
+def _period(starts_on, ends_on, *, terms=None, status=SharingPeriodStatus.OPEN):
+    return SharingPeriod(starts_on=starts_on, ends_on=ends_on, terms=terms, status=status)
 
 
 def _terms():
