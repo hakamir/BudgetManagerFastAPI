@@ -6,11 +6,11 @@ import type {
   SharingBalanceOut,
   SharingGroupOut, SharingGroupWrite,
   SharingMemberOut,
-  SharingTermsOut,
 } from "@api/sharing.ts";
 import SharingGroupCreateModal from "@views/dashboard/shared/components/SharingGroupCreateModal.vue";
 import SharingGroupOptionMenu from "@views/dashboard/shared/components/SharingGroupOptionMenu.vue";
 import SharingGroupConfirmDeletionModal from "@views/dashboard/shared/components/SharingGroupConfirmDeletionModal.vue";
+import SharingGroupInviteModal from "@views/dashboard/shared/components/SharingGroupInviteModal.vue";
 
 const sharingStore = useSharingStore();
 
@@ -50,22 +50,6 @@ const formatDate = (date: string) =>
       year: "numeric",
     }).format(new Date(date));
 
-const formatPeriod = (terms: SharingTermsOut) => {
-  const unit = terms.period_unit.replace("day", "day").replace("week", "week").replace("month", "month");
-  return `${terms.period_count} ${unit}${terms.period_count > 1 ? "s" : ""}`;
-};
-
-const splitModeLabel = (mode: SharingTermsOut["split_mode"]) => {
-  switch (mode) {
-    case "equal":
-      return "Equal";
-    case "income_prorata":
-      return "Income prorata";
-    case "manual":
-      return "Manual";
-  }
-};
-
 const getBalanceLabel = (balance: SharingBalanceOut) => {
   const amount = Number(balance.net_amount);
 
@@ -82,24 +66,50 @@ const getBalanceClass = (balance: SharingBalanceOut) => {
   return "text-zinc-500 dark:text-zinc-400";
 };
 
-const getVotesSummary = (terms: SharingTermsOut) => {
-  const approved = terms.votes.filter((vote) => vote.approved).length;
-  const rejected = terms.votes.filter((vote) => !vote.approved).length;
+const isCreatNewGroupModalOpen = ref(false)
 
-  return {approved, rejected, total: terms.votes.length};
-};
-
-const isSharingGroupModalOpen = ref(false)
-const isDeleteSharingGroupOpenModal = ref(false)
-let selectedGroupForDeletion = ref<SharingGroupOut | null>(null)
 
 const handleAddNewGroup = (payload: SharingGroupWrite) => {
   sharingStore.createSharingGroups(payload)
 }
 
+let selectedGroupForDeletion = ref<SharingGroupOut | null>(null)
+const isDeleteSharingGroupOpenModal = ref(false)
+
 const handleDelete = (group: SharingGroupOut) => {
   selectedGroupForDeletion.value = group
   isDeleteSharingGroupOpenModal.value = true
+}
+
+let selectedGroupForInvitation = ref<SharingGroupOut | null>(null)
+const isInvitingSharingGroupOpenModal = ref(false)
+const inviteError = ref('')
+const isInviting = ref(false)
+
+const handleInvite = (group: SharingGroupOut) => {
+  selectedGroupForInvitation.value = group
+  inviteError.value = ''
+  isInvitingSharingGroupOpenModal.value = true
+}
+
+const confirmInviteNewMember = async (
+    groupId: string,
+    memberEmail: string,
+) => {
+  isInviting.value = true
+  inviteError.value = ''
+
+  try {
+    await sharingStore.inviteNewMemberToGroup(groupId, {
+      email: memberEmail,
+    })
+
+    isInvitingSharingGroupOpenModal.value = false
+  } catch (error: any) {
+    inviteError.value = error.response.data.detail
+  } finally {
+    isInviting.value = false
+  }
 }
 
 const confirmDelete = (groupId: string) => {
@@ -121,7 +131,7 @@ const confirmDelete = (groupId: string) => {
         </p>
       </div>
 
-      <button @click="isSharingGroupModalOpen = true"
+      <button @click="isCreatNewGroupModalOpen = true"
               class="rounded-full bg-royalblue-500 px-4 py-2 text-sm font-medium text-white
                transition-colors duration-200 hover:bg-royalblue-600"
       >
@@ -149,8 +159,8 @@ const confirmDelete = (groupId: string) => {
               <span>{{ group.currency }}</span>
               <span class="text-zinc-300 dark:text-zinc-700">·</span>
               <span>{{ group.members.length }} members</span>
-              <span v-if="group.created_at" class="hidden sm:inline text-zinc-300 dark:text-zinc-700">·</span>
-              <span v-if="group.created_at" class="hidden sm:inline">Created {{ formatDate(group.created_at) }}</span>
+              <span class="hidden sm:inline text-zinc-300 dark:text-zinc-700">·</span>
+              <span class="hidden sm:inline">Created {{ formatDate(group.created_at) }}</span>
             </div>
           </div>
         </div>
@@ -170,9 +180,11 @@ const confirmDelete = (groupId: string) => {
                 class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
             Active
           </span>
-          <SharingGroupOptionMenu v-if="sharingStore.isOwner(group)" :group="group" @delete="handleDelete"/>
+          <SharingGroupOptionMenu v-if="sharingStore.isOwner(group)"
+                                  :group="group"
+                                  @delete="handleDelete"
+                                  @invite="handleInvite"/>
         </div>
-
       </header>
 
       <!-- Members -->
@@ -181,7 +193,10 @@ const confirmDelete = (groupId: string) => {
           <div v-for="member in group.members"
                :key="member.user_public_id"
                :title="getMemberName(member)"
-               class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-zinc-100 text-[10px] font-semibold text-zinc-500 dark:border-zinc-900 dark:bg-zinc-800 dark:text-zinc-400">
+               class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border-2
+               bg-zinc-100 text-[10px] font-semibold text-zinc-500  dark:bg-zinc-800
+               dark:text-zinc-400"
+               :class="member.status === 'invited' ? 'border-amber-600/50 dark:border-amber-400/50' : 'border-blue-500 dark:border-blue-900'">
             <img v-if="member.avatar_url"
                  :src="member.avatar_url"
                  :alt="getMemberName(member)"
@@ -193,20 +208,28 @@ const confirmDelete = (groupId: string) => {
 
         <div class="min-w-0 text-xs">
           <span class="text-zinc-500 dark:text-zinc-400">Members</span>
-          <span class="ml-1 font-medium text-zinc-700 dark:text-zinc-300">
+          <span class="ml-1 font-medium text-blue-700 dark:text-blue-300">
             {{ group.members.filter((member) => member.status === "active").length }} active
           </span>
           <span v-if="group.members.some((member) => member.status === 'invited')"
+                class="ml-2">
+            ·
+          </span>
+          <span v-if="group.members.some((member) => member.status === 'invited')"
                 class="ml-2 text-amber-600 dark:text-amber-400">
-            · {{ group.members.filter((member) => member.status === "invited").length }} invited
+            {{ group.members.filter((member) => member.status === "invited").length }} invited
           </span>
         </div>
       </div>
 
       <!-- Main content -->
       <div class="grid lg:grid-cols-[1.2fr_1fr]">
-        <!-- Current period -->
+        <!-- Recent transactions -->
         <div class="border-b border-zinc-200 p-4 lg:border-r lg:border-b-0 dark:border-zinc-800">
+          <!-- TODO: Add recent transactions here -->
+        </div>
+        <!-- Current period -->
+        <div class="p-4">
           <div class="mb-3 flex items-center justify-between">
             <div>
               <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -283,113 +306,6 @@ const confirmDelete = (groupId: string) => {
             No current period.
           </p>
         </div>
-
-        <!-- Terms -->
-        <div class="p-4">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                Current terms
-              </p>
-
-              <p v-if="group.current_terms"
-                 class="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">
-                Effective {{ formatDate(group.current_terms.effective_from) }}
-              </p>
-            </div>
-
-            <span v-if="group.current_terms"
-                  class="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              {{ splitModeLabel(group.current_terms.split_mode) }}
-            </span>
-          </div>
-
-          <template v-if="group.current_terms">
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div class="rounded-lg bg-zinc-50 p-2.5 dark:bg-zinc-800/60">
-                <p class="text-[10px] uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                  Frequency
-                </p>
-                <p class="mt-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  {{ formatPeriod(group.current_terms) }}
-                </p>
-              </div>
-
-              <div class="rounded-lg bg-zinc-50 p-2.5 dark:bg-zinc-800/60">
-                <p class="text-[10px] uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                  Shares
-                </p>
-                <p class="mt-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  {{ group.current_terms.shares.length }} members
-                </p>
-              </div>
-            </div>
-
-            <div class="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-              <div v-for="share in group.current_terms.shares"
-                   :key="share.user_public_id"
-                   class="flex items-center justify-between py-2 first:pt-0 last:pb-0">
-                <span class="truncate text-xs text-zinc-600 dark:text-zinc-400">
-                  {{ getMemberName(getMember(group, share.user_public_id)) }}
-                </span>
-
-                <div class="ml-3 flex shrink-0 items-center gap-3 text-xs">
-                  <span v-if="share.declared_income"
-                        class="text-zinc-400 dark:text-zinc-500">
-                    {{ formatAmount(share.declared_income, group.currency) }}
-                  </span>
-
-                  <span v-if="share.weight"
-                        class="font-medium text-zinc-700 dark:text-zinc-300">
-                    {{ Number(share.weight).toFixed(1) }}%
-                  </span>
-                </div>
-              </div>
-            </div>
-          </template>
-
-          <p v-else class="text-sm text-zinc-500 dark:text-zinc-400">
-            No terms defined.
-          </p>
-
-          <!-- Pending terms -->
-          <div v-if="group.pending_terms"
-               class="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900/60 dark:bg-amber-950/20">
-            <div class="flex items-center justify-between gap-3">
-              <p class="text-xs font-medium text-amber-800 dark:text-amber-300">
-                New terms proposed
-              </p>
-
-              <span class="text-[11px] text-amber-600 dark:text-amber-400">
-                {{ getVotesSummary(group.pending_terms).approved }}/{{ group.pending_terms.votes.length }} approved
-              </span>
-            </div>
-
-            <p class="mt-1 text-[11px] text-amber-700/80 dark:text-amber-400/80">
-              {{ splitModeLabel(group.pending_terms.split_mode) }}
-              · effective {{ formatDate(group.pending_terms.effective_from) }}
-            </p>
-          </div>
-
-          <!-- Upcoming terms -->
-          <div v-if="group.upcoming_terms"
-               class="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-[11px] font-medium uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                Upcoming terms
-              </span>
-
-              <span class="text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                {{ splitModeLabel(group.upcoming_terms.split_mode) }}
-              </span>
-            </div>
-
-            <p class="mt-1 text-[11px] text-zinc-400 dark:text-zinc-500">
-              Effective {{ formatDate(group.upcoming_terms.effective_from) }}
-              · {{ formatPeriod(group.upcoming_terms) }}
-            </p>
-          </div>
-        </div>
       </div>
 
       <!-- Footer -->
@@ -410,8 +326,18 @@ const confirmDelete = (groupId: string) => {
         </div>
       </footer>
     </section>
-    <SharingGroupCreateModal v-model="isSharingGroupModalOpen"
+
+    <!-- Create group modal -->
+    <SharingGroupCreateModal v-model="isCreatNewGroupModalOpen"
                              @submit="handleAddNewGroup"/>
+    <!-- Invite member modal -->
+    <SharingGroupInviteModal v-if="selectedGroupForInvitation"
+                             v-model="isInvitingSharingGroupOpenModal"
+                             :group="selectedGroupForInvitation"
+                             :error-message="inviteError"
+                             :is-submitting="isInviting"
+                             @submit="confirmInviteNewMember"/>
+    <!-- Delete group modal -->
     <SharingGroupConfirmDeletionModal v-if="selectedGroupForDeletion"
                                       v-model="isDeleteSharingGroupOpenModal"
                                       :group="selectedGroupForDeletion"

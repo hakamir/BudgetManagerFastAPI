@@ -2,8 +2,8 @@ import {defineStore} from "pinia";
 import {ref} from "vue";
 import {
   type SharingGroupOut,
-  type SharingGroupWrite,
-  userSharingGroupCreateRequest, userSharingGroupDeleteRequest,
+  type SharingGroupWrite, type SharingInviteWrite,
+  userSharingGroupCreateRequest, userSharingGroupDeleteRequest, userSharingGroupInviteRequest,
   userSharingGroupsListRequest
 } from "@api/sharing.ts";
 
@@ -25,6 +25,10 @@ export const useSharingStore = defineStore("sharing", () => {
     await fetchSharingGroups();
   }
 
+  const inviteNewMemberToGroup = async (groupPublicId: string, payload: SharingInviteWrite) => {
+    await userSharingGroupInviteRequest(groupPublicId, payload)
+  }
+
 const isOwner = (group: SharingGroupOut): boolean => {
   return group.members.some(
     (member) =>
@@ -37,6 +41,7 @@ const isOwner = (group: SharingGroupOut): boolean => {
     isOwner,
     fetchSharingGroups,
     createSharingGroups,
-    deleteSharingGroup
+    deleteSharingGroup,
+    inviteNewMemberToGroup,
   };
 });

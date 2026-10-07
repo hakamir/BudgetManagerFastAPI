@@ -502,7 +502,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                   @click="removeTransfer(entry.id)"
                   class="shrink-0 rounded-lg p-1.5 text-zinc-300 hover:text-red-500 transition"
               >
-                <Thrash :size="14"/>
+                <Trash :size="14"/>
               </button>
             </div>
 
