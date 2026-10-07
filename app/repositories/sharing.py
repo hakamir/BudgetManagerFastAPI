@@ -5,14 +5,14 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, func, delete, update, exists, or_
+from sqlalchemy import select, func, delete, update, exists
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
-    RecurringTransaction, SharingSettlement, SharingSettlementStatus
+    RecurringTransaction
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 

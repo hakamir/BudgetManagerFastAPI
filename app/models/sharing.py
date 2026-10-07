@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, Enum as SqlEnum, ForeignKey,
-    Index, Numeric, String, UUID, UniqueConstraint, func, text, SmallInteger, ForeignKeyConstraint,
+    Index, Numeric, String, UUID, UniqueConstraint, func, text, ForeignKeyConstraint,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
