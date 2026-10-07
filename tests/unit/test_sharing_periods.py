@@ -4,7 +4,7 @@ import pytest
 
 import app.domain.sharing as sharing_domain
 from app.domain.errors import ConflictError, InvalidInputError
-from app.models import SharingPeriod, SharingPeriodStatus, SharingPeriodUnit, SharingTerms
+from app.models import SharingPeriod, SharingPeriodStatus, SharingTerms
 
 TODAY = date(2026, 10, 5)
 

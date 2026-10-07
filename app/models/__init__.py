@@ -14,6 +14,6 @@ from .recurring import RecurringTransaction, RecurringPosting, RecurrenceUnit
 from .sharing import (
     SharingGroup, SharingGroupMember, SharingTerms, SharingTermsShare, SharingTermsVote,
     SharingPeriod, SharingPeriodBalance, SharingSettlement, SharingSettlementConfirmation,
-    SharingSplitMode, SharingPeriodUnit, SharingMemberStatus, SharingTermsStatus,
+    SharingSplitMode, SharingMemberStatus, SharingTermsStatus,
     SharingPeriodStatus, SharingSettlementStatus, SharingIncomeAllocation, SharingZeroIncomePolicy,
 )

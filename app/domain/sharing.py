@@ -9,7 +9,7 @@ from uuid import UUID
 from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
-    SharingPeriodUnit, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
+    SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
     TransactionKind, SharingGroupMember, SharingIncomeAllocation
 from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 

@@ -23,12 +23,6 @@ class SharingSplitMode(str, enum.Enum):
     MANUAL = "manual"
 
 
-class SharingPeriodUnit(str, enum.Enum):
-    DAY = "day"
-    WEEK = "week"
-    MONTH = "month"
-
-
 class SharingMemberStatus(str, enum.Enum):
     INVITED = "invited"
     ACTIVE = "active"
@@ -109,13 +103,6 @@ class SharingTerms(Base):
     starting from effective_from (always the start of a period, guaranteed by the service)."""
     __tablename__ = "sharing_terms"
     __table_args__ = (
-        CheckConstraint(
-            "period_count > 0 AND ("
-            "(period_unit = 'day' AND period_count <= 365) OR "
-            "(period_unit = 'week' AND period_count <= 52) OR "
-            "(period_unit = 'month' AND period_count <= 12))",
-            name="ck_sharing_terms_period_max_one_year",
-        ),
         Index("uq_sharing_terms_one_pending", "group_id", unique=True,
               postgresql_where=text("status = 'pending'")),
         Index("uq_sharing_terms_accepted_effective_from", "group_id", "effective_from", unique=True,
@@ -141,10 +128,6 @@ class SharingTerms(Base):
     split_mode: Mapped[SharingSplitMode] = mapped_column(
         _pg_enum(SharingSplitMode, "sharing_split_mode"),
         server_default=SharingSplitMode.EQUAL.value, nullable=False)
-    period_unit: Mapped[SharingPeriodUnit] = mapped_column(
-        _pg_enum(SharingPeriodUnit, "sharing_period_unit"),
-        server_default=SharingPeriodUnit.MONTH.value, nullable=False)
-    period_count: Mapped[int] = mapped_column(server_default="1", nullable=False)
 
     zero_income_policy: Mapped[SharingZeroIncomePolicy] = mapped_column(
         _pg_enum(SharingZeroIncomePolicy, "sharing_zero_income_policy"),

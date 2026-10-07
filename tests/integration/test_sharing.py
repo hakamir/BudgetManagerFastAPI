@@ -22,7 +22,6 @@ from app.models import (
     SharingMemberStatus,
     SharingPeriod,
     SharingPeriodStatus,
-    SharingPeriodUnit,
     SharingSplitMode,
     SharingTerms,
     SharingTermsStatus,
@@ -400,13 +399,11 @@ def test_adjacent_periods_are_allowed(db, group):
     db.flush()
 
 
-def _terms(group: SharingGroup, status: SharingTermsStatus, unit=SharingPeriodUnit.MONTH, count=1) -> SharingTerms:
+def _terms(group: SharingGroup, status: SharingTermsStatus) -> SharingTerms:
     return SharingTerms(
         group_id=group.id,
         status=status,
         split_mode=SharingSplitMode.EQUAL,
-        period_unit=unit,
-        period_count=count,
         effective_from=date(2026, 10, 1),
         proposed_by_id=group.members[0].id,
     )
@@ -414,32 +411,6 @@ def _terms(group: SharingGroup, status: SharingTermsStatus, unit=SharingPeriodUn
 
 def test_only_one_terms_proposal_can_be_pending_per_group(db, group):
     db.add_all([_terms(group, SharingTermsStatus.PENDING), _terms(group, SharingTermsStatus.PENDING)])
-
-    with pytest.raises(IntegrityError):
-        db.flush()
-
-
-@pytest.mark.parametrize(
-    ("unit", "count"),
-    [(SharingPeriodUnit.MONTH, 12), (SharingPeriodUnit.WEEK, 52), (SharingPeriodUnit.DAY, 365)],
-)
-def test_a_period_of_up_to_one_year_is_accepted(db, group, unit, count):
-    db.add(_terms(group, SharingTermsStatus.CANCELLED, unit, count))
-
-    db.flush()
-
-
-@pytest.mark.parametrize(
-    ("unit", "count"),
-    [
-        (SharingPeriodUnit.MONTH, 13),
-        (SharingPeriodUnit.WEEK, 53),
-        (SharingPeriodUnit.DAY, 366),
-        (SharingPeriodUnit.DAY, 0),
-    ],
-)
-def test_a_period_longer_than_one_year_or_empty_is_rejected(db, group, unit, count):
-    db.add(_terms(group, SharingTermsStatus.CANCELLED, unit, count))
 
     with pytest.raises(IntegrityError):
         db.flush()
