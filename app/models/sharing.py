@@ -138,7 +138,7 @@ class SharingTerms(Base):
 
     # period_only: governs one past period, never the group's reference rules (see pick_current_terms).
     period_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
-    # The period a proposal aims at; cleared (SET NULL) when that period is deleted or absorbed by a merge.
+    # The period a proposal aims at; cleared (SET NULL) when that period is deleted.
     target_period_id: Mapped[int | None] = mapped_column(nullable=True)
 
     proposed_by_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),

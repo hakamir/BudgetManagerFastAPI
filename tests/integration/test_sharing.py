@@ -635,7 +635,7 @@ def test_response_targets_only_the_given_group(db, group, alice, bob):
 
 NEXT_START = date(2026, 10, 1)
 CURRENT_START = date(2026, 9, 1)
-LATE = date(2026, 10, 5)  # October: September is over, but not merged yet
+LATE = date(2026, 10, 5)  # October: September is over but closed
 
 
 def period_starting(db, group, starts_on: date) -> SharingPeriod:
@@ -899,7 +899,7 @@ def test_rules_accepted_later_replace_the_group_rules_starting_with_or_after_the
 
 def test_rules_aimed_at_a_past_period_govern_it_alone(db, group, alice):
     september = current_period(db, group)
-    next_period(db, group)  # today is LATE: October is the current period and September is over, not merged yet
+    next_period(db, group)  # today is LATE: October is the current period and September is over, not closed
     initial = db.get(SharingTerms, september.terms_id)
     initial_public_id, initial_terms_id = initial.public_id, initial.id
 

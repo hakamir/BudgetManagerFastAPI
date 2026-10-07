@@ -104,28 +104,27 @@ def test_a_period_that_has_started_cannot_be_deleted(db, alice, group):
         )
 
 
-def test_sync_creates_the_current_period_without_merging_a_single_past_one(db, group):
+def test_sync_creates_the_current_period_and_keeps_the_past_one(db, group):
     result = _sync(db, group, date(2026, 10, 5))
 
-    assert (result.created, result.merged) == (1, 0)
+    assert result.created == 1
     assert len(_periods(db, group)) == 2
 
 
-def test_sync_merges_past_unclosed_periods_and_moves_their_expenses(db, alice, group, category):
+def test_sync_creates_the_missing_periods_and_attaches_the_expenses_that_waited(db, alice, group, category):
     account = make_account(db, alice)
     in_september = _book(db, alice, account, category, group, date(2026, 9, 10))
     in_october = _book(db, alice, account, category, group, date(2026, 10, 20))  # waits: no October period yet
 
     result = _sync(db, group, date(2026, 11, 5))
 
-    september, november = _periods(db, group)
-    assert (result.created, result.merged) == (2, 1)
-    assert (september.starts_on, september.ends_on, september.merged_count) == (
-        date(2026, 9, 1), date(2026, 10, 31), 2)
+    september, october, november = _periods(db, group)
+    assert result.created == 2
+    assert (october.starts_on, october.ends_on) == (date(2026, 10, 1), date(2026, 10, 31))
     assert november.starts_on == date(2026, 11, 1)
     db.expire_all()
     assert db.get(Transaction, in_september.id).sharing_period_id == september.id
-    assert db.get(Transaction, in_october.id).sharing_period_id == september.id
+    assert db.get(Transaction, in_october.id).sharing_period_id == october.id
 
 
 def test_sync_is_idempotent(db, group):
@@ -133,7 +132,7 @@ def test_sync_is_idempotent(db, group):
 
     result = _sync(db, group, date(2026, 11, 5))
 
-    assert (result.created, result.merged) == (0, 0)
+    assert result.created == 0
 
 
 def _to_sync(db, today):
@@ -153,11 +152,11 @@ def test_a_group_without_a_period_covering_today_is_synced(db, group):
     assert group.id in _to_sync(db, date(2026, 10, 5))
 
 
-def test_a_group_with_a_merge_pending_is_synced(db, group):
+def test_a_group_with_several_unclosed_past_periods_and_a_current_one_is_not_synced(db, group):
     _add_period(db, group, date(2026, 10, 1), date(2026, 10, 31))
     _add_period(db, group, date(2026, 11, 1), date(2026, 11, 30))
 
-    assert group.id in _to_sync(db, date(2026, 11, 5))  # September and October are both past and unclosed
+    assert group.id not in _to_sync(db, date(2026, 11, 5))  # September and October are past and unclosed: left as is
 
 
 def test_a_group_with_one_past_period_and_a_current_one_is_not_synced(db, group):

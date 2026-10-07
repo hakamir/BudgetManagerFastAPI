@@ -584,46 +584,20 @@ def _attach_waiting_transactions(db: Session, group: SharingGroup) -> None:
     sharing_repo.attach_orphan_income_allocations(db, group.id)
 
 
-def _apply_period_merge(db: Session, merge: sharing_domain.PeriodMerge) -> None:
-    """
-    The absorbed rows go once their content moved and BEFORE the survivor grows: the exclusion
-    constraint forbids overlapping periods. The survivor's unconfirmed settlements are outdated too.
-    """
-    survivor = merge.survivor
-    absorbed_ids = [period.id for period in merge.absorbed]
-
-    sharing_repo.cancel_unconfirmed_settlements(db, [survivor.id, *absorbed_ids])
-    sharing_repo.move_period_content(db, absorbed_ids, survivor.id)
-    sharing_repo.delete_sharing_periods(db, absorbed_ids)
-    for period in merge.absorbed:
-        db.expunge(period)
-
-    survivor.ends_on = merge.ends_on
-    survivor.merged_count = merge.merged_count
-    survivor.terms = merge.terms
-    db.flush()
-
-
 def sync_sharing_periods(db: Session, *, group_id: int, today: date) -> SharingPeriodSyncOut:
     """
-    Scheduled job, one group: creates the missing periods, attaches what waited for them, then merges
-    the past periods still unclosed. Never closes nor settles anything. No user: the job is the actor.
+    Scheduled job, one group: creates the missing periods and attaches what waited for them. Never closes
+    nor settles anything. No user: the job is the actor.
     """
     group = sharing_repo.find_sharing_group_for_update(db, group_id)
     if group is None or group.archived_at is not None:
-        return SharingPeriodSyncOut(created=0, merged=0)
+        return SharingPeriodSyncOut(created=0)
 
     created = _create_missing_periods(db, group, today)
     _attach_waiting_transactions(db, group)
 
-    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
-    merge = sharing_domain.plan_period_merge(open_periods, today)
-    merged = len(merge.absorbed) if merge else 0
-    if merge is not None:
-        _apply_period_merge(db, merge)
-
     db.commit()
-    return SharingPeriodSyncOut(created=len(created), merged=merged)
+    return SharingPeriodSyncOut(created=len(created))
 
 
 def create_future_periods(
@@ -634,7 +608,7 @@ def create_future_periods(
         payload: SharingPeriodsWrite,
         today: date | None = None,
 ) -> SharingGroupOut:
-    """Creates `count` periods after the latest one, in one click. Catches up first, never merges."""
+    """Creates `count` periods after the latest one, in one click. Catches up first."""
     today = today or date.today()
 
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)

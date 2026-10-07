@@ -24,7 +24,7 @@ def make_terms(status, effective_from, *, members=(1, 2), period_only=False, tar
 
 @pytest.fixture
 def periods():
-    """August is past and not closed (a merged period), September is current, October and November are future."""
+    """August is past and not closed, September is current, October and November are future."""
     return {
         "aug": make_period(1, date(2026, 8, 1), date(2026, 8, 31)),
         "sep": make_period(2, date(2026, 9, 1), date(2026, 9, 30)),
@@ -95,7 +95,7 @@ def test_terms_aimed_at_an_open_period_are_up_to_date(periods):
 
 @pytest.mark.parametrize("target", [None, 99])
 def test_terms_without_a_found_target_are_outdated(periods, target):
-    # NULL: the period was deleted or absorbed by a merge (ON DELETE SET NULL); 99: not an open period anymore
+    # NULL: the period was deleted (ON DELETE SET NULL); 99: not an open period anymore
     assert outdated(make_terms(PENDING, date(2026, 9, 1), target=target), periods)
 
 

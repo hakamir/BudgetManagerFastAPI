@@ -65,5 +65,5 @@ def sync_group_periods(group_id: int, today_iso: str) -> int:
     today = date.fromisoformat(today_iso)
     with SessionLocal() as db:
         result = sharing_service.sync_sharing_periods(db, group_id=group_id, today=today)
-    log.info("sharing group %s: %d periods created, %d merged", group_id, result.created, result.merged)
-    return result.created + result.merged
+    log.info("sharing group %s: %d periods created, %d merged", group_id, result.created)
+    return result.created

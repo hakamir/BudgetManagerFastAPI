@@ -112,7 +112,6 @@ def serialize_sharing_period(
         settled_at=period.settled_at,
         balances=serialize_sharing_balances(balances.values(), member_public_ids),
         prorata_unavailable=sharing_domain.is_prorata_unavailable(terms.split_mode, terms.shares, income_by_member),
-        merged_count=period.merged_count,
     )
 
 
@@ -170,7 +169,6 @@ def serialize_sharing_group(
             )
             for period in open_periods
         ],
-        merge_planned_on=sharing_domain.build_merge_planned_on(open_periods, today),
     )
 
 

@@ -37,16 +37,6 @@ class ShareInput:
 
 
 @dataclass(frozen=True)
-class PeriodMerge:
-    """Past unclosed periods folded into the oldest one: the survivor takes the range, the count, and the latest rules."""
-    survivor: SharingPeriod
-    absorbed: tuple[SharingPeriod, ...]
-    ends_on: date
-    merged_count: int
-    terms: SharingTerms
-
-
-@dataclass(frozen=True)
 class ShareInput:
     member_id: int
     weight: Decimal | None = None
@@ -224,38 +214,6 @@ def build_future_periods(last_ends_on: date, how_many: int) -> list[PeriodBounds
     return list(islice(_following_periods(last_ends_on), how_many))
 
 
-def plan_period_merge(open_periods: Iterable[SharingPeriod], today: date) -> PeriodMerge | None:
-    """
-    Past periods still open merge into the oldest one. Delete the absorbed rows BEFORE extending the
-    survivor: the exclusion constraint forbids overlapping periods.
-    """
-    past = sorted(
-        (period for period in open_periods if period.status is SharingPeriodStatus.OPEN and period.ends_on < today),
-        key=lambda period: period.starts_on,
-    )
-    if len(past) < 2:
-        return None
-
-    survivor, *absorbed = past
-    latest = past[-1]
-    return PeriodMerge(
-        survivor=survivor,
-        absorbed=tuple(absorbed),
-        ends_on=latest.ends_on,
-        merged_count=sum(period.merged_count for period in past),
-        terms=latest.terms,
-    )
-
-
-def build_merge_planned_on(open_periods: Iterable[SharingPeriod], today: date) -> date | None:
-    """Day of the next merge: the day after the current period ends if an older period is still unclosed."""
-    unclosed = [period for period in open_periods if period.status is SharingPeriodStatus.OPEN]
-    current = next((period for period in unclosed if period.starts_on <= today <= period.ends_on), None)
-    if current is None or not any(period.ends_on < current.starts_on for period in unclosed):
-        return None
-    return current.ends_on + timedelta(days=1)
-
-
 def ensure_period_deletable(period: SharingPeriod, today: date) -> None:
     """Only a period that has not started: its status and settlements forbid nothing, since none can exist yet."""
     if period.starts_on <= today:
@@ -424,9 +382,8 @@ def is_terms_outdated(
         today: date,
 ) -> bool:
     """
-    Obsolete once nobody can accept it anymore: its target is gone (deleted, absorbed by a merge) or closed,
-    a "from P" proposal aims at a period that has since ended, the members changed, or a member who paid in a
-    governed period has no share.
+    Obsolete once nobody can accept it anymore: its target is gone (deleted) or closed, a "from P" proposal aims at a
+    period that has since ended, the members changed, or a member who paid in a governed period has no share.
     """
     open_periods = list(open_periods)
     target = next((period for period in open_periods if period.id == terms.target_period_id), None)

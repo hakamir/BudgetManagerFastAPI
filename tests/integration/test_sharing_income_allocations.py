@@ -407,29 +407,6 @@ def test_an_income_allocated_later_changes_the_balances_of_its_period(db, alice,
     assert (after[alice.public_id].net_amount, after[bob.public_id].net_amount) == (Decimal("50"), Decimal("-50"))
 
 
-def test_a_merged_period_weighs_the_incomes_of_its_whole_range(db, alice, bob, group):
-    _join(db, group, bob)
-    _prorata_in_force(db, alice, bob, group)
-    _allocate(db, alice, group, _transaction(db, alice, amount="3000"), "3000")  # September
-    _shared_expense(db, alice, group, "100")  # September
-
-    november = date(2026, 11, 15)
-    sharing_service.sync_sharing_periods(db, group_id=group.id, today=november)  # September and October merge
-    # Booked in October, allocated once the two periods have merged: they land in the merged period.
-    _allocate(db, alice, group, _transaction(db, alice, amount="1000", booked_on=date(2026, 10, 5)), "1000")
-    _allocate(db, bob, group, _transaction(db, bob, amount="1000", booked_on=date(2026, 10, 20)), "1000")
-
-    merged = sharing_service.get_sharing_group(
-        db, user_id=alice.id, public_id=group.public_id, today=november).open_periods[0]
-
-    assert merged.merged_count == 2
-    balances = _balances(merged)
-    assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
-        Decimal("80"), Decimal("20"))
-    assert (balances[bob.public_id].due_amount, balances[bob.public_id].net_amount) == (
-        Decimal("20"), Decimal("-20"))
-
-
 def test_exclude_policy_follows_the_incomes_of_each_period(db, alice, bob, group):
     _join(db, group, bob)
     _prorata_in_force(db, alice, bob, group, SharingZeroIncomePolicy.EXCLUDE)

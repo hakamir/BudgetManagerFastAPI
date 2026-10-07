@@ -140,7 +140,7 @@ def _lock_income_allocations(db: Session, user_id: int, transaction: Transaction
     for group_id in sorted({allocation.group_id for allocation in transaction.sharing_income_allocations}):
         sharing_repo.lock_sharing_group(db, group_id)
 
-    # Under the row lock: what was read before may be stale (an allocation added meanwhile, a merge).
+    # Under the row lock: what was read before may be stale (an allocation added meanwhile).
     transaction_repo.get_accessible_transactions(db, user_id, [transaction.public_id], for_update=True)
     db.expire(transaction, ["sharing_income_allocations"])
     allocations = list(transaction.sharing_income_allocations)

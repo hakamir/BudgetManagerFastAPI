@@ -254,7 +254,7 @@ def add_sharing_terms_vote(db: Session, *, terms_id: int, member_id: int, approv
 
 
 def load_income_totals(db: Session, period_ids: Collection[int]) -> dict[int, dict[int, Decimal]]:
-    """Income allocated per period id, then per member id. A merged period holds the allocations of its range."""
+    """Income allocated per period id, then per member id."""
     if not period_ids:
         return {}
 
@@ -448,36 +448,6 @@ def attach_orphan_income_allocations(db: Session, group_id: int) -> None:
     )
 
 
-def cancel_unconfirmed_settlements(db: Session, period_ids: Collection[int]) -> None:
-    """Their suggested amount is outdated once periods merge. Confirmed settlements are kept."""
-    db.execute(
-        update(SharingSettlement)
-        .where(
-            SharingSettlement.period_id.in_(period_ids),
-            SharingSettlement.status.in_(
-                (SharingSettlementStatus.REQUESTED, SharingSettlementStatus.AWAITING_CONFIRMATION)),
-        )
-        .values(status=SharingSettlementStatus.CANCELLED)
-        .execution_options(synchronize_session=False)
-    )
-
-
-def move_period_content(db: Session, from_period_ids: Collection[int], to_period_id: int) -> None:
-    """Moves what hangs on the periods (transactions, allocations, settlements) before they are deleted."""
-    db.execute(
-        update(Transaction).where(Transaction.sharing_period_id.in_(from_period_ids))
-        .values(sharing_period_id=to_period_id).execution_options(synchronize_session=False)
-    )
-    db.execute(
-        update(SharingIncomeAllocation).where(SharingIncomeAllocation.period_id.in_(from_period_ids))
-        .values(period_id=to_period_id).execution_options(synchronize_session=False)
-    )
-    db.execute(
-        update(SharingSettlement).where(SharingSettlement.period_id.in_(from_period_ids))
-        .values(period_id=to_period_id).execution_options(synchronize_session=False)
-    )
-
-
 def delete_sharing_periods(db: Session, period_ids: Collection[int]) -> None:
     """Core delete: the database clears the period of what still points to it (SET NULL), the ORM would not."""
     db.execute(
@@ -487,18 +457,11 @@ def delete_sharing_periods(db: Session, period_ids: Collection[int]) -> None:
 
 def list_group_ids_to_sync(db: Session, today: date) -> Sequence[int]:
     """
-    Groups the period job has something to do for: no period covers today any more, or past unclosed
-    periods are waiting to merge. Archived groups are left alone.
+    Groups the period job has something to do for: no period covers today anymore. Archived groups are left alone.
     """
     uncovered = ~exists().where(SharingPeriod.group_id == SharingGroup.id, SharingPeriod.ends_on >= today)
-    merge_pending = (
-        select(SharingPeriod.group_id)
-        .where(SharingPeriod.status == SharingPeriodStatus.OPEN, SharingPeriod.ends_on < today)
-        .group_by(SharingPeriod.group_id)
-        .having(func.count() >= 2)
-    )
     return db.scalars(
         select(SharingGroup.id)
-        .where(SharingGroup.archived_at.is_(None), or_(uncovered, SharingGroup.id.in_(merge_pending)))
+        .where(SharingGroup.archived_at.is_(None), uncovered)
         .order_by(SharingGroup.id)
     ).all()
