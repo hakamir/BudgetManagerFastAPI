@@ -166,8 +166,6 @@ def test_create_sets_default_terms_accepted_by_the_creator(db, alice):
     assert terms is not None
     assert terms.status is SharingTermsStatus.ACCEPTED
     assert terms.split_mode is SharingSplitMode.EQUAL
-    assert terms.period_unit is SharingPeriodUnit.MONTH
-    assert terms.period_count == 1
     assert terms.effective_from == date(2026, 9, 1)
     assert [share.user_public_id for share in terms.shares] == [alice.public_id]
     assert [(vote.user_public_id, vote.approved) for vote in terms.votes] == [(alice.public_id, True)]
@@ -725,7 +723,6 @@ def test_single_member_proposal_is_accepted_at_once(db, group, alice):
     assert terms.status is SharingTermsStatus.ACCEPTED
     assert terms.decided_at == NOW
     assert (terms.period_only, terms.target_period_id) == (False, october.id)
-    assert (terms.period_unit, terms.period_count) == (SharingPeriodUnit.MONTH, 1)  # the cadence of the periods
 
 
 def test_proposal_with_several_members_waits_for_votes(db, group, alice, bob):

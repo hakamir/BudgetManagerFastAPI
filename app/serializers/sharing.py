@@ -43,8 +43,6 @@ def serialize_sharing_terms(terms: SharingTerms | None) -> SharingTermsOut | Non
         public_id=terms.public_id,
         status=terms.status,
         split_mode=terms.split_mode,
-        period_unit=terms.period_unit,
-        period_count=terms.period_count,
         zero_income_policy=terms.zero_income_policy,
         effective_from=terms.effective_from,
         proposed_by_public_id=terms.proposed_by.user.public_id,

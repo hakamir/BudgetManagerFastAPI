@@ -11,7 +11,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
-    SharingSplitMode, SharingPeriodUnit, SharingIncomeAllocation, SharingZeroIncomePolicy, \
+    SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
     RecurringTransaction, SharingSettlement, SharingSettlementStatus
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
@@ -157,13 +157,11 @@ def add_initial_terms(
         effective_from: date,
         now: datetime,
 ) -> SharingTerms:
-    """Default rules of a new group: equal split, monthly periods, accepted by its only member"""
+    """Default rules of a new group: equal split, accepted by its only member"""
     terms = SharingTerms(
         group_id=group_id,
         status=SharingTermsStatus.ACCEPTED,
         split_mode=SharingSplitMode.EQUAL,
-        period_unit=SharingPeriodUnit.MONTH,
-        period_count=1,
         effective_from=effective_from,
         proposed_by_id=member_id,
         decided_at=now,
@@ -221,8 +219,6 @@ def add_sharing_terms(
         group_id: int,
         proposer_member_id: int,
         split_mode: SharingSplitMode,
-        period_unit: SharingPeriodUnit,
-        period_count: int,
         zero_income_policy: SharingZeroIncomePolicy,
         effective_from: date,
         shares: Iterable[SharingTermsShare],
@@ -236,8 +232,6 @@ def add_sharing_terms(
         group_id=group_id,
         status=status,
         split_mode=split_mode,
-        period_unit=period_unit,
-        period_count=period_count,
         zero_income_policy=zero_income_policy,
         effective_from=effective_from,
         period_only=period_only,

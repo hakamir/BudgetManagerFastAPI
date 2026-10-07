@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, StringConstraints
 
-from app.models import SharingMemberStatus, SharingPeriodStatus, SharingPeriodUnit, SharingSplitMode, \
+from app.models import SharingMemberStatus, SharingPeriodStatus, SharingSplitMode, \
     SharingTermsStatus, SharingZeroIncomePolicy
 
 
@@ -56,8 +56,6 @@ class SharingTermsOut(BaseModel):
     public_id: UUID
     status: SharingTermsStatus
     split_mode: SharingSplitMode
-    period_unit: SharingPeriodUnit
-    period_count: int
     zero_income_policy: SharingZeroIncomePolicy
     effective_from: date
     proposed_by_public_id: UUID
@@ -151,7 +149,6 @@ class SharingTermsWrite(BaseModel):
     model_config = {"extra": "forbid"}
 
     # Rules apply from this period on (the current or a future one), or to this period alone (a past one).
-    # The cadence of the periods is not part of the rules: it keeps the one of the target.
     target_period_public_id: UUID
     split_mode: SharingSplitMode
     zero_income_policy: SharingZeroIncomePolicy | None = None  # income_prorata only, default: reimburse

@@ -16,7 +16,7 @@ import app.repositories.transactions as transaction_repo
 
 from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
 
-from app.models import SharingMemberStatus, SharingGroup, SharingPeriodUnit, SharingGroupMember, SharingTermsStatus, \
+from app.models import SharingMemberStatus, SharingGroup, SharingGroupMember, SharingTermsStatus, \
     SharingPeriod, SharingTerms, SharingPeriodStatus, SharingIncomeAllocation
 
 import app.domain.sharing as sharing_domain
@@ -245,8 +245,6 @@ def propose_sharing_terms(
         group_id=group.id,
         proposer_member_id=actor.id,
         split_mode=payload.split_mode,
-        period_unit=target.terms.period_unit,  # the cadence is not decided here: the target's one stays
-        period_count=target.terms.period_count,
         zero_income_policy=zero_income_policy,
         effective_from=target.starts_on,
         period_only=period_only,
@@ -547,8 +545,6 @@ def _cover_new_member(db: Session, group: SharingGroup, member: SharingGroupMemb
         group_id=group.id,
         proposer_member_id=member.id,
         split_mode=in_force.split_mode,
-        period_unit=in_force.period_unit,
-        period_count=in_force.period_count,
         zero_income_policy=in_force.zero_income_policy,
         effective_from=latest.starts_on,
         shares=shares,
