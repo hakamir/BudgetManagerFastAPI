@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref, computed, watch, onMounted} from 'vue'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
-import type {Transaction, TransactionUpdate} from '@api/transaction.ts'
+import type {TransactionOut, TransactionUpdate} from '@api/transaction.ts'
 import {TransactionKind} from '@api/transaction.ts'
 import {useAccountStore} from '@stores/account.ts'
 import BaseModal from '@components/modal/BaseModal.vue'
@@ -20,7 +20,7 @@ type ViewMode = 'view' | 'edit' | 'confirm-delete' | 'link-recurring'
 
 const props = defineProps<{
   modelValue: boolean
-  transaction: Transaction | null
+  transaction: TransactionOut | null
   categories: CategoryGroupsWithCategoriesByTransactionType
 }>()
 

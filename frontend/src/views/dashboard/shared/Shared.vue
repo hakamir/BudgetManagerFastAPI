@@ -11,11 +11,14 @@ import SharingGroupCreateModal from "@views/dashboard/shared/components/SharingG
 import SharingGroupOptionMenu from "@views/dashboard/shared/components/SharingGroupOptionMenu.vue";
 import SharingGroupConfirmDeletionModal from "@views/dashboard/shared/components/SharingGroupConfirmDeletionModal.vue";
 import SharingGroupInviteModal from "@views/dashboard/shared/components/SharingGroupInviteModal.vue";
+import SharingGroupTransactionListPreview
+  from "@views/dashboard/shared/components/SharingGroupTransactionListPreview.vue";
 
 const sharingStore = useSharingStore();
 
 onMounted(async () => {
   await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchCurrentPeriodTransactions();
 });
 
 const sharingGroups = computed(() => sharingStore.sharingGroups);
@@ -226,7 +229,9 @@ const confirmDelete = (groupId: string) => {
       <div class="grid lg:grid-cols-[1.2fr_1fr]">
         <!-- Recent transactions -->
         <div class="border-b border-zinc-200 p-4 lg:border-r lg:border-b-0 dark:border-zinc-800">
-          <!-- TODO: Add recent transactions here -->
+          <template v-if="group.current_period">
+            <SharingGroupTransactionListPreview :transactions="sharingStore.getPeriodTransactions(group.current_period.public_id)" />
+          </template>
         </div>
         <!-- Current period -->
         <div class="p-4">

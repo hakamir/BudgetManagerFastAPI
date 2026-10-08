@@ -1,7 +1,7 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
 import {
-    type Transaction,
+    type TransactionOut,
     type TransactionCreate, type TransactionUpdate,
     userTransactionCreateRequest, userTransactionDeleteRequest,
     userTransactionRequest, userTransactionUpdateRequest
@@ -10,7 +10,7 @@ import {getLocale} from "@utils/locale.ts";
 import {useAccountStore} from "@stores/account.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
-    const transactions = ref<Transaction[]>([])
+    const transactions = ref<TransactionOut[]>([])
     const transactionLimit = 20
     const transactionOffset = ref(0)
     const transactionTotal = ref(0)

@@ -5,7 +5,7 @@ import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import LucideDynamicIcon from "@components/icons/LucideDynamicIcon.vue";
 import {X, ArrowLeftRight} from "@lucide/vue";
-import type {Transaction, TransactionUpdate} from "@api/transaction.ts";
+import type {TransactionOut, TransactionUpdate} from "@api/transaction.ts";
 import TransactionDetailModal from "@views/dashboard/accounts/components/TransactionDetailModal.vue";
 import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
@@ -182,7 +182,7 @@ const visibleIncome = computed(() => categories.value.income)
  *
  * null when no transaction is selected.
  */
-const selected = ref<Transaction | null>(null)
+const selected = ref<TransactionOut | null>(null)
 
 /**
  * Controls whether the transaction detail modal is open.
@@ -192,7 +192,7 @@ const detailModalOpen = ref(false)
 /**
  * Selects a transaction and opens its detail modal.
  */
-const selectTransaction = (transaction: Transaction) => {
+const selectTransaction = (transaction: TransactionOut) => {
   selected.value = transaction
   detailModalOpen.value = true
 }
@@ -283,7 +283,7 @@ const getDateKey = (date: Date | string): string => {
  * property only changes the way transactions are presented.
  */
 const groupedTransactions = computed(() => {
-  const groups = new Map<string, Transaction[]>()
+  const groups = new Map<string, TransactionOut[]>()
 
   for (const transaction of transactions.value) {
     const date = getDateKey(transaction.booked_on)
@@ -333,7 +333,7 @@ const formatTransactionGroupDate = (date: string) => {
   })
 }
 
-const getTransactionSign = (tx: Transaction): '+' | '-' | '' => {
+const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
   if (tx.kind === 'income') return '+'
   if (tx.kind === 'expense') return '-'
 
