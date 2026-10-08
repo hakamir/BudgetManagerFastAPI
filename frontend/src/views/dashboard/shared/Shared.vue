@@ -230,7 +230,10 @@ const confirmDelete = (groupId: string) => {
         <!-- Recent transactions -->
         <div class="border-b border-zinc-200 p-4 lg:border-r lg:border-b-0 dark:border-zinc-800">
           <template v-if="group.current_period">
-            <SharingGroupTransactionListPreview :transactions="sharingStore.getPeriodTransactions(group.current_period.public_id)" />
+            <SharingGroupTransactionListPreview
+                :transactions="sharingStore.getPeriodTransactions(group.current_period.public_id)"
+                :members="group.members"
+            />
           </template>
         </div>
         <!-- Current period -->
