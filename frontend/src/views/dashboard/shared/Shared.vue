@@ -1,4 +1,3 @@
-```vue
 <script setup lang="ts">
 import {computed, onMounted, ref} from "vue";
 import {useSharingStore} from "@stores/sharing.ts";
@@ -42,13 +41,15 @@ const getInitials = (member: SharingMemberOut) => {
   return initials.toUpperCase() || "?";
 };
 
+// ---- Creation handling --- //
 
 const isCreatNewGroupModalOpen = ref(false)
-
 
 const handleAddNewGroup = (payload: SharingGroupWrite) => {
   sharingStore.createSharingGroups(payload)
 }
+
+// ---- Deletion handling --- //
 
 let selectedGroupForDeletion = ref<SharingGroupOut | null>(null)
 const isDeleteSharingGroupOpenModal = ref(false)
@@ -57,6 +58,12 @@ const handleDelete = (group: SharingGroupOut) => {
   selectedGroupForDeletion.value = group
   isDeleteSharingGroupOpenModal.value = true
 }
+
+const confirmDelete = (groupId: string) => {
+  sharingStore.deleteSharingGroup(groupId)
+}
+
+// ---- Invitation handling --- //
 
 let selectedGroupForInvitation = ref<SharingGroupOut | null>(null)
 const isInvitingSharingGroupOpenModal = ref(false)
@@ -88,11 +95,6 @@ const confirmInviteNewMember = async (
     isInviting.value = false
   }
 }
-
-const confirmDelete = (groupId: string) => {
-  sharingStore.deleteSharingGroup(groupId)
-}
-
 </script>
 
 <template>
@@ -155,6 +157,3 @@ const confirmDelete = (groupId: string) => {
                                       @delete="confirmDelete"/>
   </div>
 </template>
-
-<style scoped></style>
-```
