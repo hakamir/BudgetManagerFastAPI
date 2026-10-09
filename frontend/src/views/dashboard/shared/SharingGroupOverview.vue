@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import {computed, onMounted, ref} from "vue";
+import {useSharingStore} from "@stores/sharing.ts";
+import type {
+  SharingGroupOut,
+  SharingGroupWrite,
+} from "@api/sharing.ts";
+import SharingGroupCreateModal from "@views/dashboard/shared/components/SharingGroupCreateModal.vue";
+import SharingGroupPreview from "@views/dashboard/shared/components/sharingGroupPreview/SharingGroupPreview.vue";
+
+const sharingStore = useSharingStore();
+
+onMounted(async () => {
+  await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchCurrentPeriodTransactions();
+});
+
+const sharingGroups = computed(() => sharingStore.sharingGroups);
+
+// ---- Creation handling --- //
+
+const isCreatNewGroupModalOpen = ref(false)
+
+const handleAddNewGroup = (payload: SharingGroupWrite) => {
+  sharingStore.createSharingGroups(payload)
+}
+
+const handleShowDetails = (group: SharingGroupOut) => {
+  console.log(group)
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-4">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
+          Shared budgets
+        </h1>
+        <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          Manage shared budgets with other users
+        </p>
+      </div>
+
+      <button @click="isCreatNewGroupModalOpen = true"
+              class="rounded-full bg-royalblue-500 px-4 py-2 text-sm font-medium text-white
+               transition-colors duration-200 hover:bg-royalblue-600"
+      >
+        + Add New group
+      </button>
+    </div>
+
+    <!-- Sharing groups preview -->
+    <template v-for="group in sharingGroups">
+      <SharingGroupPreview :group="group" @showDetails="handleShowDetails"/>
+    </template>
+
+    <!-- Create group modal -->
+    <SharingGroupCreateModal v-model="isCreatNewGroupModalOpen"
+                             @submit="handleAddNewGroup"/>
+  </div>
+</template>

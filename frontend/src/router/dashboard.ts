@@ -49,7 +49,7 @@ export default {
     {
       path: 'shared',
       name: 'dashboard-shared',
-      component: () => import('@views/dashboard/shared/Shared.vue'),
+      component: () => import('@views/dashboard/shared/SharingGroupOverview.vue'),
       meta: {
         title: 'Shared',
         transition: "fade"
