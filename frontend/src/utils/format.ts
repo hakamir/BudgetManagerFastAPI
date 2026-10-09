@@ -41,3 +41,11 @@ export const trendClass = (
         ? "text-emerald-500 dark:text-emerald-400"
         : "text-rose-500 dark:text-rose-400";
 };
+
+
+export const formatDate = (date: string | Date) =>
+    new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(date));

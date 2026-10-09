@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { TransactionSearchItem } from "@api/transaction.ts"
 import { SEARCH_MATCH_BADGE } from "@utils/searchMatchBadges.ts"
 import { getLocale } from "@utils/locale.ts"
+import {formatDate} from "@utils/format.ts";
 
 const props = defineProps<{
   results: TransactionSearchItem[]
@@ -46,11 +47,6 @@ onBeforeUnmount(() => observer?.disconnect())
 
 const formatAmount = (amount: number, currency: string) =>
     new Intl.NumberFormat(getLocale(), { style: "currency", currency }).format(amount)
-
-const formatDate = (value: Date | string) =>
-    new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "short", year: "numeric" }).format(
-        new Date(value),
-    )
 </script>
 
 <template>

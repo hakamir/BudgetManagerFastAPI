@@ -8,6 +8,7 @@ import RevisionRow from './RevisionRow.vue'
 import RevisionForm from './RevisionForm.vue'
 import ConfirmInlineDelete from './ConfirmInlineDelete.vue'
 import {getLocale} from '@utils/locale.ts'
+import {formatDate} from "@utils/format.ts";
 
 const props = defineProps<{
   recurring: RecurringTransactionView
@@ -35,9 +36,6 @@ const formatInterval = (count: number, unit: string): string => {
   const units: Record<string, string> = {day: 'day', week: 'week', month: 'month', year: 'year'}
   return count === 1 ? `Every ${units[unit]}` : `Every ${count} ${units[unit]}s`
 }
-
-const formatDate = (date: string) =>
-    new Date(date).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'})
 
 const viewAmount = computed(() => {
   const item = props.recurring
