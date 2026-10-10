@@ -46,7 +46,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 
 <template>
   <div ref="menuRef" class="relative">
-    <button @click="toggle"
+    <button @click.stop="toggle"
             class="flex items-center gap-2 border border-transparent hover:border-zinc-200 hover:dark:border-zinc-700 hover:dark:bg-zinc-800 rounded-xl p-1">
       <Ellipsis/>
     </button>

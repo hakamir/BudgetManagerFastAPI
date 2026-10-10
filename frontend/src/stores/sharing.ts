@@ -9,11 +9,14 @@ import {
 import {type TransactionOut, userTransactionRequest} from "@api/transaction.ts";
 import {getLocale} from "@utils/locale.ts";
 
-export default interface PeriodTransactions {
+export interface PeriodTransactions {
   items: TransactionOut[]
+  limit: number
+  offset: number
   total: number
   loading: boolean
   loaded: boolean
+  error: string
 }
 
 export const useSharingStore = defineStore("sharing", () => {
@@ -46,33 +49,46 @@ export const useSharingStore = defineStore("sharing", () => {
     await userSharingGroupInviteRequest(groupPublicId, payload)
   }
 
-  const fetchTransactionsFromPeriod = async (sharingGroupPublicId: string, period: SharingPeriodOut) => {
-    const existing = periodTransactions.value[period.public_id]
-
-    if (existing?.loaded || existing?.loading) return
-
-    periodTransactions.value[period.public_id] = {
-      items: [],
-      total: 0,
-      loading: true,
-      loaded: false
+  const fetchTransactionsFromPeriod = async (sharingGroupPublicId: string, period: SharingPeriodOut, reset: boolean = false) => {
+    if (reset) {
+      console.log("reset")
+      periodTransactions.value[period.public_id] = {
+        items: [],
+        limit: 15,
+        offset: 0,
+        total: 0,
+        loading: false,
+        loaded: false,
+        error: ''
+      }
     }
+
+    const state = periodTransactions.value[period.public_id]
+
+    if (state.loading || (state.loaded && state.offset >= state.total)) return
+
+    state.loading = true
 
     try {
       const res = await userTransactionRequest({
-        limit: 10,
-        offset: 0,
+        limit: state.limit,
+        offset: state.offset,
         locale: getLocale(),
         bookedFrom: period.starts_on,
         bookedTo: period.ends_on,
-        sharingGroupPublicId: sharingGroupPublicId,
+        sharingGroupPublicId,
       })
 
+      const items = [...state.items, ...res.data.items]
+
       periodTransactions.value[period.public_id] = {
-        items: res.data.items,
+        ...state,
+        items,
+        offset: state.offset + res.data.items.length,
         total: res.data.total,
         loading: false,
-        loaded: true
+        loaded: true,
+        error: ''
       }
 
     } catch (error) {

@@ -25,6 +25,10 @@ export default {
           name: 'category-group-detail',
           component: () => import('@views/dashboard/overview/category-group/CategoryGroupDetail.vue'),
           props: true,
+          meta: {
+            title: 'Category Group Detail',
+            transition: 'fade',
+          }
         },
       ],
     },
@@ -48,12 +52,27 @@ export default {
     },
     {
       path: 'shared',
-      name: 'dashboard-shared',
-      component: () => import('@views/dashboard/shared/SharingGroupOverview.vue'),
-      meta: {
-        title: 'Shared',
-        transition: "fade"
-      }
+      component: () => import('@views/dashboard/shared/SharingGroupLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'dashboard-shared-overview',
+          component: () => import('@views/dashboard/shared/SharingGroupOverview.vue'),
+          meta: {
+            title: 'Shared',
+            transition: "fade"
+          },
+        },
+        {
+          path: 'sharing-groups-details/:id',
+          name: 'dashboard-shared-details',
+          component: () => import('@views/dashboard/shared/components/sharingGroupDetails/SharingGroupDetails.vue'),
+          props: true,
+          meta: {
+            transaction: 'fade'
+          }
+        }
+      ]
     },
     {
       path: 'settings',

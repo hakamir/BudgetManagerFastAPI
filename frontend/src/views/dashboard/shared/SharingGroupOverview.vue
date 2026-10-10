@@ -7,15 +7,17 @@ import type {
 } from "@api/sharing.ts";
 import SharingGroupCreateModal from "@views/dashboard/shared/components/SharingGroupCreateModal.vue";
 import SharingGroupPreview from "@views/dashboard/shared/components/sharingGroupPreview/SharingGroupPreview.vue";
-
-const sharingStore = useSharingStore();
+import {useRouter} from "vue-router";
 
 onMounted(async () => {
   await sharingStore.fetchSharingGroups();
   await sharingStore.fetchCurrentPeriodTransactions();
 });
 
+const sharingStore = useSharingStore();
 const sharingGroups = computed(() => sharingStore.sharingGroups);
+
+const router = useRouter();
 
 // ---- Creation handling --- //
 
@@ -25,8 +27,11 @@ const handleAddNewGroup = (payload: SharingGroupWrite) => {
   sharingStore.createSharingGroups(payload)
 }
 
-const handleShowDetails = (group: SharingGroupOut) => {
-  console.log(group)
+const goToSharingGroupDetails = (group: SharingGroupOut) => {
+  router.push({
+    name: "dashboard-shared-details",
+    params: {id: group.public_id},
+  })
 }
 </script>
 
@@ -53,7 +58,7 @@ const handleShowDetails = (group: SharingGroupOut) => {
 
     <!-- Sharing groups preview -->
     <template v-for="group in sharingGroups">
-      <SharingGroupPreview :group="group" @showDetails="handleShowDetails"/>
+      <SharingGroupPreview :group="group" @showDetails="goToSharingGroupDetails"/>
     </template>
 
     <!-- Create group modal -->

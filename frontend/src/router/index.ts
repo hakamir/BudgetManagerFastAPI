@@ -19,6 +19,7 @@ const router = createRouter({
     history: createWebHistory(),
     routes
 })
+
 router.beforeEach(async (to) => {
     document.title = String(to.meta?.title ? `Budget Manager – ${to.meta?.title}` : "Budget Manager")
 
