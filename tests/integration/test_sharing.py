@@ -34,6 +34,7 @@ from app.repositories import sharing as sharing_repo
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationWrite, \
     SharingTermsShareWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingPeriodsWrite
 from app.services import sharing as sharing_service
+from tests.sharing_views import current_period_of
 
 TODAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
@@ -174,7 +175,7 @@ def test_create_sets_default_terms_accepted_by_the_creator(db, alice):
 def test_create_opens_a_period_covering_today(db, alice):
     out = create_group(db, alice)
 
-    period = out.current_period
+    period = current_period_of(out)
     assert period is not None
     assert period.status is SharingPeriodStatus.OPEN
     assert period.starts_on == date(2026, 9, 1)
@@ -241,7 +242,8 @@ def test_reading_never_creates_a_period(db, alice):
 
     out = sharing_service.list_sharing_groups(db=db, user_id=alice.id, today=date(2026, 11, 20))[0]
 
-    assert out.current_period is None
+    assert out.current_period_public_id is None
+    assert [period.status for period in out.periods] == [SharingPeriodStatus.OPEN]  # September is still there
     assert out.current_terms is not None  # the terms are still in force
 
 
@@ -251,11 +253,11 @@ def test_open_period_balance_is_computed_live(db, group, alice):
 
     out = sharing_service.list_sharing_groups(db=db, user_id=alice.id, today=TODAY)[0]
 
-    line = next(b for b in out.current_period.balances if b.user_public_id == alice.public_id)
+    line = next(b for b in current_period_of(out).balances if b.user_public_id == alice.public_id)
     assert line.paid_amount == Decimal("50")
     assert line.due_amount == Decimal("50")
     assert line.net_amount == Decimal("0")
-    assert len(out.current_period.balances) == 1
+    assert len(current_period_of(out).balances) == 1
 
 
 def test_open_period_balances_are_split_between_members(db, group, alice, bob):
@@ -268,7 +270,7 @@ def test_open_period_balances_are_split_between_members(db, group, alice, bob):
 
     out = sharing_service.list_sharing_groups(db=db, user_id=alice.id, today=TODAY)[0]
 
-    lines = {b.user_public_id: b for b in out.current_period.balances}
+    lines = {b.user_public_id: b for b in current_period_of(out).balances}
     assert set(lines) == {alice.public_id, bob.public_id}
     assert (lines[alice.public_id].paid_amount, lines[alice.public_id].net_amount) == (Decimal("100"), Decimal("50"))
     assert (lines[bob.public_id].paid_amount, lines[bob.public_id].net_amount) == (Decimal("0"), Decimal("-50"))
@@ -941,7 +943,7 @@ def test_rules_aimed_at_the_current_period_re_split_it_once_accepted(db, group, 
     out = vote(db, bob, group, pending.public_id)
 
     assert out.current_terms.public_id == pending.public_id
-    assert {b.user_public_id: b.due_amount for b in out.current_period.balances} == {
+    assert {b.user_public_id: b.due_amount for b in current_period_of(out).balances} == {
         alice.public_id: Decimal("70"), bob.public_id: Decimal("30"),
     }
     terms = db.scalars(select(SharingTerms).where(SharingTerms.public_id == pending.public_id)).one()

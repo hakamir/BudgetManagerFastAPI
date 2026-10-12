@@ -55,7 +55,7 @@ def _sync(db, group, today):
 def test_future_periods_follow_the_latest_one_with_the_same_rules(db, alice, group):
     out = _create(db, alice, group, 2)
 
-    assert [(p.starts_on, p.ends_on) for p in out.open_periods] == [
+    assert [(p.starts_on, p.ends_on) for p in out.periods] == [
         (date(2026, 9, 1), date(2026, 9, 30)),
         (date(2026, 10, 1), date(2026, 10, 31)),
         (date(2026, 11, 1), date(2026, 11, 30)),
@@ -91,7 +91,7 @@ def test_deleting_a_future_period_keeps_the_expense_in_the_group(db, alice, grou
     )
 
     db.expire_all()
-    assert len(out.open_periods) == 1
+    assert len(out.periods) == 1
     assert db.get(Transaction, expense.id).sharing_group_id == group.id
     assert db.get(Transaction, expense.id).sharing_period_id is None
 

@@ -15,6 +15,7 @@ from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions, delete_transaction, get_transaction, update_transaction
 from tests.factories import make_account, make_category, make_user
+from tests.sharing_views import current_period_of
 
 TODAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
@@ -208,7 +209,7 @@ def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob
 
     # Allowed even without any income: pending until bob votes.
     assert proposed.pending_terms.split_mode is SharingSplitMode.INCOME_PRORATA
-    assert proposed.current_period.prorata_unavailable is False  # the rules in force are still equal
+    assert current_period_of(proposed).prorata_unavailable is False  # the rules in force are still equal
 
     voted = sharing_service.vote_on_sharing_terms(
         db, user_id=bob.id, group_public_id=group.public_id, terms_public_id=proposed.pending_terms.public_id,
@@ -216,7 +217,7 @@ def test_a_prorata_proposal_without_income_is_allowed_and_flagged(db, alice, bob
     )
 
     assert voted.current_terms.split_mode is SharingSplitMode.INCOME_PRORATA
-    assert voted.current_period.prorata_unavailable is True
+    assert current_period_of(voted).prorata_unavailable is True
 
 
 def test_an_income_cannot_drop_below_the_total_allocated_to_its_groups(db, alice, group):
@@ -348,11 +349,11 @@ def _read_group(db, user, group):
 def test_a_prorata_period_counts_the_incomes_allocated_to_it(db, alice, bob, group):
     _join(db, group, bob)
     _prorata_in_force(db, alice, bob, group)
-    assert _read_group(db, alice, group).current_period.prorata_unavailable is True
+    assert current_period_of(_read_group(db, alice, group)).prorata_unavailable is True
 
     _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 9, 10)))
 
-    assert _read_group(db, alice, group).current_period.prorata_unavailable is False
+    assert current_period_of(_read_group(db, alice, group)).prorata_unavailable is False
 
 
 def test_an_income_waiting_for_a_period_is_not_counted(db, alice, bob, group):
@@ -361,7 +362,7 @@ def test_an_income_waiting_for_a_period_is_not_counted(db, alice, bob, group):
 
     _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 10, 12)))
 
-    assert _read_group(db, alice, group).current_period.prorata_unavailable is True
+    assert current_period_of(_read_group(db, alice, group)).prorata_unavailable is True
 
 
 def _shared_expense(db, user, group, amount, booked_on=date(2026, 9, 12)):
@@ -384,7 +385,7 @@ def test_prorata_balances_follow_the_incomes_of_the_period(db, alice, bob, group
     _allocate(db, bob, group, _transaction(db, bob, amount="1000"), "1000")
     _shared_expense(db, alice, group, "100")
 
-    balances = _balances(_read_group(db, alice, group).current_period)
+    balances = _balances(current_period_of(_read_group(db, alice, group)))
 
     assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
         Decimal("75"), Decimal("25"))
@@ -398,12 +399,12 @@ def test_an_income_allocated_later_changes_the_balances_of_its_period(db, alice,
     _allocate(db, alice, group, _transaction(db, alice, amount="3000"), "3000")
     _shared_expense(db, alice, group, "100")
 
-    before = _balances(_read_group(db, alice, group).current_period)
+    before = _balances(current_period_of(_read_group(db, alice, group)))
     assert (before[alice.public_id].net_amount, before[bob.public_id].net_amount) == (Decimal("0"), Decimal("0"))
 
     _allocate(db, bob, group, _transaction(db, bob, amount="3000"), "3000")
 
-    after = _balances(_read_group(db, alice, group).current_period)
+    after = _balances(current_period_of(_read_group(db, alice, group)))
     assert (after[alice.public_id].net_amount, after[bob.public_id].net_amount) == (Decimal("50"), Decimal("-50"))
 
 
@@ -415,14 +416,14 @@ def test_exclude_policy_follows_the_incomes_of_each_period(db, alice, bob, group
     _shared_expense(db, bob, group, "60")
 
     # Bob has no income in the period: what he paid is left out of the split.
-    balances = _balances(_read_group(db, alice, group).current_period)
+    balances = _balances(current_period_of(_read_group(db, alice, group)))
     assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
         Decimal("100"), Decimal("0"))
     assert (balances[bob.public_id].paid_amount, balances[bob.public_id].net_amount) == (Decimal("0"), Decimal("0"))
 
     # Once he has an income in the period, his payments count: 160 split in two.
     _allocate(db, bob, group, _transaction(db, bob), "1500")
-    balances = _balances(_read_group(db, alice, group).current_period)
+    balances = _balances(current_period_of(_read_group(db, alice, group)))
     assert (balances[alice.public_id].due_amount, balances[alice.public_id].net_amount) == (
         Decimal("80"), Decimal("20"))
     assert (balances[bob.public_id].paid_amount, balances[bob.public_id].net_amount) == (

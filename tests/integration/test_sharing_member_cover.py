@@ -13,6 +13,7 @@ from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
 from app.services.transactions import create_transactions
 from tests.factories import make_account, make_category, make_user
+from tests.sharing_views import current_period_of
 
 TODAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
@@ -83,7 +84,7 @@ def test_a_new_member_joins_the_open_period_under_equal_rules(db, alice, bob, gr
     _join(db, alice, group, bob)
 
     view = _view(db, alice, group)
-    balances = {line.user_public_id: line for line in view.current_period.balances}
+    balances = {line.user_public_id: line for line in current_period_of(view).balances}
     assert (balances[alice.public_id].net_amount, balances[bob.public_id].net_amount) == (
         Decimal("50"), Decimal("-50"))
     assert {share.user_public_id for share in view.current_terms.shares} == {alice.public_id, bob.public_id}
