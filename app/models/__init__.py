@@ -13,7 +13,8 @@ from .account_holder import AccountHolder
 from .recurring import RecurringTransaction, RecurringPosting, RecurrenceUnit
 from .sharing import (
     SharingGroup, SharingGroupMember, SharingTerms, SharingTermsShare, SharingTermsVote,
-    SharingPeriod, SharingPeriodBalance, SharingSettlement, SharingSettlementConfirmation,
+    SharingPeriod, SharingPeriodBalance, SharingSettlement, SharingClosure, SharingClosureConfirmation,
     SharingSplitMode, SharingMemberStatus, SharingTermsStatus,
-    SharingPeriodStatus, SharingSettlementStatus, SharingIncomeAllocation, SharingZeroIncomePolicy,
+    SharingPeriodStatus, SharingSettlementStatus, SharingClosureStatus, SharingRemainderPolicy,
+    SharingIncomeAllocation, SharingZeroIncomePolicy,
 )

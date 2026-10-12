@@ -43,10 +43,23 @@ class SharingPeriodStatus(str, enum.Enum):
 
 
 class SharingSettlementStatus(str, enum.Enum):
-    REQUESTED = "requested"  # debtor asked, creditor must choose account
-    AWAITING_CONFIRMATION = "awaiting_confirmation"
-    CONFIRMED = "confirmed"
+    REQUESTED = "requested"  # the debtor declared the transfer, the creditor must choose the account that received it
+    AWAITING_CONFIRMATION = "awaiting_confirmation"  # the transfer is recorded, the closure waits for its completion
+    CONFIRMED = "confirmed"  # the closure is completed
     CANCELLED = "cancelled"
+
+
+class SharingClosureStatus(str, enum.Enum):
+    PENDING = "pending"  # waiting for the receiving accounts and the confirmations
+    SUSPENDED = "suspended"  # a covered period changed: the confirmations were cleared, a member resumes it
+    COMPLETED = "completed"  # the periods are closed and their balances frozen
+    CANCELLED = "cancelled"
+
+
+class SharingRemainderPolicy(str, enum.Enum):
+    CARRY = "carry"  # what is still due after the transfers moves to the period that follows the closed ones
+    WAIVE = "waive"  # what is still due is forgiven: nothing moves
+
 
 class SharingZeroIncomePolicy(str, enum.Enum):
     REIMBURSE = "reimburse"  # a member without income owes nothing, the others reimburse what they paid
@@ -71,6 +84,8 @@ class SharingGroup(Base):
                                                        order_by="SharingTerms.effective_from")
     periods: Mapped[list["SharingPeriod"]] = relationship(back_populates="group", cascade="all, delete-orphan",
                                                           order_by="SharingPeriod.starts_on")
+    closures: Mapped[list["SharingClosure"]] = relationship(back_populates="group", cascade="all, delete-orphan",
+                                                            order_by="SharingClosure.created_at")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="sharing_group")
     created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_id])
 
@@ -203,6 +218,13 @@ class SharingPeriod(Base):
         ),
         UniqueConstraint("group_id", "id", name="uq_sharing_periods_group_id_id"),
         Index("ix_sharing_periods_group_range", "group_id", "starts_on", "ends_on"),
+        # The closure that claimed the period. MATCH SIMPLE + SET NULL (column): losing the closure frees the
+        # period, never the group.
+        ForeignKeyConstraint(
+            ["group_id", "closure_id"], ["sharing_closures.group_id", "sharing_closures.id"],
+            name="fk_sharing_periods_closure", ondelete="SET NULL (closure_id)", match="SIMPLE",
+        ),
+        Index("ix_sharing_periods_closure_id", "closure_id", postgresql_where=text("closure_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -216,19 +238,34 @@ class SharingPeriod(Base):
         server_default=SharingPeriodStatus.OPEN.value, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closure_id: Mapped[int | None] = mapped_column(nullable=True)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="periods")
     terms: Mapped["SharingTerms"] = relationship(foreign_keys=[terms_id])
     balances: Mapped[list["SharingPeriodBalance"]] = relationship(back_populates="period",
                                                                   cascade="all, delete-orphan")
-    settlements: Mapped[list["SharingSettlement"]] = relationship(back_populates="period")
+    # Only the id is joined: group_id is already shared with `group` (the composite FK checks it in the database).
+    closure: Mapped["SharingClosure | None"] = relationship(
+        back_populates="periods", foreign_keys=[closure_id], primaryjoin="SharingPeriod.closure_id == SharingClosure.id")
 
 
 class SharingPeriodBalance(Base):
-    """Snapshot fixed on closure. Net = paid_amount - due_amount + carried_in_amount (> 0: must receive)."""
+    """
+    Snapshot fixed on closure. Every amount is signed: > 0 means the member must receive.
+
+    net = paid_amount - due_amount + carried_in_amount
+    residual = net - settled_amount = carried_out_amount + waived_amount
+
+    Periods closed together form a chain, oldest first: the residual of each one but the last is carried into the
+    next one. Only the last residual meets the policy of the closure: carried out to the period that follows, or waived.
+    """
     __tablename__ = "sharing_period_balances"
     __table_args__ = (
         UniqueConstraint("period_id", "member_id", name="uq_sharing_period_balances_period_member"),
+        CheckConstraint(
+            "paid_amount - due_amount + carried_in_amount - settled_amount = carried_out_amount + waived_amount",
+            name="ck_sharing_period_balances_residual"),
+        CheckConstraint("carried_out_amount = 0 OR waived_amount = 0", name="ck_sharing_period_balances_one_outcome"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -237,35 +274,90 @@ class SharingPeriodBalance(Base):
                                            nullable=False)
     paid_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     due_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-
-    # net = paid - due + carried_in; résidual = net - settled_amount
     carried_in_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0", nullable=False)
     settled_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0",
                                                     nullable=False)  # received - sent
+    carried_out_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0", nullable=False)
+    waived_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0", nullable=False)
 
     period: Mapped["SharingPeriod"] = relationship(back_populates="balances")
     member: Mapped["SharingGroupMember"] = relationship()
 
 
-class SharingSettlement(Base):
-    """A balance transfer. Amount may differ from suggested_amount (free rounding)."""
-    __tablename__ = "sharing_settlements"
+class SharingClosure(Base):
+    """
+    The members' decision to close a chronological run of past periods together, after the transfers they
+    made outside the application. The periods that belong to it carry its id. Unanimous: it completes when every
+    active member confirmed and every declared transfer has its receiving account. One at a time per group.
+    """
+    __tablename__ = "sharing_closures"
     __table_args__ = (
-        CheckConstraint("from_member_id <> to_member_id", name="ck_sharing_settlements_distinct_members"),
-        CheckConstraint("amount > 0 AND suggested_amount > 0", name="ck_sharing_settlements_positive"),
-        Index("ix_sharing_settlements_period_id", "period_id"),
-        Index("ix_sharing_settlements_transaction_id", "transaction_id", unique=True),
-        CheckConstraint(
-            "status IN ('requested', 'cancelled') OR (to_account_id IS NOT NULL AND transaction_id IS NOT NULL)",
-            name="ck_sharing_settlements_account_when_active"),
-        # Only one demand per debtor/creditor couple and per period
-        Index("uq_sharing_settlements_active_pair", "period_id", "from_member_id", "to_member_id",
-              unique=True, postgresql_where=text("status IN ('requested', 'awaiting_confirmation')")),
+        UniqueConstraint("group_id", "id", name="uq_sharing_closures_group_id_id"),
+        Index("uq_sharing_closures_one_active", "group_id", unique=True,
+              postgresql_where=text("status IN ('pending', 'suspended')")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     public_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False)
-    period_id: Mapped[int] = mapped_column(ForeignKey("sharing_periods.id", ondelete="RESTRICT"), nullable=False)
+    group_id: Mapped[int] = mapped_column(ForeignKey("sharing_groups.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[SharingClosureStatus] = mapped_column(
+        _pg_enum(SharingClosureStatus, "sharing_closure_status"),
+        server_default=SharingClosureStatus.PENDING.value, nullable=False)
+    remainder_policy: Mapped[SharingRemainderPolicy] = mapped_column(
+        _pg_enum(SharingRemainderPolicy, "sharing_remainder_policy"),
+        default=SharingRemainderPolicy.CARRY, server_default=SharingRemainderPolicy.CARRY.value, nullable=False)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
+                                               nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # completed or cancelled
+
+    group: Mapped["SharingGroup"] = relationship(back_populates="closures")
+    created_by: Mapped["SharingGroupMember"] = relationship(foreign_keys=[created_by_id])
+    periods: Mapped[list["SharingPeriod"]] = relationship(
+        back_populates="closure", order_by="SharingPeriod.starts_on", foreign_keys="SharingPeriod.closure_id",
+        primaryjoin="SharingClosure.id == SharingPeriod.closure_id")
+    settlements: Mapped[list["SharingSettlement"]] = relationship(
+        back_populates="closure", cascade="all, delete-orphan", order_by="SharingSettlement.id")
+    confirmations: Mapped[list["SharingClosureConfirmation"]] = relationship(
+        back_populates="closure", cascade="all, delete-orphan")
+
+
+class SharingClosureConfirmation(Base):
+    __tablename__ = "sharing_closure_confirmations"
+    __table_args__ = (
+        UniqueConstraint("closure_id", "member_id", name="uq_sharing_closure_conf_closure_member"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    closure_id: Mapped[int] = mapped_column(ForeignKey("sharing_closures.id", ondelete="CASCADE"), nullable=False)
+    member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
+                                           nullable=False)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                   nullable=False)
+
+    closure: Mapped["SharingClosure"] = relationship(back_populates="confirmations")
+    member: Mapped["SharingGroupMember"] = relationship()
+
+
+class SharingSettlement(Base):
+    """
+    A transfer the debtor made outside the application and declares for a closure. The amount is free (rounding,
+    partial payment, overpayment): what is still due afterwards follows the policy of the closure.
+    """
+    __tablename__ = "sharing_settlements"
+    __table_args__ = (
+        CheckConstraint("from_member_id <> to_member_id", name="ck_sharing_settlements_distinct_members"),
+        CheckConstraint("amount > 0 AND suggested_amount > 0", name="ck_sharing_settlements_positive"),
+        Index("ix_sharing_settlements_closure_id", "closure_id"),
+        Index("ix_sharing_settlements_transaction_id", "transaction_id", unique=True),
+        CheckConstraint(
+            "status IN ('requested', 'cancelled') OR (to_account_id IS NOT NULL AND transaction_id IS NOT NULL)",
+            name="ck_sharing_settlements_account_when_active"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4, unique=True, nullable=False)
+    closure_id: Mapped[int] = mapped_column(ForeignKey("sharing_closures.id", ondelete="CASCADE"), nullable=False)
     from_member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
                                                 nullable=False)
     to_member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
@@ -286,30 +378,10 @@ class SharingSettlement(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    period: Mapped["SharingPeriod"] = relationship(back_populates="settlements")
+    closure: Mapped["SharingClosure"] = relationship(back_populates="settlements")
     from_member: Mapped["SharingGroupMember"] = relationship(foreign_keys=[from_member_id])
     to_member: Mapped["SharingGroupMember"] = relationship(foreign_keys=[to_member_id])
     transaction: Mapped["Transaction | None"] = relationship()
-    confirmations: Mapped[list["SharingSettlementConfirmation"]] = relationship(
-        back_populates="settlement", cascade="all, delete-orphan")
-
-
-class SharingSettlementConfirmation(Base):
-    __tablename__ = "sharing_settlement_confirmations"
-    __table_args__ = (
-        UniqueConstraint("settlement_id", "member_id", name="uq_sharing_settlement_conf_settlement_member"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    settlement_id: Mapped[int] = mapped_column(ForeignKey("sharing_settlements.id", ondelete="CASCADE"),
-                                               nullable=False)
-    member_id: Mapped[int] = mapped_column(ForeignKey("sharing_group_members.id", ondelete="RESTRICT"),
-                                           nullable=False)
-    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
-                                                   nullable=False)
-
-    settlement: Mapped["SharingSettlement"] = relationship(back_populates="confirmations")
-    member: Mapped["SharingGroupMember"] = relationship()
 
 
 class SharingIncomeAllocation(Base):

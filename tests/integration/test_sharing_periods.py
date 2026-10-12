@@ -199,7 +199,7 @@ def test_a_closed_period_is_read_from_its_snapshot(db, alice, group):
     september.status = SharingPeriodStatus.CLOSED
     db.add(SharingPeriodBalance(
         period_id=september.id, member_id=member.id, paid_amount=Decimal("40"), due_amount=Decimal("25"),
-        carried_in_amount=Decimal("1"), settled_amount=Decimal("0")))
+        carried_in_amount=Decimal("1"), settled_amount=Decimal("0"), carried_out_amount=Decimal("16")))
     db.flush()
     db.expire_all()
 
