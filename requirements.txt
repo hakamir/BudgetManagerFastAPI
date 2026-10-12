@@ -6,7 +6,8 @@ psycopg2-binary
 pydantic[email]
 pydantic-settings
 argon2-cffi
-python-jose[cryptography]
+pyjwt
+cryptography
 redis
 python-multipart
 starlette

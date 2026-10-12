@@ -12,7 +12,7 @@
     "@lucide/icons": "^1.31.0",
     "@lucide/vue": "^1.31.0",
     "@tailwindcss/vite": "^4.3.2",
-    "axios": "^1.18.1",
+    "axios": "^1.20.0",
     "pinia": "^3.0.4",
     "vue": "^3.5.38",
     "vue-router": "^5.1.0"

@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt import PyJWTError
 from pydantic import ValidationError
 from redis import Redis
 from sqlalchemy.orm import Session
@@ -41,7 +41,7 @@ def get_current_user(
 
     try:
         payload = decode_access_token(credentials.credentials)
-    except (JWTError, ValidationError):
+    except (ValueError, ValidationError):
         raise unauthorized
 
     jti = payload.jti

@@ -1,7 +1,6 @@
 from datetime import datetime, UTC
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status, Header
-from jose import JWTError
 from redis import Redis
 from sqlalchemy.orm import Session
 from uuid import uuid4
@@ -136,7 +135,7 @@ def logout(
             ttl = max(0, expire - int(datetime.now(UTC).timestamp()))
             if jti and ttl > 0:
                 blacklist_access_token(r, jti, ttl)
-        except JWTError:
+        except ValueError: # from decode_access_token
             pass
 
     if not refresh_token:

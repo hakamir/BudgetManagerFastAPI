@@ -3,7 +3,7 @@ from datetime import datetime, UTC, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from jose import jwt
+import jwt
 
 from app.config import settings
 from app.schemas.token import AccessTokenPayload
@@ -34,10 +34,11 @@ def dummy_verify() -> None:
 def create_access_token(user_id: int) -> str:
     """Create an access token with the user id and expiration time."""
     jti = str(uuid4())
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
-        "exp": datetime.now(UTC) + timedelta(minutes=settings.access_token_expires_minutes),
-        "iat": datetime.now(UTC),
+        "exp": int((now + timedelta(minutes=settings.access_token_expires_minutes)).timestamp()),
+        "iat": int(now.timestamp()),
         "jti": jti,
         "type": "access"
     }
@@ -47,8 +48,11 @@ def create_access_token(user_id: int) -> str:
 
 def decode_access_token(token: str) -> AccessTokenPayload:
     """Decode an access token."""
-    payload = jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
-    return AccessTokenPayload.model_validate(payload)
+    try:
+        payload = jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
+        return AccessTokenPayload.model_validate(payload)
+    except jwt.exceptions.PyJWTError:
+        raise ValueError(f"Invalid token: {token}")
 
 
 def create_refresh_token() -> str:
