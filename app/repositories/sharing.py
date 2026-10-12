@@ -308,6 +308,24 @@ def list_open_periods(db: Session, group_ids: Collection[int]) -> dict[int, list
     return dict(result)
 
 
+def list_periods(db: Session, group_ids: Collection[int]) -> dict[int, list[SharingPeriod]]:
+    """Every period per group id, oldest first, with their balance snapshot and the shares of their rules."""
+    periods = db.scalars(
+        select(SharingPeriod)
+        .where(SharingPeriod.group_id.in_(group_ids))
+        .order_by(SharingPeriod.group_id, SharingPeriod.starts_on)
+        .options(
+            selectinload(SharingPeriod.balances),
+            selectinload(SharingPeriod.terms).selectinload(SharingTerms.shares),
+        )
+    ).all()
+
+    result: defaultdict[int, list[SharingPeriod]] = defaultdict(list)
+    for period in periods:
+        result[period.group_id].append(period)
+    return dict(result)
+
+
 def lock_sharing_group(db: Session, group_id: int) -> None:
     """Serializes with the other writers of the group (rules, votes, period closing)."""
     db.execute(select(SharingGroup.id).where(SharingGroup.id == group_id).with_for_update())

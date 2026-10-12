@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy import select
 
 from app.domain.errors import ConflictError, NotFoundError
-from app.models import SharingPeriod, Transaction, TransactionKind
+from app.models import (
+    SharingGroupMember, SharingPeriod, SharingPeriodBalance, SharingPeriodStatus, Transaction, TransactionKind,
+)
 from app.schemas.sharing import SharingPeriodsWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
@@ -181,3 +183,31 @@ def test_dispatch_sends_one_task_per_group_with_the_same_date(db, group, monkeyp
 
     assert dispatched == len(calls)
     assert (group.id, "2026-10-05") in calls
+
+
+def test_periods_lists_every_period_oldest_first_and_flags_the_current_one(db, alice, group):
+    out = _create(db, alice, group, 2)
+
+    assert [period.starts_on for period in out.periods] == [date(2026, 9, 1), date(2026, 10, 1), date(2026, 11, 1)]
+    assert out.current_period_public_id == _periods(db, group)[0].public_id
+
+
+def test_a_closed_period_is_read_from_its_snapshot(db, alice, group):
+    september = _periods(db, group)[0]
+    member = db.scalars(select(SharingGroupMember).where(
+        SharingGroupMember.group_id == group.id, SharingGroupMember.user_id == alice.id)).one()
+    september.status = SharingPeriodStatus.CLOSED
+    db.add(SharingPeriodBalance(
+        period_id=september.id, member_id=member.id, paid_amount=Decimal("40"), due_amount=Decimal("25"),
+        carried_in_amount=Decimal("1"), settled_amount=Decimal("0")))
+    db.flush()
+    db.expire_all()
+
+    out = sharing_service.get_sharing_group(db, user_id=alice.id, public_id=group.public_id, today=TODAY)
+
+    [closed] = out.periods
+    [line] = closed.balances
+    assert closed.status is SharingPeriodStatus.CLOSED
+    assert (line.paid_amount, line.due_amount, line.carried_in_amount, line.net_amount) == (
+        Decimal("40"), Decimal("25"), Decimal("1"), Decimal("16"))
+    assert out.current_period_public_id == closed.public_id

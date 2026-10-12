@@ -100,3 +100,12 @@ def test_only_a_period_that_has_not_started_can_be_deleted():
     with pytest.raises(ConflictError):
         sharing_domain.ensure_period_deletable(started, TODAY)
     sharing_domain.ensure_period_deletable(future, TODAY)
+
+
+def test_the_period_covering_a_day_is_found_whatever_its_status():
+    september = _period(date(2026, 9, 1), date(2026, 9, 30), status=SharingPeriodStatus.CLOSED)
+    october = _period(date(2026, 10, 1), date(2026, 10, 31))
+
+    assert sharing_domain.pick_period_covering([september, october], date(2026, 9, 30)) is september
+    assert sharing_domain.pick_period_covering([september, october], date(2026, 10, 1)) is october
+    assert sharing_domain.pick_period_covering([september, october], date(2026, 11, 1)) is None

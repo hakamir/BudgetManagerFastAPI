@@ -2,7 +2,8 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.sharing import allocate_total, build_balance_lines
+from app.domain.sharing import BalanceLine, allocate_total, build_balance_lines, build_snapshot_lines
+from app.models import SharingPeriodBalance
 
 D = Decimal
 
@@ -126,3 +127,15 @@ def test_lines_come_out_in_member_id_order():
 
 def test_no_members_and_no_payments_gives_no_lines():
     assert build_balance_lines({}, {}, {}) == {}
+
+
+def test_snapshot_lines_keep_the_frozen_amounts_ordered_by_member():
+    later = SharingPeriodBalance(
+        member_id=3, paid_amount=D("0"), due_amount=D("20"), carried_in_amount=D("0"), settled_amount=D("0"))
+    first = SharingPeriodBalance(
+        member_id=2, paid_amount=D("40"), due_amount=D("25"), carried_in_amount=D("1"), settled_amount=D("3"))
+
+    assert build_snapshot_lines([later, first]) == [
+        BalanceLine(2, D("40"), D("25"), D("1"), D("3"), D("16")),
+        BalanceLine(3, D("0"), D("20"), D("0"), D("0"), D("-20")),
+    ]

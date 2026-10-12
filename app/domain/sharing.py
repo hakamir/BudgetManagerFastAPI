@@ -10,7 +10,7 @@ from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
-    TransactionKind, SharingGroupMember, SharingIncomeAllocation
+    TransactionKind, SharingGroupMember, SharingIncomeAllocation, SharingPeriodBalance
 from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 
 
@@ -519,6 +519,26 @@ def pick_booking_period(open_periods: Sequence[SharingPeriod], booked_on: date) 
     if booked_on < ordered[0].starts_on:
         return ordered[0]
     return None
+
+
+def pick_period_covering(periods: Iterable[SharingPeriod], day: date) -> SharingPeriod | None:
+    """The period whose dates contain `day`, whatever its status (periods of a group never overlap)."""
+    return next((period for period in periods if period.starts_on <= day <= period.ends_on), None)
+
+
+def build_snapshot_lines(balances: Iterable[SharingPeriodBalance]) -> list[BalanceLine]:
+    """Balance lines of a closed period, read as frozen at closure (nothing is recomputed). Net = paid - due + carried_in."""
+    return [
+        BalanceLine(
+            member_id=balance.member_id,
+            paid_amount=balance.paid_amount,
+            due_amount=balance.due_amount,
+            carried_in_amount=balance.carried_in_amount,
+            settled_amount=balance.settled_amount,
+            net_amount=balance.paid_amount - balance.due_amount + balance.carried_in_amount,
+        )
+        for balance in sorted(balances, key=lambda balance: balance.member_id)
+    ]
 
 
 def ensure_payer_has_share(payer_member_id: int, share_member_ids: Iterable[int]) -> None:

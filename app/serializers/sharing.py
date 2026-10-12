@@ -76,32 +76,19 @@ def serialize_sharing_period(
     if period is None or terms is None:
         return None
 
-    weights = sharing_domain.build_split_weights(terms.split_mode, terms.shares, income_by_member)
-    excluded = sharing_domain.build_excluded_member_ids(
-        terms.split_mode, terms.zero_income_policy, terms.shares, income_by_member)
-
     if period.status == SharingPeriodStatus.OPEN:
-        carried_in = {}
-        settled_by_member = {}
+        weights = sharing_domain.build_split_weights(terms.split_mode, terms.shares, income_by_member)
+        excluded = sharing_domain.build_excluded_member_ids(
+            terms.split_mode, terms.zero_income_policy, terms.shares, income_by_member)
+        lines = list(sharing_domain.build_balance_lines(
+            paid_by_member=paid_by_member,
+            weights=weights,
+            carried_in={},
+            excluded=excluded,
+        ).values())
     else:
-        paid_by_member = {
-            balance.member_id: balance.paid_amount for balance in period.balances
-        }
-
-        carried_in = {
-            balance.member_id: balance.carried_in_amount for balance in period.balances
-        }
-        settled_by_member = {
-            balance.member_id: balance.settled_amount for balance in period.balances
-        }
-
-    balances = sharing_domain.build_balance_lines(
-        paid_by_member=paid_by_member,
-        weights=weights,
-        carried_in=carried_in,
-        settled_by_member=settled_by_member,
-        excluded=excluded,
-    )
+        # Frozen at closure: later changes of rules or incomes never move a closed period.
+        lines = sharing_domain.build_snapshot_lines(period.balances)
 
     return SharingPeriodOut(
         public_id=period.public_id,
@@ -110,7 +97,7 @@ def serialize_sharing_period(
         ends_on=period.ends_on,
         closed_at=period.closed_at,
         settled_at=period.settled_at,
-        balances=serialize_sharing_balances(balances.values(), member_public_ids),
+        balances=serialize_sharing_balances(lines, member_public_ids),
         prorata_unavailable=sharing_domain.is_prorata_unavailable(terms.split_mode, terms.shares, income_by_member),
     )
 
@@ -124,6 +111,7 @@ def serialize_sharing_group(
         open_periods: Sequence[SharingPeriod] = (),
         paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]] | None = None,
         income_by_member_by_period: Mapping[int, dict[int, Decimal]] | None = None,
+        periods: Sequence[SharingPeriod] = (),
 ) -> SharingGroupOut:
     member_id_by_user_id = {member.user_id: member.id for member in group.members}
 
@@ -135,6 +123,17 @@ def serialize_sharing_group(
     member_public_ids = sharing_domain.build_member_public_ids(group)
     paid_by_period = paid_by_user_id_by_period or {}
     income_by_period = income_by_member_by_period or {}
+    covering = sharing_domain.pick_period_covering(periods, today)
+
+    def serialize_period(period: SharingPeriod) -> SharingPeriodOut | None:
+        # A period is read with its own rules, not with those in force today.
+        return serialize_sharing_period(
+            period=period,
+            terms=period.terms,
+            paid_by_member=to_member_ids(paid_by_period.get(period.id, {})),
+            income_by_member=income_by_period.get(period.id, {}),
+            member_public_ids=member_public_ids,
+        )
 
     return SharingGroupOut(
         public_id=group.public_id,
@@ -151,7 +150,6 @@ def serialize_sharing_group(
         pending_terms=serialize_sharing_terms(pending_terms),
         upcoming_terms=serialize_sharing_terms(sharing_domain.pick_upcoming_terms(group.terms, today)),
 
-        # A period is read with its own rules, not with those in force today.
         current_period=serialize_sharing_period(
             period=current_period,
             terms=current_period.terms if current_period else None,
@@ -159,16 +157,9 @@ def serialize_sharing_group(
             income_by_member=income_by_period.get(current_period.id, {}) if current_period else {},
             member_public_ids=member_public_ids,
         ),
-        open_periods=[
-            serialize_sharing_period(
-                period=period,
-                terms=period.terms,
-                paid_by_member=to_member_ids(paid_by_period.get(period.id, {})),
-                income_by_member=income_by_period.get(period.id, {}),
-                member_public_ids=member_public_ids,
-            )
-            for period in open_periods
-        ],
+        open_periods=[serialize_period(period) for period in open_periods],
+        current_period_public_id=covering.public_id if covering else None,
+        periods=[serialize_period(period) for period in periods],
     )
 
 
