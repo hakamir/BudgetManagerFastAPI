@@ -49,32 +49,6 @@ def list_accessible_sharing_groups(db: Session, user_id: int) -> Sequence[Sharin
     ).all()
 
 
-def load_current_periods(
-        db: Session,
-        group_ids: Sequence[int],
-        today: date
-) -> dict[int, SharingPeriod]:
-    if not group_ids:
-        return {}
-
-    periods = db.scalars(
-        select(SharingPeriod)
-        .where(
-            SharingPeriod.group_id.in_(group_ids),
-            SharingPeriod.starts_on <= today,
-            SharingPeriod.ends_on >= today,
-        )
-        .options(
-            selectinload(SharingPeriod.balances),
-            selectinload(SharingPeriod.terms),
-        )
-    ).all()
-
-    return {
-        period.group_id: period for period in periods
-    }
-
-
 def load_paid_totals(
         db: Session,
         period_ids: Sequence[int],

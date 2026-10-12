@@ -76,8 +76,6 @@ class SharingGroupOut(BaseModel):
     current_terms: SharingTermsOut | None
     pending_terms: SharingTermsOut | None
     upcoming_terms: SharingTermsOut | None
-    current_period: SharingPeriodOut | None
-    open_periods: list[SharingPeriodOut]  # Unclosed periods, oldest first
     current_period_public_id: UUID | None  # the period covering today, read in `periods`
     periods: list[SharingPeriodOut]  # Every period, oldest first, whatever its status
 

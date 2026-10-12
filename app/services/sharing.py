@@ -41,32 +41,24 @@ def _serialize_groups(
         today: date
 ) -> list[SharingGroupOut]:
     group_ids = [group.id for group in groups]
-    current_periods = sharing_repo.load_current_periods(db, group_ids, today)
-    open_periods = sharing_repo.list_open_periods(db, group_ids)
     periods = sharing_repo.list_periods(db, group_ids)
 
-    # Paid totals are read live for open periods only: a closed period is read from its snapshot.
-    open_ids = {period.id for group_periods in open_periods.values() for period in group_periods}
-    open_ids |= {period.id for period in current_periods.values()}
-    all_ids = {period.id for group_periods in periods.values() for period in group_periods}
-    paid_totals = sharing_repo.load_paid_totals(db, list(open_ids))
-    income_totals = sharing_repo.load_income_totals(db, list(all_ids))
+    # One grouped query each. A closed period is read from its snapshot, its live totals are not used.
+    period_ids = [period.id for group_periods in periods.values() for period in group_periods]
+    paid_totals = sharing_repo.load_paid_totals(db, period_ids)
+    income_totals = sharing_repo.load_income_totals(db, period_ids)
 
-    result = []
-    for group in groups:
-        period = current_periods.get(group.id)
-        result.append(serialize_sharing_group(
+    return [
+        serialize_sharing_group(
             group=group,
-            current_period=period,
-            paid_by_user_id=paid_totals.get(period.id, {}) if period else {},
-            income_by_member_by_period=income_totals,
             today=today,
             current_user_id=user_id,
-            open_periods=open_periods.get(group.id, []),
-            paid_by_user_id_by_period=paid_totals,
             periods=periods.get(group.id, []),
-        ))
-    return result
+            paid_by_user_id_by_period=paid_totals,
+            income_by_member_by_period=income_totals,
+        )
+        for group in groups
+    ]
 
 
 def get_sharing_group(

@@ -104,14 +104,11 @@ def serialize_sharing_period(
 
 def serialize_sharing_group(
         group: SharingGroup,
-        current_period: SharingPeriod | None,
-        paid_by_user_id: dict[int, Decimal],
         today: date,
         current_user_id: int,
-        open_periods: Sequence[SharingPeriod] = (),
+        periods: Sequence[SharingPeriod] = (),
         paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]] | None = None,
         income_by_member_by_period: Mapping[int, dict[int, Decimal]] | None = None,
-        periods: Sequence[SharingPeriod] = (),
 ) -> SharingGroupOut:
     member_id_by_user_id = {member.user_id: member.id for member in group.members}
 
@@ -150,14 +147,6 @@ def serialize_sharing_group(
         pending_terms=serialize_sharing_terms(pending_terms),
         upcoming_terms=serialize_sharing_terms(sharing_domain.pick_upcoming_terms(group.terms, today)),
 
-        current_period=serialize_sharing_period(
-            period=current_period,
-            terms=current_period.terms if current_period else None,
-            paid_by_member=to_member_ids(paid_by_user_id),
-            income_by_member=income_by_period.get(current_period.id, {}) if current_period else {},
-            member_public_ids=member_public_ids,
-        ),
-        open_periods=[serialize_period(period) for period in open_periods],
         current_period_public_id=covering.public_id if covering else None,
         periods=[serialize_period(period) for period in periods],
     )
