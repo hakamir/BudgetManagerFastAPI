@@ -115,7 +115,7 @@ watch(periods, async (list) => {
 
 watch(selectedPeriod, async (period) => {
   if (!period || !group.value) return;
-  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, period, true);
+  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, period, 15, true);
 });
 
 const selectPeriod = (period: SharingPeriodOut) => {

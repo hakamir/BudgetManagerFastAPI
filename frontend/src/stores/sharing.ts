@@ -49,12 +49,15 @@ export const useSharingStore = defineStore("sharing", () => {
     await userSharingGroupInviteRequest(groupPublicId, payload)
   }
 
-  const fetchTransactionsFromPeriod = async (sharingGroupPublicId: string, period: SharingPeriodOut, reset: boolean = false) => {
+  const fetchTransactionsFromPeriod = async (
+    sharingGroupPublicId: string,
+    period: SharingPeriodOut,
+    limit: number = 15,
+    reset: boolean = false) => {
     if (reset) {
-      console.log("reset")
       periodTransactions.value[period.public_id] = {
         items: [],
-        limit: 15,
+        limit,
         offset: 0,
         total: 0,
         loading: false,
@@ -103,6 +106,8 @@ export const useSharingStore = defineStore("sharing", () => {
       .map(group => fetchTransactionsFromPeriod(
         group.public_id,
         group.current_period!,
+        5,
+        true
       ))
     await Promise.all(req)
   }
