@@ -4,7 +4,8 @@ import {
   type SharingGroupOut,
   type SharingGroupWrite, type SharingInviteWrite, type SharingPeriodOut,
   userSharingGroupCreateRequest, userSharingGroupDeleteRequest, userSharingGroupInviteRequest,
-  userSharingGroupsListRequest
+  userSharingGroupLinkTransactionsRequest,
+  userSharingGroupsListRequest, userSharingGroupUnlinkTransactionsRequest
 } from "@api/sharing.ts";
 import {type TransactionOut, userTransactionRequest} from "@api/transaction.ts";
 import {getLocale} from "@utils/locale.ts";
@@ -131,6 +132,28 @@ export const useSharingStore = defineStore("sharing", () => {
     )
   }
 
+  const linkTransactions = async (groupPublicId: string, publicIds: string[]) => {
+    await userSharingGroupLinkTransactionsRequest(groupPublicId, {transaction_public_ids: publicIds})
+  }
+
+  const unlinkTransactions = async (groupPublicId: string, publicIds: string[]) => {
+    await userSharingGroupUnlinkTransactionsRequest(groupPublicId, {transaction_public_ids: publicIds})
+  }
+
+  const linkedTransactions = async (group: SharingGroupOut): Promise<TransactionOut[]> => {
+    const res = await userTransactionRequest({
+      locale: getLocale(),
+      sharingGroupPublicId: group.public_id,
+    });
+    const transactions = res.data.items
+    const me = group.members.find(member => member.is_me);
+
+    // Only returns transactions that are linked to the group and are owned by the user
+    return transactions.filter(
+      transaction => transaction.paid_by_user_public_id === me?.user_public_id
+    )
+  }
+
   return {
     sharingGroups,
     periodTransactions,
@@ -144,5 +167,8 @@ export const useSharingStore = defineStore("sharing", () => {
     isPeriodTransactionLoading,
     hasPeriodTransactions,
     getPeriodTransactions,
+    linkTransactions,
+    unlinkTransactions,
+    linkedTransactions,
   };
 });

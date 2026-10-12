@@ -10,6 +10,8 @@ import {useRouter} from "vue-router";
 import {getLocale} from "@utils/locale.ts";
 import {LoaderCircle} from "@lucide/vue";
 import {formatDate, formatMoney} from "@utils/format.ts";
+import SharingGroupLinkTransactionModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupLinkTransactionModal.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -230,6 +232,27 @@ const getMember = (userPublicId: string | null) => {
 
   return group.value?.members?.find((member) => member.user_public_id === userPublicId);
 };
+
+// --- Link transaction Modal
+const isLinkTransactionsModalOpen = ref(false);
+
+const onLinkTransactions = () => {
+  isLinkTransactionsModalOpen.value = true;
+}
+
+const handleLinkTransactions = async (publicIds: string[]) => {
+  if (!group.value) return;
+  await sharingStore.linkTransactions(group.value.public_id, publicIds)
+  await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+}
+
+const handleUnlinkTransactions = async (publicIds: string[]) => {
+  if (!group.value) return;
+  await sharingStore.unlinkTransactions(group.value.public_id, publicIds)
+  await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+}
 </script>
 
 <template>
@@ -382,16 +405,28 @@ const getMember = (userPublicId: string | null) => {
         <!-- Transactions -->
         <section class="flex min-h-0 flex-1 flex-col gap-3">
           <div class="flex items-center justify-between gap-3">
-            <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-              Transactions
-            </h2>
-            <span
-                v-if="selectedTransactions?.loaded"
-                class="text-xs tabular-nums text-zinc-500"
-            >
+            <div class="flex gap-3 items-center">
+              <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                Transactions
+              </h2>
+              <span
+                  v-if="selectedTransactions?.loaded"
+                  class="text-xs tabular-nums text-zinc-500"
+              >
               {{ selectedTransactions.total }}
               {{ selectedTransactions.total > 1 ? "transactions" : "transaction" }}
             </span>
+            </div>
+            <button
+                @click="onLinkTransactions"
+                class="relative overflow-hidden rounded-full px-5 py-2 text-sm font-medium text-white
+                   bg-linear-to-r from-royalblue-600 to-red-600 shadow-sm transition duration-200
+                   hover:brightness-110"
+            >
+              <span class="relative z-10">Link</span>
+              <span class="mx-2 inline-block h-3.5 w-px translate-y-0.5 bg-white/40"></span>
+              <span class="relative z-10">Unlink</span>
+            </button>
           </div>
 
           <div ref="scrollContainer"
@@ -494,5 +529,9 @@ const getMember = (userPublicId: string | null) => {
     <p v-else class="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
       Loading group...
     </p>
+    <SharingGroupLinkTransactionModal v-model="isLinkTransactionsModalOpen"
+                                      :group="group"
+                                      @link="handleLinkTransactions"
+                                      @unlink="handleUnlinkTransactions"/>
   </div>
 </template>

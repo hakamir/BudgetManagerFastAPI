@@ -11,6 +11,7 @@ import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
 import SlidingTabs from "@components/inputs/SlidingTabs.vue";
 import MobileCategoryFilter from "@components/inputs/MobileCategoryFilter.vue";
+import {getLocale} from "@utils/locale.ts";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
@@ -549,7 +550,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
                   :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
             >
               {{ getTransactionSign(tx) }}{{
-                Math.abs(tx.amount).toLocaleString('en-US', {style: 'currency', currency: tx.currency})
+                Math.abs(tx.amount).toLocaleString(getLocale(), {style: 'currency', currency: tx.currency})
               }}
             </span>
           </div>
