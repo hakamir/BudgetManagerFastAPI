@@ -12,6 +12,10 @@ import {LoaderCircle} from "@lucide/vue";
 import {formatDate, formatMoney} from "@utils/format.ts";
 import SharingGroupLinkTransactionModal
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupLinkTransactionModal.vue";
+import SharingGroupPeriodCard
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupPeriodCard.vue";
+import SharingGroupDeletePeriodModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupDeletePeriodModal.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -120,6 +124,29 @@ const selectPeriod = (period: SharingPeriodOut) => {
   selectedPeriodId.value = period.public_id;
   scrollSelectedPeriodIntoView();
 };
+
+const handleNewPeriod = async () => {
+  if (!group.value) return;
+  await sharingStore.addNewPeriod(group.value.public_id);
+  await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+}
+
+const isDeletePeriodModalOpen = ref(false);
+const selectedPeriodToDelete = ref<SharingPeriodOut | null>(null);
+
+const handleDeletePeriod = (period: SharingPeriodOut) => {
+  isDeletePeriodModalOpen.value = true;
+  selectedPeriodToDelete.value = period;
+}
+
+const onDeletePeriod = async () => {
+  if (!group.value || !selectedPeriodToDelete.value) return;
+  await sharingStore.deletePeriod(group.value.public_id, selectedPeriodToDelete.value.public_id);
+  selectedPeriodToDelete.value = null;
+  await sharingStore.fetchSharingGroups();
+  await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+}
 
 const scrollSelectedPeriodIntoView = () => {
   nextTick(() => {
@@ -310,30 +337,19 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
             ref="periodNavigation"
             class="flex snap-x gap-3 overflow-x-auto pb-2 custom-scrollbar"
         >
-          <button
-              v-for="period in periods"
-              :key="period.public_id"
-              :data-period-id="period.public_id"
-              type="button"
-              @click="selectPeriod(period)"
-              class="min-w-40 shrink-0 snap-start rounded-xl border p-4 text-left transition"
-              :class="selectedPeriodId === period.public_id
-              ? 'border-indigo-500/60 bg-indigo-500/10 ring-1 ring-indigo-500/30'
-              : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-white/10 dark:bg-zinc-900/70 dark:hover:border-white/20'"
-          >
-            <span class="block text-sm font-semibold capitalize text-zinc-900 dark:text-white">
-              {{ formatPeriod(period) }}
-            </span>
-            <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
-              {{ formatDateRange(period) }}
-            </span>
-            <span
-                class="mt-3 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium"
-                :class="statusClass(period.status)"
-            >
-              {{ statusLabel(period.status) }}
-            </span>
-          </button>
+          <div class="flex gap-3 py-3">
+            <template v-for="period in periods" :key="period.public_id">
+              <SharingGroupPeriodCard :period="period"
+                                      :selectedPeriodId="selectedPeriodId"
+                                      :format-period="formatPeriod"
+                                      :format-date-range="formatDateRange"
+                                      :status-class="statusClass"
+                                      :status-label="statusLabel"
+                                      @select="selectPeriod"
+                                      @delete="handleDeletePeriod"/>
+            </template>
+            <SharingGroupPeriodCard new_period @new="handleNewPeriod"/>
+          </div>
         </div>
 
         <p v-else class="text-sm text-zinc-500 dark:text-zinc-400">
@@ -529,5 +545,11 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
                                       :group="group"
                                       @link="handleLinkTransactions"
                                       @unlink="handleUnlinkTransactions"/>
+    <SharingGroupDeletePeriodModal v-if="selectedPeriodToDelete"
+                                   :format-period="formatPeriod"
+                                   v-model="isDeletePeriodModalOpen"
+                                   :period="selectedPeriodToDelete"
+                                   @delete="onDeletePeriod"/>
+
   </div>
 </template>

@@ -4,8 +4,8 @@ import {
   type SharingGroupOut,
   type SharingGroupWrite,
   type SharingInviteWrite,
-  type SharingPeriodOut,
-  userSharingGroupCreateRequest,
+  type SharingPeriodOut, userSharingGroupCreateFuturePeriodsRequest,
+  userSharingGroupCreateRequest, userSharingGroupDeleteFuturePeriodsRequest,
   userSharingGroupDeleteRequest,
   userSharingGroupInviteRequest,
   userSharingGroupLinkTransactionsRequest,
@@ -163,6 +163,14 @@ export const useSharingStore = defineStore("sharing", () => {
     )
   }
 
+  const addNewPeriod = async (groupPublicId: string) => {
+    await userSharingGroupCreateFuturePeriodsRequest(groupPublicId, {count: 1})
+  }
+
+  const deletePeriod = async (groupPublicId: string, periodPublicId: string) => {
+    await userSharingGroupDeleteFuturePeriodsRequest(groupPublicId, periodPublicId);
+  }
+
   return {
     sharingGroups,
     periodTransactions,
@@ -180,5 +188,7 @@ export const useSharingStore = defineStore("sharing", () => {
     linkTransactions,
     unlinkTransactions,
     linkedTransactions,
+    addNewPeriod,
+    deletePeriod,
   };
 });

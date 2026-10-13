@@ -37,9 +37,9 @@ const onDelete = () => {
       max-width="max-w-2xl"
   >
     <div class="flex flex-col gap-3">
-      <div class="flex items-start gap-3 rounded-xl border border-red-200 dark:border-red-900/40
+      <div class="flex items-center gap-3 rounded-xl border border-red-200 dark:border-red-900/40
                     bg-red-50 dark:bg-red-900/10 p-4">
-        <TriangleAlert class-name="text-red-500 shrink-0 mt-0.5"/>
+        <TriangleAlert class="text-red-500 shrink-0 mt-0.5"/>
         <p class="text-sm text-red-700 dark:text-red-300">
           This action cannot be reversed. The sharing group will be permanently deleted.
         </p>
