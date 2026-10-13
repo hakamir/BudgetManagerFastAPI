@@ -36,12 +36,6 @@ class ShareInput:
     weight: Decimal | None = None
 
 
-@dataclass(frozen=True)
-class ShareInput:
-    member_id: int
-    weight: Decimal | None = None
-
-
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
 MAX_PERIODS_PER_BATCH = 24
