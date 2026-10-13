@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping, Sequence, Iterator
+from collections.abc import Iterable, Mapping, Sequence, Iterator, Collection
 from dataclasses import dataclass
 from datetime import date, timedelta, datetime
 from decimal import Decimal
@@ -10,7 +10,8 @@ from dateutil.relativedelta import relativedelta
 
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
-    TransactionKind, SharingGroupMember, SharingIncomeAllocation, SharingPeriodBalance
+    TransactionKind, SharingGroupMember, SharingIncomeAllocation, SharingPeriodBalance, SharingSettlementStatus, \
+    SharingClosureStatus, SharingRemainderPolicy
 from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 
 
@@ -22,6 +23,8 @@ class BalanceLine:
     carried_in_amount: Decimal
     settled_amount: Decimal
     net_amount: Decimal
+    carried_out_amount: Decimal = Decimal("0")  # frozen on closure: what moves to the period that follows
+    waived_amount: Decimal = Decimal("0")  # frozen on closure: what the members forgave
 
 
 @dataclass(frozen=True)
@@ -530,6 +533,8 @@ def build_snapshot_lines(balances: Iterable[SharingPeriodBalance]) -> list[Balan
             carried_in_amount=balance.carried_in_amount,
             settled_amount=balance.settled_amount,
             net_amount=balance.paid_amount - balance.due_amount + balance.carried_in_amount,
+            carried_out_amount=balance.carried_out_amount,
+            waived_amount=balance.waived_amount,
         )
         for balance in sorted(balances, key=lambda balance: balance.member_id)
     ]
@@ -664,3 +669,187 @@ def is_prorata_unavailable(
 ) -> bool:
     """An income_prorata split with no income in the period has nothing to weigh: balances fall back to equal."""
     return mode is SharingSplitMode.INCOME_PRORATA and sum(_member_incomes(shares, incomes).values(), ZERO) <= 0
+
+
+# --- Closures: periods closed together after the members' transfers --------------------------------------------
+
+
+@dataclass(frozen=True)
+class DeclaredTransfer:
+    """A transfer a debtor made outside the application. The amount is free: rounding, part of the debt, overpayment."""
+    from_member_id: int
+    to_member_id: int
+    amount: Decimal
+
+
+def ensure_can_manage_closures(actor_status: SharingMemberStatus, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can close periods")
+
+
+def pick_closure_periods(
+        open_periods: Iterable[SharingPeriod], period_ids: Collection[int], today: date,
+) -> list[SharingPeriod]:
+    """
+    The periods a closure covers, oldest first. They are the oldest open periods of the group, without a gap (closed
+    periods always form a prefix, which keeps `pick_booking_period` right), and each one is over.
+    """
+    wanted = set(period_ids)
+    if not wanted:
+        raise InvalidInputError("A closure covers at least one period")
+
+    ordered = sorted(open_periods, key=lambda period: period.starts_on)
+    if not wanted <= {period.id for period in ordered}:
+        raise ConflictError("Only open periods of the group can be closed")
+
+    covered = ordered[:len(wanted)]
+    if {period.id for period in covered} != wanted:
+        raise ConflictError("Periods are closed oldest first, without a gap")
+    if any(period.ends_on >= today for period in covered):
+        raise ConflictError("A period can only be closed once it is over")
+    return covered
+
+
+def build_closure_lines(
+        period_lines: Sequence[Mapping[int, BalanceLine]],
+        carried_in: Mapping[int, Decimal],
+        transfers: Iterable[DeclaredTransfer],
+        policy: SharingRemainderPolicy,
+) -> list[dict[int, BalanceLine]]:
+    """
+    Frozen lines of the periods closed together, oldest first. `period_lines` are the live lines of each period
+    (paid and due only), `carried_in` what the closed period before the first one carried out.
+
+    The periods form a chain: the residual of each one but the last moves into the next. The transfers belong to
+    the last period. Its residual is carried out to the period that follows, or waived, as the policy says.
+    Every amount is signed (> 0: the member must receive); residual = net - settled = carried_out + waived.
+    """
+    if not period_lines:
+        raise ValueError("A closure covers at least one period")
+
+    settled: dict[int, Decimal] = {}
+    for transfer in transfers:
+        settled[transfer.to_member_id] = settled.get(transfer.to_member_id, ZERO) + transfer.amount
+        settled[transfer.from_member_id] = settled.get(transfer.from_member_id, ZERO) - transfer.amount
+
+    member_ids = sorted(set(carried_in) | set(settled) | {member_id for lines in period_lines for member_id in lines})
+    incoming = {member_id: carried_in.get(member_id, ZERO) for member_id in member_ids}
+
+    closed_periods: list[dict[int, BalanceLine]] = []
+    for index, lines in enumerate(period_lines):
+        is_last = index == len(period_lines) - 1
+        closed: dict[int, BalanceLine] = {}
+
+        for member_id in member_ids:
+            live = lines.get(member_id)
+            paid = live.paid_amount if live else ZERO
+            due = live.due_amount if live else ZERO
+            net = paid - due + incoming[member_id]
+            settled_amount = settled.get(member_id, ZERO) if is_last else ZERO
+            residual = net - settled_amount
+            waived = residual if is_last and policy is SharingRemainderPolicy.WAIVE else ZERO
+
+            closed[member_id] = BalanceLine(
+                member_id=member_id,
+                paid_amount=paid,
+                due_amount=due,
+                carried_in_amount=incoming[member_id],
+                settled_amount=settled_amount,
+                net_amount=net,
+                carried_out_amount=residual - waived,
+                waived_amount=waived,
+            )
+
+        closed_periods.append(closed)
+        incoming = {member_id: line.carried_out_amount for member_id, line in closed.items()}
+
+    if sum((line.carried_out_amount + line.waived_amount for line in closed_periods[-1].values()), ZERO) != ZERO:
+        raise ValueError("The residuals of a closure must add up to zero")
+
+    return closed_periods
+
+
+def build_lot_residuals(
+        period_lines: Sequence[Mapping[int, BalanceLine]], carried_in: Mapping[int, Decimal],
+) -> dict[int, Decimal]:
+    """What each member is owed (> 0) or owes (< 0) after the last period of the lot, before any transfer."""
+    last = build_closure_lines(period_lines, carried_in, [], SharingRemainderPolicy.CARRY)[-1]
+    return {member_id: line.carried_out_amount for member_id, line in last.items()}
+
+
+def build_suggested_transfers(residuals: Mapping[int, Decimal]) -> list[DeclaredTransfer]:
+    """Greedy and deterministic: the biggest debtor pays the biggest creditor, ties by member id (at most n - 1)."""
+    debtors = {member_id: -residual for member_id, residual in residuals.items() if residual < 0}
+    creditors = {member_id: residual for member_id, residual in residuals.items() if residual > 0}
+
+    transfers: list[DeclaredTransfer] = []
+    while debtors and creditors:
+        debtor = min(debtors, key=lambda member_id: (-debtors[member_id], member_id))
+        creditor = min(creditors, key=lambda member_id: (-creditors[member_id], member_id))
+        amount = min(debtors[debtor], creditors[creditor])
+        transfers.append(DeclaredTransfer(debtor, creditor, amount))
+
+        debtors[debtor] -= amount
+        creditors[creditor] -= amount
+        if debtors[debtor] == ZERO:
+            del debtors[debtor]
+        if creditors[creditor] == ZERO:
+            del creditors[creditor]
+
+    return transfers
+
+
+def ensure_transfer_direction(residuals: Mapping[int, Decimal], from_member_id: int, to_member_id: int) -> None:
+    """A transfer goes from a member who owes to a member who is owed. Its amount stays free."""
+    if residuals.get(from_member_id, ZERO) >= ZERO:
+        raise ConflictError("Only a member who owes something can declare a transfer")
+    if residuals.get(to_member_id, ZERO) <= ZERO:
+        raise ConflictError("A transfer goes to a member who is owed something")
+
+
+def pick_suggested_amount(residuals: Mapping[int, Decimal], from_member_id: int, to_member_id: int) -> Decimal:
+    """What the debtor can settle with this creditor: the smaller of what he owes and what the creditor is owed."""
+    return min(-residuals[from_member_id], residuals[to_member_id])
+
+
+def build_carried_in(balances: Iterable[SharingPeriodBalance]) -> dict[int, Decimal]:
+    """What a closed period carried out, by member id: it becomes the carried_in of the period that follows."""
+    return {balance.member_id: balance.carried_out_amount for balance in balances if balance.carried_out_amount != ZERO}
+
+
+def pick_previous_period(periods: Iterable[SharingPeriod], period: SharingPeriod) -> SharingPeriod | None:
+    """The period that ends the day before `period` starts (the periods of a group are contiguous months)."""
+    return next((other for other in periods if other.ends_on == period.starts_on - timedelta(days=1)), None)
+
+
+def ensure_closure_confirmable(status: SharingClosureStatus) -> None:
+    if status is SharingClosureStatus.SUSPENDED:
+        raise ConflictError("The closure is suspended: resume it first")
+    if status is not SharingClosureStatus.PENDING:
+        raise ConflictError("The closure is already decided")
+
+
+def ensure_closure_resumable(status: SharingClosureStatus) -> None:
+    if status is not SharingClosureStatus.SUSPENDED:
+        raise ConflictError("Only a suspended closure can be resumed")
+
+
+def ensure_closure_cancellable(status: SharingClosureStatus) -> None:
+    if status not in (SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED):
+        raise ConflictError("The closure is already decided")
+
+
+def is_closure_ready(
+        active_member_ids: Iterable[int],
+        confirmed_member_ids: Iterable[int],
+        settlement_statuses: Iterable[SharingSettlementStatus],
+) -> bool:
+    """Every active member confirmed, and every declared transfer has the account that received it."""
+    if not set(active_member_ids) <= set(confirmed_member_ids):
+        return False
+    return all(
+        status is SharingSettlementStatus.AWAITING_CONFIRMATION
+        for status in settlement_statuses if status is not SharingSettlementStatus.CANCELLED
+    )
