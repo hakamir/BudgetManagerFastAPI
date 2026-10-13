@@ -6,6 +6,7 @@ import SharingGroupTransactionListPreview
   from "@views/dashboard/shared/components/SharingGroupTransactionListPreview.vue";
 import type {SharingBalanceOut, SharingGroupOut, SharingMemberOut} from "@api/sharing.ts";
 import {useSharingStore} from "@stores/sharing.ts";
+import {computed} from "vue";
 
 const props = defineProps<{
   group: SharingGroupOut
@@ -15,6 +16,7 @@ const props = defineProps<{
 
 const sharingStore = useSharingStore()
 
+const currentPeriod = computed(() => sharingStore.getCurrentPeriod(props.group))
 
 const getMember = (group: SharingGroupOut, userPublicId: string) =>
     group.members.find((member) => member.user_public_id === userPublicId);
@@ -41,9 +43,9 @@ const getBalanceClass = (balance: SharingBalanceOut) => {
   <div class="grid lg:grid-cols-[1.2fr_1fr]">
     <!-- Recent transactions -->
     <div class="border-b border-zinc-200 p-4 lg:border-r lg:border-b-0 dark:border-zinc-800">
-      <template v-if="group.current_period">
+      <template v-if="currentPeriod">
         <SharingGroupTransactionListPreview
-            :transactions="sharingStore.getPeriodTransactions(group.current_period.public_id)"
+            :transactions="sharingStore.getPeriodTransactions(currentPeriod.public_id)"
             :members="group.members"
         />
       </template>
@@ -56,28 +58,28 @@ const getBalanceClass = (balance: SharingBalanceOut) => {
             Current period
           </p>
 
-          <p v-if="group.current_period"
+          <p v-if="currentPeriod"
              class="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">
-            {{ formatDate(group.current_period.starts_on) }}
+            {{ formatDate(currentPeriod.starts_on) }}
             <span class="mx-1">→</span>
-            {{ formatDate(group.current_period.ends_on) }}
+            {{ formatDate(currentPeriod.ends_on) }}
           </p>
         </div>
 
-        <span v-if="group.current_period"
+        <span v-if="currentPeriod"
               class="rounded-full px-2 py-0.5 text-[11px] font-medium"
               :class="{
-                    'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400': group.current_period.status === 'open',
-                    'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400': group.current_period.status === 'closed',
-                    'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400': group.current_period.status === 'settled',
+                    'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400': currentPeriod.status === 'open',
+                    'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400': currentPeriod.status === 'closed',
+                    'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400': currentPeriod.status === 'settled',
                   }">
-              {{ group.current_period.status }}
+              {{ currentPeriod.status }}
             </span>
       </div>
 
-      <template v-if="group.current_period">
+      <template v-if="currentPeriod">
         <div class="divide-y divide-zinc-100 dark:divide-zinc-800">
-          <div v-for="balance in group.current_period.balances"
+          <div v-for="balance in currentPeriod.balances"
                :key="balance.user_public_id"
                class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
             <div class="flex min-w-0 items-center gap-2">

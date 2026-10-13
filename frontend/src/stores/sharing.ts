@@ -2,10 +2,15 @@ import {defineStore} from "pinia";
 import {ref} from "vue";
 import {
   type SharingGroupOut,
-  type SharingGroupWrite, type SharingInviteWrite, type SharingPeriodOut,
-  userSharingGroupCreateRequest, userSharingGroupDeleteRequest, userSharingGroupInviteRequest,
+  type SharingGroupWrite,
+  type SharingInviteWrite,
+  type SharingPeriodOut,
+  userSharingGroupCreateRequest,
+  userSharingGroupDeleteRequest,
+  userSharingGroupInviteRequest,
   userSharingGroupLinkTransactionsRequest,
-  userSharingGroupsListRequest, userSharingGroupUnlinkTransactionsRequest
+  userSharingGroupsListRequest,
+  userSharingGroupUnlinkTransactionsRequest
 } from "@api/sharing.ts";
 import {type TransactionOut, userTransactionRequest} from "@api/transaction.ts";
 import {getLocale} from "@utils/locale.ts";
@@ -102,15 +107,19 @@ export const useSharingStore = defineStore("sharing", () => {
   }
 
   const fetchCurrentPeriodTransactions = async () => {
-    const req = sharingGroups.value
-      .filter(group => group.current_period !== null)
-      .map(group => fetchTransactionsFromPeriod(
-        group.public_id,
-        group.current_period!,
-        5,
-        true
-      ))
+    const req = sharingGroups.value.flatMap(group => {
+      if (group.current_period_public_id === null) return []
+      const period = getCurrentPeriod(group)
+      if (!period) return []
+
+      return [fetchTransactionsFromPeriod(group.public_id, period, 5, true)]
+    })
     await Promise.all(req)
+  }
+
+  const getCurrentPeriod = (group: SharingGroupOut): SharingPeriodOut | undefined => {
+    return group.periods
+      .find(period => period.public_id === group.current_period_public_id)
   }
 
   const isPeriodTransactionLoading = (periodPublicId: string): boolean => {
@@ -164,6 +173,7 @@ export const useSharingStore = defineStore("sharing", () => {
     inviteNewMemberToGroup,
     fetchTransactionsFromPeriod,
     fetchCurrentPeriodTransactions,
+    getCurrentPeriod,
     isPeriodTransactionLoading,
     hasPeriodTransactions,
     getPeriodTransactions,

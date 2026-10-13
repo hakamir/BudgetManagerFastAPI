@@ -82,8 +82,8 @@ export interface SharingGroupOut {
   current_terms: SharingTermsOut | null
   pending_terms: SharingTermsOut | null
   upcoming_terms: SharingTermsOut | null
-  current_period: SharingPeriodOut | null
-  open_periods: SharingPeriodOut[] // Unclosed periods, oldest first
+  current_period_public_id: string | null
+  periods: SharingPeriodOut[]
 }
 
 export interface SharingPeriodsWrite {

@@ -65,14 +65,9 @@ const periodNavigation = ref<HTMLElement | null>(null);
 const periods = computed<SharingPeriodOut[]>(() => {
   if (!group.value) return [];
 
-  const source = group.value.open_periods ?? []; // /!\ WARNING: Must be changed later to also include closed periods
+  const source = group.value.periods ?? [];
 
   const allPeriods = [...source];
-
-  // Include the current period if it isn't already in the list.
-  if (group.value.current_period && !allPeriods.some(p => p.public_id === group.value!.current_period!.public_id)) {
-    allPeriods.push(group.value.current_period);
-  }
 
   return [...new Map(allPeriods.map(p => [p.public_id, p])).values()]
       .sort((a, b) => a.starts_on.localeCompare(b.starts_on));
@@ -96,6 +91,7 @@ const myBalance = computed(() => {
 });
 
 watch(periods, async (list) => {
+      if (!periods || !group.value) return;
       if (!list.length) {
         selectedPeriodId.value = null;
         return;
@@ -104,7 +100,7 @@ watch(periods, async (list) => {
       // Keep the selection if the period still exists.
       if (list.some(p => p.public_id === selectedPeriodId.value)) return;
 
-      const current = group.value?.current_period;
+      const current = sharingStore.getCurrentPeriod(group.value);
       selectedPeriodId.value = current && list.some(p => p.public_id === current.public_id)
           ? current.public_id
           : list[list.length - 1].public_id;
