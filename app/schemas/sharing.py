@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, StringConstraints
 
 from app.models import SharingMemberStatus, SharingPeriodStatus, SharingSplitMode, \
-    SharingTermsStatus, SharingZeroIncomePolicy
+    SharingTermsStatus, SharingZeroIncomePolicy, SharingClosureStatus, SharingRemainderPolicy
 
 
 class SharingMemberOut(BaseModel):
@@ -27,6 +27,8 @@ class SharingBalanceOut(BaseModel):
     carried_in_amount: Decimal
     settled_amount: Decimal
     net_amount: Decimal  # paid - due + carried_in
+    carried_out_amount: Decimal  # closed periods: what moves to the period that follows (> 0: to receive)
+    waived_amount: Decimal  # closed periods: what the members forgave
 
 
 class SharingPeriodOut(BaseModel):
@@ -38,6 +40,7 @@ class SharingPeriodOut(BaseModel):
     settled_at: datetime | None
     balances: list[SharingBalanceOut]  # snapshot if closed, computed live if open
     prorata_unavailable: bool  # income_prorata rules without any income: balances show an equal split
+    closure_public_id: UUID | None  # the closure that claimed the period, in progress or completed
 
 
 class SharingTermsShareOut(BaseModel):
@@ -64,6 +67,42 @@ class SharingTermsOut(BaseModel):
     votes: list[SharingTermsVoteOut]
 
 
+class SharingClosureConfirmationOut(BaseModel):
+    user_public_id: UUID
+    confirmed_at: datetime
+
+
+class SharingClosureResidualOut(BaseModel):
+    user_public_id: UUID
+    amount: Decimal  # > 0: to receive. What is carried to the next period, or waived, once the closure completes
+
+
+class SharingSuggestedTransferOut(BaseModel):
+    from_user_public_id: UUID
+    to_user_public_id: UUID
+    amount: Decimal
+
+
+class SharingClosureOut(BaseModel):
+    public_id: UUID
+    status: SharingClosureStatus
+    remainder_policy: SharingRemainderPolicy
+    created_by_public_id: UUID
+    created_at: datetime
+    decided_at: datetime | None
+    period_public_ids: list[UUID]  # oldest first; empty once cancelled
+    confirmations: list[SharingClosureConfirmationOut]
+    residuals: list[SharingClosureResidualOut]  # in progress: computed live; completed: read from the snapshot
+    suggested_transfers: list[SharingSuggestedTransferOut]  # in progress only
+
+
+class SharingClosureWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    period_public_ids: list[UUID] = Field(min_length=1)
+    remainder_policy: SharingRemainderPolicy = SharingRemainderPolicy.CARRY
+
+
 class SharingGroupOut(BaseModel):
     public_id: UUID
     name: str
@@ -78,6 +117,7 @@ class SharingGroupOut(BaseModel):
     upcoming_terms: SharingTermsOut | None
     current_period_public_id: UUID | None  # the period covering today, read in `periods`
     periods: list[SharingPeriodOut]  # Every period, oldest first, whatever its status
+    closure: SharingClosureOut | None  # the closure in progress, if any
 
 
 class SharingPeriodsWrite(BaseModel):

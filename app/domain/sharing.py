@@ -468,6 +468,20 @@ def resolve_zero_income_policy(
     return requested
 
 
+def build_live_lines(
+        terms: SharingTerms,
+        paid_by_member: Mapping[int, Decimal],
+        income_by_member: Mapping[int, Decimal],
+        carried_in: Mapping[int, Decimal] | None = None,
+) -> dict[int, BalanceLine]:
+    """The lines of an open period, computed with its own rules (never the ones in force today)."""
+    weights = build_split_weights(terms.split_mode, terms.shares, income_by_member)
+    excluded = build_excluded_member_ids(
+        terms.split_mode, terms.zero_income_policy, terms.shares, income_by_member)
+    return build_balance_lines(
+        paid_by_member=paid_by_member, weights=weights, carried_in=carried_in or {}, excluded=excluded)
+
+
 def build_excluded_member_ids(
         mode: SharingSplitMode,
         policy: SharingZeroIncomePolicy,

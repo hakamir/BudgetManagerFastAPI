@@ -5,9 +5,10 @@ from typing import Iterable
 from uuid import UUID
 
 from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPeriod, SharingPeriodStatus, \
-    SharingIncomeAllocation
+    SharingIncomeAllocation, SharingClosure, SharingClosureStatus
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
-    SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut, SharingIncomeAllocationOut
+    SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut, SharingIncomeAllocationOut, SharingClosureOut, \
+    SharingClosureConfirmationOut, SharingClosureResidualOut, SharingSuggestedTransferOut
 
 import app.domain.sharing as sharing_domain
 from app.domain.sharing import BalanceLine
@@ -71,21 +72,15 @@ def serialize_sharing_period(
         terms: SharingTerms | None,
         paid_by_member: dict[int, Decimal],
         income_by_member: Mapping[int, Decimal],
-        member_public_ids: dict[int, UUID]
+        member_public_ids: dict[int, UUID],
+        carried_in: Mapping[int, Decimal] | None = None,
+        closure_public_id: UUID | None = None,
 ) -> SharingPeriodOut | None:
     if period is None or terms is None:
         return None
 
     if period.status == SharingPeriodStatus.OPEN:
-        weights = sharing_domain.build_split_weights(terms.split_mode, terms.shares, income_by_member)
-        excluded = sharing_domain.build_excluded_member_ids(
-            terms.split_mode, terms.zero_income_policy, terms.shares, income_by_member)
-        lines = list(sharing_domain.build_balance_lines(
-            paid_by_member=paid_by_member,
-            weights=weights,
-            carried_in={},
-            excluded=excluded,
-        ).values())
+        lines = list(sharing_domain.build_live_lines(terms, paid_by_member, income_by_member, carried_in).values())
     else:
         # Frozen at closure: later changes of rules or incomes never move a closed period.
         lines = sharing_domain.build_snapshot_lines(period.balances)
@@ -99,7 +94,108 @@ def serialize_sharing_period(
         settled_at=period.settled_at,
         balances=serialize_sharing_balances(lines, member_public_ids),
         prorata_unavailable=sharing_domain.is_prorata_unavailable(terms.split_mode, terms.shares, income_by_member),
+        closure_public_id=closure_public_id,
     )
+
+
+def _to_member_paid(
+        group: SharingGroup, paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]],
+) -> dict[int, dict[int, Decimal]]:
+    member_id_by_user_id = {member.user_id: member.id for member in group.members}
+    return {
+        period_id: {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user.items()}
+        for period_id, paid_by_user in paid_by_user_id_by_period.items()
+    }
+
+
+def _carried_in_of(periods: Sequence[SharingPeriod], period: SharingPeriod) -> dict[int, Decimal]:
+    """What the closed period right before `period` carried out (nothing if that one is still open)."""
+    previous = sharing_domain.pick_previous_period(periods, period)
+    if previous is None or previous.status is SharingPeriodStatus.OPEN:
+        return {}
+    return sharing_domain.build_carried_in(previous.balances)
+
+
+def _closure_residuals(
+        closure: SharingClosure,
+        lot: Sequence[SharingPeriod],
+        periods: Sequence[SharingPeriod],
+        paid_by_member_by_period: Mapping[int, dict[int, Decimal]],
+        income_by_member_by_period: Mapping[int, dict[int, Decimal]],
+) -> dict[int, Decimal]:
+    """By member id: what is carried to the next period or waived. Live while in progress, frozen once completed."""
+    if not lot:
+        return {}
+
+    if closure.status is SharingClosureStatus.COMPLETED:
+        return {balance.member_id: balance.carried_out_amount + balance.waived_amount for balance in lot[-1].balances}
+
+    if closure.status not in (SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED):
+        return {}
+
+    period_lines = [
+        sharing_domain.build_live_lines(
+            period.terms, paid_by_member_by_period.get(period.id, {}), income_by_member_by_period.get(period.id, {}))
+        for period in lot
+    ]
+    last = sharing_domain.build_closure_lines(
+        period_lines, _carried_in_of(periods, lot[0]), [], closure.remainder_policy)[-1]
+    return {member_id: line.carried_out_amount + line.waived_amount for member_id, line in last.items()}
+
+
+def serialize_sharing_closure(
+        closure: SharingClosure,
+        periods: Sequence[SharingPeriod],
+        paid_by_member_by_period: Mapping[int, dict[int, Decimal]],
+        income_by_member_by_period: Mapping[int, dict[int, Decimal]],
+        member_public_ids: dict[int, UUID],
+) -> SharingClosureOut:
+    lot = sorted((period for period in periods if period.closure_id == closure.id), key=lambda p: p.starts_on)
+    residuals = _closure_residuals(closure, lot, periods, paid_by_member_by_period, income_by_member_by_period)
+    in_progress = closure.status in (SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED)
+    suggested = sharing_domain.build_suggested_transfers(residuals) if in_progress else []
+
+    return SharingClosureOut(
+        public_id=closure.public_id,
+        status=closure.status,
+        remainder_policy=closure.remainder_policy,
+        created_by_public_id=member_public_ids[closure.created_by_id],
+        created_at=closure.created_at,
+        decided_at=closure.decided_at,
+        period_public_ids=[period.public_id for period in lot],
+        confirmations=[
+            SharingClosureConfirmationOut(
+                user_public_id=member_public_ids[confirmation.member_id], confirmed_at=confirmation.confirmed_at)
+            for confirmation in sorted(closure.confirmations, key=lambda c: (c.confirmed_at, c.id))
+        ],
+        residuals=[
+            SharingClosureResidualOut(user_public_id=member_public_ids[member_id], amount=amount)
+            for member_id, amount in sorted(residuals.items()) if amount != 0
+        ],
+        suggested_transfers=[
+            SharingSuggestedTransferOut(
+                from_user_public_id=member_public_ids[transfer.from_member_id],
+                to_user_public_id=member_public_ids[transfer.to_member_id],
+                amount=transfer.amount,
+            )
+            for transfer in suggested
+        ],
+    )
+
+
+def serialize_sharing_closures(
+        group: SharingGroup,
+        closures: Sequence[SharingClosure],
+        periods: Sequence[SharingPeriod],
+        paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]] | None = None,
+        income_by_member_by_period: Mapping[int, dict[int, Decimal]] | None = None,
+) -> list[SharingClosureOut]:
+    member_public_ids = sharing_domain.build_member_public_ids(group)
+    paid_by_member = _to_member_paid(group, paid_by_user_id_by_period or {})
+    return [
+        serialize_sharing_closure(closure, periods, paid_by_member, income_by_member_by_period or {}, member_public_ids)
+        for closure in closures
+    ]
 
 
 def serialize_sharing_group(
@@ -107,29 +203,30 @@ def serialize_sharing_group(
         today: date,
         current_user_id: int,
         periods: Sequence[SharingPeriod] = (),
+        closures: Sequence[SharingClosure] = (),
         paid_by_user_id_by_period: Mapping[int, dict[int, Decimal]] | None = None,
         income_by_member_by_period: Mapping[int, dict[int, Decimal]] | None = None,
 ) -> SharingGroupOut:
-    member_id_by_user_id = {member.user_id: member.id for member in group.members}
-
-    def to_member_ids(paid_by_user: Mapping[int, Decimal]) -> dict[int, Decimal]:
-        return {member_id_by_user_id[user_id]: amount for user_id, amount in paid_by_user.items()}
-
     current_terms = sharing_domain.pick_current_terms(group.terms, today)
     pending_terms = sharing_domain.pick_pending_terms(group.terms)
     member_public_ids = sharing_domain.build_member_public_ids(group)
-    paid_by_period = paid_by_user_id_by_period or {}
+    paid_by_member = _to_member_paid(group, paid_by_user_id_by_period or {})
     income_by_period = income_by_member_by_period or {}
     covering = sharing_domain.pick_period_covering(periods, today)
+    closure_public_ids = {closure.id: closure.public_id for closure in closures}
+    in_progress = next((closure for closure in closures if closure.status in (
+        SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED)), None)
 
     def serialize_period(period: SharingPeriod) -> SharingPeriodOut | None:
         # A period is read with its own rules, not with those in force today.
         return serialize_sharing_period(
             period=period,
             terms=period.terms,
-            paid_by_member=to_member_ids(paid_by_period.get(period.id, {})),
+            paid_by_member=paid_by_member.get(period.id, {}),
             income_by_member=income_by_period.get(period.id, {}),
             member_public_ids=member_public_ids,
+            carried_in=_carried_in_of(periods, period),
+            closure_public_id=closure_public_ids.get(period.closure_id),
         )
 
     return SharingGroupOut(
@@ -149,6 +246,10 @@ def serialize_sharing_group(
 
         current_period_public_id=covering.public_id if covering else None,
         periods=[serialize_period(period) for period in periods],
+        closure=(
+            serialize_sharing_closure(in_progress, periods, paid_by_member, income_by_period, member_public_ids)
+            if in_progress else None
+        ),
     )
 
 
@@ -164,6 +265,8 @@ def serialize_sharing_balances(
             carried_in_amount=balance.carried_in_amount,
             settled_amount=balance.settled_amount,
             net_amount=balance.net_amount,
+            carried_out_amount=balance.carried_out_amount,
+            waived_amount=balance.waived_amount,
         ) for balance in balances
     ]
 

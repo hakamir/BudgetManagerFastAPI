@@ -42,6 +42,7 @@ def _serialize_groups(
 ) -> list[SharingGroupOut]:
     group_ids = [group.id for group in groups]
     periods = sharing_repo.list_periods(db, group_ids)
+    closures = sharing_repo.list_closures(db, group_ids)
 
     # One grouped query each. A closed period is read from its snapshot, its live totals are not used.
     period_ids = [period.id for group_periods in periods.values() for period in group_periods]
@@ -56,6 +57,7 @@ def _serialize_groups(
             periods=periods.get(group.id, []),
             paid_by_user_id_by_period=paid_totals,
             income_by_member_by_period=income_totals,
+            closures=closures.get(group.id, []),
         )
         for group in groups
     ]

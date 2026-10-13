@@ -12,7 +12,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
-    RecurringTransaction
+    RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -265,6 +265,55 @@ def get_accessible_sharing_groups(
     if len(groups) != len(set(public_ids)):
         raise NotFoundError("Sharing group not found")
     return groups
+
+
+def list_closures(db: Session, group_ids: Collection[int]) -> dict[int, list[SharingClosure]]:
+    """Every closure per group id, oldest first, with their confirmations."""
+    closures = db.scalars(
+        select(SharingClosure)
+        .where(SharingClosure.group_id.in_(group_ids))
+        .order_by(SharingClosure.group_id, SharingClosure.created_at, SharingClosure.id)
+        .options(selectinload(SharingClosure.confirmations))
+    ).all()
+
+    result: defaultdict[int, list[SharingClosure]] = defaultdict(list)
+    for closure in closures:
+        result[closure.group_id].append(closure)
+    return dict(result)
+
+
+def find_group_closure(db: Session, group_id: int, public_id: UUID) -> SharingClosure | None:
+    return db.scalar(
+        select(SharingClosure)
+        .where(SharingClosure.group_id == group_id, SharingClosure.public_id == public_id)
+        .options(selectinload(SharingClosure.confirmations), selectinload(SharingClosure.settlements))
+    )
+
+
+def find_active_closure(db: Session, group_id: int) -> SharingClosure | None:
+    """The closure in progress (at most one per group, the database enforces it)."""
+    return db.scalar(
+        select(SharingClosure)
+        .where(
+            SharingClosure.group_id == group_id,
+            SharingClosure.status.in_((SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED)),
+        )
+        .options(selectinload(SharingClosure.confirmations), selectinload(SharingClosure.settlements))
+    )
+
+
+def add_closure(
+        db: Session, *, group_id: int, created_by_id: int, remainder_policy: SharingRemainderPolicy,
+) -> SharingClosure:
+    closure = SharingClosure(group_id=group_id, created_by_id=created_by_id, remainder_policy=remainder_policy)
+    db.add(closure)
+    db.flush()
+    return closure
+
+
+def release_closure_periods(db: Session, closure_id: int) -> None:
+    """A canceled closure keeps no period: they are free to be claimed by the next one."""
+    db.execute(update(SharingPeriod).where(SharingPeriod.closure_id == closure_id).values(closure_id=None))
 
 
 def list_open_periods(db: Session, group_ids: Collection[int]) -> dict[int, list[SharingPeriod]]:

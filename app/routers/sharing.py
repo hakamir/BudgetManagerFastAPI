@@ -12,7 +12,9 @@ from app.services.sharing import list_sharing_groups, create_sharing_group, invi
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
-    SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite
+    SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite, \
+    SharingClosureWrite, SharingClosureOut
+from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -210,4 +212,50 @@ def delete_user_future_period(
 ) -> SharingGroupOut:
     return delete_future_period(
         db=db, user_id=current_user.id, group_public_id=public_id, period_public_id=period_public_id,
+    )
+
+
+@router.post("/groups/{public_id}/closures", response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED)
+def create_user_closure(
+        public_id: UUID,
+        payload: SharingClosureWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return create_closure(db=db, user_id=current_user.id, group_public_id=public_id, payload=payload)
+
+
+@router.get("/groups/{public_id}/closures", response_model=list[SharingClosureOut])
+def list_user_closures(
+        public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> list[SharingClosureOut]:
+    return list_closures(db=db, user_id=current_user.id, group_public_id=public_id)
+
+
+@router.post(
+    "/groups/{public_id}/closures/{closure_public_id}/confirmations",
+    response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED,
+)
+def confirm_user_closure(
+        public_id: UUID,
+        closure_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return confirm_closure(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
+    )
+
+
+@router.delete("/groups/{public_id}/closures/{closure_public_id}", response_model=SharingGroupOut)
+def cancel_user_closure(
+        public_id: UUID,
+        closure_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return cancel_closure(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
     )
