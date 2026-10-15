@@ -369,8 +369,13 @@ class SharingSettlement(Base):
         server_default=SharingSettlementStatus.REQUESTED.value, nullable=False)
     from_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
     to_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=True)
-    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"),
+
+    # SET NULL: a canceled settlement leaves an ordinary transaction that its owners may delete. A live one is
+    # locked by the application, and the CHECK above refuses a live settlement without its transaction.
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"),
                                                        nullable=True)
+    transferred_on: Mapped[date] = mapped_column(Date, nullable=False)  # the date on the members' bank accounts
+
     from_account: Mapped["Account"] = relationship(foreign_keys=[from_account_id])
     to_account: Mapped["Account | None"] = relationship(foreign_keys=[to_account_id])
 

@@ -127,6 +127,8 @@ class TransactionOut(BaseModel):
     recurring_transaction: RecurringTransactionSummary | None = None
 
     sharing_group_public_id: UUID | None = None
+    # Transfers only: the sharing settlement this transfer records. Such a transfer cannot be changed.
+    sharing_settlement_public_id: UUID | None = None
     paid_by_user_public_id: UUID | None = None
     # Incomes only: the part of this income counted in the income_prorata split of each group.
     sharing_income_allocations: list[IncomeAllocationSummary] = Field(default_factory=list)

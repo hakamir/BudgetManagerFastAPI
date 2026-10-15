@@ -1,15 +1,16 @@
 import random
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
 import app.domain.sharing as sharing_domain
-from app.domain.errors import ConflictError, InvalidInputError
+from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from app.domain.sharing import BalanceLine, DeclaredTransfer
 from app.models import (
     SharingClosureStatus, SharingMemberStatus, SharingPeriod, SharingPeriodBalance, SharingPeriodStatus,
-    SharingRemainderPolicy, SharingSettlementStatus,
+    SharingRemainderPolicy, SharingSettlementStatus, SharingSettlement,
 )
 
 D = Decimal
@@ -343,3 +344,95 @@ CANCELLED = SharingSettlementStatus.CANCELLED
 ])
 def test_a_closure_is_ready_when_everybody_confirmed_and_every_transfer_has_its_account(confirmed, statuses, expected):
     assert sharing_domain.is_closure_ready([1, 2], confirmed, statuses) is expected
+
+
+def settlement(from_member_id, to_member_id, amount, status=AWAITING):
+    return SharingSettlement(
+        from_member_id=from_member_id, to_member_id=to_member_id, amount=D(amount), status=status)
+
+
+def test_the_declared_transfers_are_the_ones_that_were_not_cancelled():
+    settlements = [
+        settlement(BOB, ALICE, "30"),
+        settlement(BOB, ALICE, "10", REQUESTED),
+        settlement(CLARA, ALICE, "99", CANCELLED),
+    ]
+
+    assert sharing_domain.build_declared_transfers(settlements) == [
+        DeclaredTransfer(BOB, ALICE, D("30")), DeclaredTransfer(BOB, ALICE, D("10"))]
+
+
+def test_residuals_follow_the_declared_transfers():
+    lines = [pair("100", "50")]
+
+    assert sharing_domain.build_lot_residuals(lines, {}, [DeclaredTransfer(BOB, ALICE, D("30"))]) == {
+        ALICE: D("20"), BOB: D("-20")}
+    assert sharing_domain.build_lot_residuals(lines, {}, [DeclaredTransfer(BOB, ALICE, D("60"))]) == {
+        ALICE: D("-10"), BOB: D("10")}
+
+
+@pytest.mark.parametrize("status", [
+    SharingClosureStatus.SUSPENDED, SharingClosureStatus.COMPLETED, SharingClosureStatus.CANCELLED,
+])
+def test_transfers_change_only_while_the_closure_is_pending(status):
+    with pytest.raises(ConflictError):
+        sharing_domain.ensure_closure_editable(status)
+
+    sharing_domain.ensure_closure_editable(SharingClosureStatus.PENDING)
+
+
+class _Member:
+    def __init__(self, member_id, public_id, status=SharingMemberStatus.ACTIVE):
+        self.id = member_id
+        self.status = status
+        self.user = type("User", (), {"public_id": public_id})()
+
+
+def test_an_active_member_is_found_by_the_public_id_of_his_user():
+    alice, bob, left = uuid4(), uuid4(), uuid4()
+    members = [_Member(1, alice), _Member(2, bob), _Member(3, left, SharingMemberStatus.LEFT)]
+
+    assert sharing_domain.pick_active_member_by_public_id(members, bob).id == 2
+    with pytest.raises(NotFoundError):
+        sharing_domain.pick_active_member_by_public_id(members, left)
+    with pytest.raises(NotFoundError):
+        sharing_domain.pick_active_member_by_public_id(members, uuid4())
+
+
+def test_a_transfer_is_dated_up_to_today():
+    sharing_domain.ensure_transfer_date(date(2026, 10, 5), date(2026, 10, 5))
+    sharing_domain.ensure_transfer_date(date(2026, 9, 1), date(2026, 10, 5))
+    with pytest.raises(InvalidInputError):
+        sharing_domain.ensure_transfer_date(date(2026, 10, 6), date(2026, 10, 5))
+
+
+@pytest.mark.parametrize("status", [AWAITING, SharingSettlementStatus.CONFIRMED, CANCELLED])
+def test_only_a_requested_transfer_awaits_its_account(status):
+    with pytest.raises(ConflictError, match="already accepted"):
+        sharing_domain.ensure_transfer_awaiting_account(status)
+
+    sharing_domain.ensure_transfer_awaiting_account(REQUESTED)
+
+
+def test_the_receiver_accepts_and_the_declarer_withdraws():
+    sharing_domain.ensure_transfer_receiver(ALICE, ALICE)
+    sharing_domain.ensure_transfer_declarer(BOB, BOB)
+    with pytest.raises(ConflictError, match="receives"):
+        sharing_domain.ensure_transfer_receiver(ALICE, BOB)
+    with pytest.raises(ConflictError, match="declared"):
+        sharing_domain.ensure_transfer_declarer(BOB, ALICE)
+
+
+def test_a_transfer_needs_two_different_accounts():
+    sharing_domain.ensure_distinct_accounts(1, 2)
+    with pytest.raises(ConflictError):
+        sharing_domain.ensure_distinct_accounts(1, 1)
+
+
+def test_the_label_and_the_description_of_a_settlement_transfer():
+    september = period(1, date(2026, 9, 1), date(2026, 9, 30))
+    october = period(2, date(2026, 10, 1), date(2026, 10, 31))
+
+    assert sharing_domain.build_settlement_label("Home") == "Settlement – Home"
+    assert len(sharing_domain.build_settlement_label("x" * 200)) == 120
+    assert sharing_domain.build_settlement_description([october, september]) == "Periods 2026-09, 2026-10"

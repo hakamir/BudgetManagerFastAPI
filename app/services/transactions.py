@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
+from app.domain.errors import ConflictError
 from app.domain.ledger import ensure_kind_matches_group_type, posting_amounts, transfer_amounts
 from app.domain.transaction_search import parse_search_terms
 import app.domain.sharing as sharing_domain
@@ -131,6 +132,12 @@ def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
         sharing_domain.ensure_sharing_period_open(status)
 
 
+def _ensure_not_a_settlement(transaction: Transaction) -> None:
+    """The transfer that records a sharing settlement is part of a closure: it is not edited or deleted on its own."""
+    if transaction.sharing_settlement is not None:
+        raise ConflictError("A transfer that settles a sharing group cannot be changed")
+
+
 def _lock_income_allocations(db: Session, user_id: int, transaction: Transaction) -> list[SharingIncomeAllocation]:
     """
     Locks the groups an income feeds (ascending ids), then its own row, always in that order: the allocation
@@ -251,12 +258,13 @@ def search_transactions(
 
     return TransactionSearchResponse(
         locale=locale, query=q, total=total, limit=limit, offset=offset,
-        items=[serialize_search_result(transaction, locale, matched) for transaction, matched in page],
+        items=[serialize_search_result(transaction, locale, matched, user_id) for transaction, matched in page],
     )
 
 
 def get_transaction(db: Session, user_id: int, public_id: UUID, locale: str) -> TransactionOut:
-    return serialize_transaction(transaction_repo.get_accessible_transaction(db, user_id, public_id), locale)
+    return serialize_transaction(
+        transaction_repo.get_accessible_transaction(db, user_id, public_id), locale, viewer_user_id=user_id)
 
 
 def create_transactions(
@@ -308,6 +316,7 @@ def update_transaction(
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     today = today or date.today()
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
+    _ensure_not_a_settlement(transaction)
     _ensure_sharing_unlocked(db, transaction)
     allocations = _lock_income_allocations(db, user_id, transaction)
     sharing_domain.ensure_income_allocations_still_valid(
@@ -333,11 +342,12 @@ def update_transaction(
 
     db.commit()
     db.refresh(transaction)
-    return serialize_transaction(transaction, locale)
+    return serialize_transaction(transaction, locale, viewer_user_id=user_id)
 
 
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
+    _ensure_not_a_settlement(transaction)
     _ensure_sharing_unlocked(db, transaction)
     _lock_income_allocations(db, user_id, transaction)
     db.delete(transaction)

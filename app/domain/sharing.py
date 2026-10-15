@@ -11,7 +11,7 @@ from dateutil.relativedelta import relativedelta
 from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, SharingTermsShare, SharingGroup, \
     SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
     TransactionKind, SharingGroupMember, SharingIncomeAllocation, SharingPeriodBalance, SharingSettlementStatus, \
-    SharingClosureStatus, SharingRemainderPolicy
+    SharingClosureStatus, SharingRemainderPolicy, SharingSettlement
 from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
 
 
@@ -786,11 +786,21 @@ def build_closure_lines(
 
 
 def build_lot_residuals(
-        period_lines: Sequence[Mapping[int, BalanceLine]], carried_in: Mapping[int, Decimal],
+        period_lines: Sequence[Mapping[int, BalanceLine]],
+        carried_in: Mapping[int, Decimal],
+        transfers: Iterable[DeclaredTransfer] = (),
 ) -> dict[int, Decimal]:
-    """What each member is owed (> 0) or owes (< 0) after the last period of the lot, before any transfer."""
-    last = build_closure_lines(period_lines, carried_in, [], SharingRemainderPolicy.CARRY)[-1]
+    """What each member is owed (> 0) or owes (< 0) after the last period of the lot and the transfers so far."""
+    last = build_closure_lines(period_lines, carried_in, transfers, SharingRemainderPolicy.CARRY)[-1]
     return {member_id: line.carried_out_amount for member_id, line in last.items()}
+
+
+def build_declared_transfers(settlements: Iterable[SharingSettlement]) -> list[DeclaredTransfer]:
+    """The transfers a closure counts: every one that was not cancelled, accepted or not."""
+    return [
+        DeclaredTransfer(settlement.from_member_id, settlement.to_member_id, settlement.amount)
+        for settlement in settlements if settlement.status is not SharingSettlementStatus.CANCELLED
+    ]
 
 
 def build_suggested_transfers(residuals: Mapping[int, Decimal]) -> list[DeclaredTransfer]:
@@ -867,3 +877,53 @@ def is_closure_ready(
         status is SharingSettlementStatus.AWAITING_CONFIRMATION
         for status in settlement_statuses if status is not SharingSettlementStatus.CANCELLED
     )
+
+
+def ensure_closure_editable(status: SharingClosureStatus) -> None:
+    """Transfers are declared, withdrawn and accepted while the closure is pending."""
+    ensure_closure_confirmable(status)
+
+
+def pick_active_member_by_public_id(members: Iterable[SharingGroupMember], user_public_id: UUID) -> SharingGroupMember:
+    member = next((
+        member for member in members
+        if member.status is SharingMemberStatus.ACTIVE and member.user.public_id == user_public_id
+    ), None)
+    if member is None:
+        raise NotFoundError("Sharing member not found")
+    return member
+
+
+def ensure_transfer_date(transferred_on: date, today: date) -> None:
+    """A transfer is declared once it was made: its date is the one on the members' bank accounts."""
+    if transferred_on > today:
+        raise InvalidInputError("A transfer cannot be dated in the future")
+
+
+def ensure_transfer_awaiting_account(status: SharingSettlementStatus) -> None:
+    if status is not SharingSettlementStatus.REQUESTED:
+        raise ConflictError("The transfer was already accepted or cancelled")
+
+
+def ensure_transfer_receiver(to_member_id: int, actor_member_id: int) -> None:
+    if to_member_id != actor_member_id:
+        raise ConflictError("Only the member who receives a transfer can accept it")
+
+
+def ensure_transfer_declarer(from_member_id: int, actor_member_id: int) -> None:
+    if from_member_id != actor_member_id:
+        raise ConflictError("Only the member who declared a transfer can withdraw it")
+
+
+def ensure_distinct_accounts(from_account_id: int, to_account_id: int) -> None:
+    if from_account_id == to_account_id:
+        raise ConflictError("A transfer goes from one account to another")
+
+
+def build_settlement_label(group_name: str) -> str:
+    return f"Settlement – {group_name}"[:120]
+
+
+def build_settlement_description(periods: Iterable[SharingPeriod]) -> str:
+    months = ", ".join(f"{period.starts_on:%Y-%m}" for period in sorted(periods, key=lambda p: p.starts_on))
+    return f"Periods {months}"[:255]

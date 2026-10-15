@@ -38,8 +38,13 @@ def decompose_postings(transaction: Transaction) -> PostingLegs:
 
 
 def _hides_account(transaction: Transaction, account: Account, viewer_user_id: int | None) -> bool:
-    """A group member who holds no account of a shared expense sees what was paid, not where from."""
-    if viewer_user_id is None or transaction.sharing_group_id is None:
+    """
+    A group member who holds no account of a shared expense sees what was paid, not where from. The same goes for
+    the transfer of a settlement: each member sees his own account, never the other member's.
+    """
+    if viewer_user_id is None:
+        return False
+    if transaction.sharing_group_id is None and transaction.sharing_settlement is None:
         return False
     return all(holder.user_id != viewer_user_id for holder in account.holders)
 
@@ -60,11 +65,16 @@ def serialize_transaction(transaction: Transaction, locale: str, viewer_user_id:
         category=serialize_category(legs.category, locale) if legs.category else None,
         account=None if _hides_account(transaction, legs.account, viewer_user_id)
         else serialize_account_item(legs.account),
-        counterparty_account=serialize_account_item(legs.counterparty_account) if legs.counterparty_account else None,
+        counterparty_account=(
+            None if legs.counterparty_account is None or _hides_account(transaction, legs.counterparty_account,
+                                                                        viewer_user_id)
+            else serialize_account_item(legs.counterparty_account)
+        ),
         recurring_transaction=(
             RecurringTransactionSummary(public_id=recurring.public_id, label=recurring.label) if recurring else None
         ),
         sharing_group_public_id=transaction.sharing_group.public_id if transaction.sharing_group else None,
+        sharing_settlement_public_id=transaction.sharing_settlement.public_id if transaction.sharing_settlement else None,
         paid_by_user_public_id=payer.public_id if payer else None,
         sharing_income_allocations=[
             IncomeAllocationSummary(group_public_id=allocation.group.public_id, amount=allocation.amount)
@@ -85,7 +95,8 @@ def serialize_search_result(
         transaction: Transaction,
         locale: str,
         matched_fields: list[SearchMatchField],
+        viewer_user_id: int | None = None,
 ) -> TransactionSearchResultOut:
     return TransactionSearchResultOut(
-        **serialize_transaction(transaction, locale).model_dump(), matched_fields=matched_fields,
+        **serialize_transaction(transaction, locale, viewer_user_id).model_dump(), matched_fields=matched_fields,
     )

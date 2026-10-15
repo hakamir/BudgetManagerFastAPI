@@ -6,7 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, StringConstraints
 
 from app.models import SharingMemberStatus, SharingPeriodStatus, SharingSplitMode, \
-    SharingTermsStatus, SharingZeroIncomePolicy, SharingClosureStatus, SharingRemainderPolicy
+    SharingTermsStatus, SharingZeroIncomePolicy, SharingClosureStatus, SharingRemainderPolicy, SharingSettlementStatus
+from app.schemas.account import AccountItemOut
 
 
 class SharingMemberOut(BaseModel):
@@ -83,6 +84,21 @@ class SharingSuggestedTransferOut(BaseModel):
     amount: Decimal
 
 
+class SharingTransferOut(BaseModel):
+    public_id: UUID
+    status: SharingSettlementStatus
+    from_user_public_id: UUID
+    to_user_public_id: UUID
+    amount: Decimal  # free: rounding, a part of the debt, even more than what is owed
+    suggested_amount: Decimal  # what the debtor owed to this member when he declared it
+    transferred_on: date  # the date on the members' bank accounts
+    from_account: AccountItemOut | None  # only the member who sent the transfer sees it
+    to_account: AccountItemOut | None  # only the member who received it sees it, once he accepted
+    transaction_public_id: UUID | None  # the transfer in the members' accounts, once accepted
+    created_at: datetime
+    confirmed_at: datetime | None
+
+
 class SharingClosureOut(BaseModel):
     public_id: UUID
     status: SharingClosureStatus
@@ -94,6 +110,23 @@ class SharingClosureOut(BaseModel):
     confirmations: list[SharingClosureConfirmationOut]
     residuals: list[SharingClosureResidualOut]  # in progress: computed live; completed: read from the snapshot
     suggested_transfers: list[SharingSuggestedTransferOut]  # in progress only
+    transfers: list[SharingTransferOut]  # declared by the debtors, cancelled ones included
+
+
+class SharingTransferWrite(BaseModel):
+    """A transfer the debtor already made: its amount and date are the ones of his bank."""
+    model_config = {"extra": "forbid"}
+
+    to_user_public_id: UUID
+    from_account_public_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    transferred_on: date
+
+
+class SharingTransferAcceptWrite(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    to_account_public_id: UUID  # the account of the receiving member that got the transfer
 
 
 class SharingClosureWrite(BaseModel):
@@ -101,6 +134,7 @@ class SharingClosureWrite(BaseModel):
 
     period_public_ids: list[UUID] = Field(min_length=1)
     remainder_policy: SharingRemainderPolicy = SharingRemainderPolicy.CARRY
+    transfers: list[SharingTransferWrite] = Field(default_factory=list)  # the creator's own transfers
 
 
 class SharingGroupOut(BaseModel):

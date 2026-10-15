@@ -106,6 +106,10 @@ class Transaction(Base):
     sharing_group: Mapped["SharingGroup | None"] = relationship(back_populates="transactions")
     sharing_income_allocations: Mapped[list["SharingIncomeAllocation"]] = relationship(
         back_populates="transaction", cascade="all, delete-orphan", passive_deletes=True)
+    # The settlement this transfer records, unless it was canceled: it is then an ordinary transaction again.
+    sharing_settlement: Mapped["SharingSettlement | None"] = relationship(
+        primaryjoin="and_(Transaction.id == SharingSettlement.transaction_id, SharingSettlement.status != 'cancelled')",
+        foreign_keys="SharingSettlement.transaction_id", viewonly=True, uselist=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),

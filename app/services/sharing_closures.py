@@ -1,16 +1,23 @@
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 import app.domain.sharing as sharing_domain
+import app.repositories.accounts as accounts_repo
 import app.repositories.sharing as sharing_repo
 from app.domain.errors import ConflictError, NotFoundError
+from app.domain.ledger import transfer_amounts
 from app.models import (
-    SharingClosure, SharingClosureConfirmation, SharingClosureStatus, SharingGroup, SharingMemberStatus,
-    SharingPeriodBalance, SharingPeriodStatus,
+    Posting, SharingClosure, SharingClosureConfirmation, SharingClosureStatus, SharingGroup, SharingGroupMember,
+    SharingMemberStatus, SharingPeriod, SharingPeriodBalance, SharingPeriodStatus, SharingSettlement,
+    SharingSettlementStatus, Transaction, TransactionKind,
 )
-from app.schemas.sharing import SharingClosureOut, SharingClosureWrite, SharingGroupOut
+from app.schemas.sharing import (
+    SharingClosureOut, SharingClosureWrite, SharingGroupOut, SharingTransferAcceptWrite, SharingTransferWrite,
+)
 from app.serializers.sharing import serialize_sharing_closures
 from app.services import sharing as sharing_service
 
@@ -25,8 +32,9 @@ def create_closure(
         now: datetime | None = None,
 ) -> SharingGroupOut:
     """
-    Claims the oldest past periods of the group to close them together. The closure completes once every active
-    member confirmed: the creator confirms by creating it, so a group of one is closed at once.
+    Claims the oldest past periods of the group to close them together, with the transfers the creator made. The
+    closure completes once every active member confirmed: the creator confirms by creating it, so a group of one is
+    closed at once.
     """
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
@@ -53,6 +61,10 @@ def create_closure(
         db, group_id=group.id, created_by_id=actor.id, remainder_policy=payload.remainder_policy)
     for period in covered:
         period.closure_id = closure.id
+    db.flush()
+
+    for transfer in payload.transfers:
+        _declare_transfer(db, group, closure, actor, transfer, today)
     closure.confirmations.append(SharingClosureConfirmation(member_id=actor.id, confirmed_at=now))
     db.flush()
 
@@ -74,17 +86,10 @@ def confirm_closure(
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
 
-    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
-    actor = sharing_service._find_membership(group, user_id)
-    sharing_domain.ensure_can_manage_closures(actor.status, archived=group.archived_at is not None)
-
-    closure = _require_closure(db, group, closure_public_id)
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
     sharing_domain.ensure_closure_confirmable(closure.status)
 
-    if all(confirmation.member_id != actor.id for confirmation in closure.confirmations):
-        closure.confirmations.append(SharingClosureConfirmation(member_id=actor.id, confirmed_at=now))
-        db.flush()
-
+    _confirm(db, closure, actor, now)
     _complete_if_ready(db, group, closure, today, now)
 
     db.commit()
@@ -100,20 +105,133 @@ def cancel_closure(
         today: date | None = None,
         now: datetime | None = None,
 ) -> SharingGroupOut:
-    """Any active member can withdraw a closure that is not decided yet. Its periods are free again."""
+    """
+    Any active member can withdraw a closure that is not decided yet. Its periods are free again. A transfer that
+    was accepted stays in the members' accounts as an ordinary transaction: it really happened.
+    """
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
 
-    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
-    actor = sharing_service._find_membership(group, user_id)
-    sharing_domain.ensure_can_manage_closures(actor.status, archived=group.archived_at is not None)
-
-    closure = _require_closure(db, group, closure_public_id)
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
     sharing_domain.ensure_closure_cancellable(closure.status)
 
+    for settlement in closure.settlements:
+        settlement.status = SharingSettlementStatus.CANCELLED
     closure.status = SharingClosureStatus.CANCELLED
     closure.decided_at = now
     sharing_repo.release_closure_periods(db, closure.id)
+
+    db.commit()
+    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def declare_transfer(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        closure_public_id: UUID,
+        payload: SharingTransferWrite,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    """
+    A debtor declares a transfer he made to a member he owes. The balances changed: nobody confirmed anymore, but
+    the debtor, who knows what he declares.
+    """
+    today = today or date.today()
+    now = now or datetime.now(timezone.utc)
+
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
+    sharing_domain.ensure_closure_editable(closure.status)
+
+    _declare_transfer(db, group, closure, actor, payload, today)
+    _reset_confirmations(db, closure)
+    _confirm(db, closure, actor, now)
+
+    db.commit()
+    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def withdraw_transfer(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        closure_public_id: UUID,
+        transfer_public_id: UUID,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    """The debtor takes back a transfer nobody accepted yet. Nobody confirmed anymore."""
+    today = today or date.today()
+
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
+    sharing_domain.ensure_closure_editable(closure.status)
+
+    settlement = _require_transfer(closure, transfer_public_id)
+    sharing_domain.ensure_transfer_awaiting_account(settlement.status)
+    sharing_domain.ensure_transfer_declarer(settlement.from_member_id, actor.id)
+
+    closure.settlements.remove(settlement)
+    _reset_confirmations(db, closure)
+
+    db.commit()
+    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def accept_transfer(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        closure_public_id: UUID,
+        transfer_public_id: UUID,
+        payload: SharingTransferAcceptWrite,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    """
+    The member who received the transfer picks the account that got it. That records the transfer in both
+    members' accounts, and counts as his confirmation of the closure.
+    """
+    today = today or date.today()
+    now = now or datetime.now(timezone.utc)
+
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
+    sharing_domain.ensure_closure_editable(closure.status)
+
+    settlement = _require_transfer(closure, transfer_public_id)
+    sharing_domain.ensure_transfer_awaiting_account(settlement.status)
+    sharing_domain.ensure_transfer_receiver(settlement.to_member_id, actor.id)
+
+    to_account = accounts_repo.get_accessible_account(db, user_id, payload.to_account_public_id)
+    sharing_domain.ensure_distinct_accounts(settlement.from_account_id, to_account.id)
+
+    periods = sharing_repo.list_periods(db, [group.id]).get(group.id, [])
+    covered = [period for period in periods if period.closure_id == closure.id]
+    source_amount, destination_amount = transfer_amounts(settlement.amount)
+    transaction = Transaction(
+        created_by_id=user_id,
+        kind=TransactionKind.TRANSFER,
+        currency=group.currency,
+        label=sharing_domain.build_settlement_label(group.name),
+        description=sharing_domain.build_settlement_description(covered),
+        booked_on=settlement.transferred_on,
+        postings=[
+            Posting(account_id=settlement.from_account_id, amount=source_amount, currency=group.currency),
+            Posting(account_id=to_account.id, amount=destination_amount, currency=group.currency),
+        ],
+    )
+    db.add(transaction)
+    db.flush()
+
+    settlement.transaction_id = transaction.id
+    settlement.to_account_id = to_account.id
+    settlement.status = SharingSettlementStatus.AWAITING_CONFIRMATION
+
+    _confirm(db, closure, actor, now)
+    _complete_if_ready(db, group, closure, today, now)
 
     db.commit()
     return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
@@ -131,17 +249,109 @@ def list_closures(
 
     period_ids = [period.id for period in periods]
     return serialize_sharing_closures(
-        group, list(reversed(closures)), periods,
+        group, list(reversed(closures)), periods, user_id,
         paid_by_user_id_by_period=sharing_repo.load_paid_totals(db, period_ids),
         income_by_member_by_period=sharing_repo.load_income_totals(db, period_ids),
     )
 
 
-def _require_closure(db: Session, group: SharingGroup, closure_public_id: UUID) -> SharingClosure:
+def _lock_closure(
+        db: Session, user_id: int, group_public_id: UUID, closure_public_id: UUID,
+) -> tuple[SharingGroup, SharingGroupMember, SharingClosure]:
+    """The group is locked first, like every writer of the group; the actor must be an active member."""
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = sharing_service._find_membership(group, user_id)
+    sharing_domain.ensure_can_manage_closures(actor.status, archived=group.archived_at is not None)
+
     closure = sharing_repo.find_group_closure(db, group.id, closure_public_id)
     if closure is None:
         raise NotFoundError("Sharing closure not found")
-    return closure
+    return group, actor, closure
+
+
+def _require_transfer(closure: SharingClosure, transfer_public_id: UUID) -> SharingSettlement:
+    settlement = next((s for s in closure.settlements if s.public_id == transfer_public_id), None)
+    if settlement is None:
+        raise NotFoundError("Sharing transfer not found")
+    return settlement
+
+
+def _confirm(db: Session, closure: SharingClosure, member: SharingGroupMember, now: datetime) -> None:
+    if all(confirmation.member_id != member.id for confirmation in closure.confirmations):
+        closure.confirmations.append(SharingClosureConfirmation(member_id=member.id, confirmed_at=now))
+        db.flush()
+
+
+def _reset_confirmations(db: Session, closure: SharingClosure) -> None:
+    """The balances changed. Flushed at once: the same member can confirm again right after."""
+    closure.confirmations.clear()
+    db.flush()
+
+
+@dataclass(frozen=True)
+class _Lot:
+    periods: list[SharingPeriod]  # every period of the group
+    covered: list[SharingPeriod]  # the periods of the closure, oldest first
+    lines: list[dict]  # the live lines of each covered period
+    carried_in: dict[int, Decimal]  # what the closed period before the first one carried out
+
+
+def _load_lot(db: Session, group: SharingGroup, closure: SharingClosure) -> _Lot:
+    periods = sharing_repo.list_periods(db, [group.id])[group.id]
+    covered = sorted((period for period in periods if period.closure_id == closure.id), key=lambda p: p.starts_on)
+
+    member_id_by_user_id = {member.user_id: member.id for member in group.members}
+    period_ids = [period.id for period in covered]
+    paid = sharing_repo.load_paid_totals(db, period_ids)
+    incomes = sharing_repo.load_income_totals(db, period_ids)
+    lines = [
+        sharing_domain.build_live_lines(
+            period.terms,
+            {member_id_by_user_id[user_id]: amount for user_id, amount in paid.get(period.id, {}).items()},
+            incomes.get(period.id, {}),
+        )
+        for period in covered
+    ]
+
+    previous = sharing_domain.pick_previous_period(periods, covered[0])
+    carried_in = (
+        sharing_domain.build_carried_in(previous.balances)
+        if previous is not None and previous.status is not SharingPeriodStatus.OPEN else {}
+    )
+    return _Lot(periods, covered, lines, carried_in)
+
+
+def _declare_transfer(
+        db: Session,
+        group: SharingGroup,
+        closure: SharingClosure,
+        actor: SharingGroupMember,
+        payload: SharingTransferWrite,
+        today: date,
+) -> SharingSettlement:
+    sharing_domain.ensure_transfer_date(payload.transferred_on, today)
+    receiver = sharing_domain.pick_active_member_by_public_id(group.members, payload.to_user_public_id)
+
+    # The direction is checked against what is still due after the transfers declared so far.
+    lot = _load_lot(db, group, closure)
+    residuals = sharing_domain.build_lot_residuals(
+        lot.lines, lot.carried_in, sharing_domain.build_declared_transfers(closure.settlements))
+    sharing_domain.ensure_transfer_direction(residuals, actor.id, receiver.id)
+
+    account = accounts_repo.get_accessible_account(db, actor.user_id, payload.from_account_public_id)
+    settlement = SharingSettlement(
+        from_member_id=actor.id,
+        to_member_id=receiver.id,
+        suggested_amount=sharing_domain.pick_suggested_amount(residuals, actor.id, receiver.id),
+        amount=payload.amount,
+        transferred_on=payload.transferred_on,
+        status=SharingSettlementStatus.REQUESTED,
+        from_account_id=account.id,
+        created_by_id=actor.user_id,
+    )
+    closure.settlements.append(settlement)
+    db.flush()
+    return settlement
 
 
 def _complete_if_ready(db: Session, group: SharingGroup, closure: SharingClosure, today: date, now: datetime) -> bool:
@@ -167,36 +377,19 @@ def _complete_closure(
     sharing_service._create_missing_periods(db, group, today)
     sharing_service._attach_waiting_transactions(db, group)
 
-    periods = sharing_repo.list_periods(db, [group.id])[group.id]
-    lot = sorted((period for period in periods if period.closure_id == closure.id), key=lambda p: p.starts_on)
+    lot = _load_lot(db, group, closure)
 
     # Still the oldest open periods, without a gap, and over: the closure may have waited for its confirmations.
     sharing_domain.pick_closure_periods(
-        [period for period in periods if period.status is SharingPeriodStatus.OPEN],
-        {period.id for period in lot}, today,
+        [period for period in lot.periods if period.status is SharingPeriodStatus.OPEN],
+        {period.id for period in lot.covered}, today,
     )
 
-    member_id_by_user_id = {member.user_id: member.id for member in group.members}
-    period_ids = [period.id for period in lot]
-    paid = sharing_repo.load_paid_totals(db, period_ids)
-    incomes = sharing_repo.load_income_totals(db, period_ids)
-    period_lines = [
-        sharing_domain.build_live_lines(
-            period.terms,
-            {member_id_by_user_id[user_id]: amount for user_id, amount in paid.get(period.id, {}).items()},
-            incomes.get(period.id, {}),
-        )
-        for period in lot
-    ]
-
-    previous = sharing_domain.pick_previous_period(periods, lot[0])
-    carried_in = (
-        sharing_domain.build_carried_in(previous.balances)
-        if previous is not None and previous.status is not SharingPeriodStatus.OPEN else {}
+    closed_lines = sharing_domain.build_closure_lines(
+        lot.lines, lot.carried_in, sharing_domain.build_declared_transfers(closure.settlements),
+        closure.remainder_policy,
     )
-
-    closed_lines = sharing_domain.build_closure_lines(period_lines, carried_in, [], closure.remainder_policy)
-    for period, lines in zip(lot, closed_lines):
+    for period, lines in zip(lot.covered, closed_lines):
         for line in lines.values():
             db.add(SharingPeriodBalance(
                 period_id=period.id,
@@ -211,11 +404,16 @@ def _complete_closure(
         period.status = SharingPeriodStatus.CLOSED
         period.closed_at = now
 
+    for settlement in closure.settlements:
+        if settlement.status is SharingSettlementStatus.AWAITING_CONFIRMATION:
+            settlement.status = SharingSettlementStatus.CONFIRMED
+            settlement.confirmed_at = now
+
     closure.status = SharingClosureStatus.COMPLETED
     closure.decided_at = now
     db.flush()
 
     # Rules still waiting for a vote may aim at a period that is closed now.
-    still_open = [period for period in periods if period.status is SharingPeriodStatus.OPEN]
+    still_open = [period for period in lot.periods if period.status is SharingPeriodStatus.OPEN]
     payers = sharing_service._payer_member_ids_by_period(db, group, still_open)
     sharing_domain.cancel_outdated_pending_terms(group.terms, still_open, active_ids, payers, today, now)

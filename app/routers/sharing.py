@@ -13,8 +13,9 @@ from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
     SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite, \
-    SharingClosureWrite, SharingClosureOut
-from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure
+    SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite
+from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure, \
+    accept_transfer, withdraw_transfer, declare_transfer
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -258,4 +259,56 @@ def cancel_user_closure(
 ) -> SharingGroupOut:
     return cancel_closure(
         db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
+    )
+
+
+@router.post(
+    "/groups/{public_id}/closures/{closure_public_id}/transfers",
+    response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED,
+)
+def declare_user_transfer(
+        public_id: UUID,
+        closure_public_id: UUID,
+        payload: SharingTransferWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return declare_transfer(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
+        payload=payload,
+    )
+
+
+@router.post(
+    "/groups/{public_id}/closures/{closure_public_id}/transfers/{transfer_public_id}/accept",
+    response_model=SharingGroupOut,
+)
+def accept_user_transfer(
+        public_id: UUID,
+        closure_public_id: UUID,
+        transfer_public_id: UUID,
+        payload: SharingTransferAcceptWrite,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return accept_transfer(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
+        transfer_public_id=transfer_public_id, payload=payload,
+    )
+
+
+@router.delete(
+    "/groups/{public_id}/closures/{closure_public_id}/transfers/{transfer_public_id}",
+    response_model=SharingGroupOut,
+)
+def withdraw_user_transfer(
+        public_id: UUID,
+        closure_public_id: UUID,
+        transfer_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return withdraw_transfer(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
+        transfer_public_id=transfer_public_id,
     )

@@ -12,7 +12,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
-    RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy
+    RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy, SharingSettlement
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -267,13 +267,24 @@ def get_accessible_sharing_groups(
     return groups
 
 
+def _closure_load_options() -> tuple[ORMOption, ...]:
+    """Everything serialize_sharing_closure reads: confirmations and transfers with their accounts and transaction."""
+    settlements = selectinload(SharingClosure.settlements)
+    return (
+        selectinload(SharingClosure.confirmations),
+        settlements.selectinload(SharingSettlement.from_account),
+        settlements.selectinload(SharingSettlement.to_account),
+        settlements.selectinload(SharingSettlement.transaction),
+    )
+
+
 def list_closures(db: Session, group_ids: Collection[int]) -> dict[int, list[SharingClosure]]:
     """Every closure per group id, oldest first, with their confirmations."""
     closures = db.scalars(
         select(SharingClosure)
         .where(SharingClosure.group_id.in_(group_ids))
         .order_by(SharingClosure.group_id, SharingClosure.created_at, SharingClosure.id)
-        .options(selectinload(SharingClosure.confirmations))
+        .options(*_closure_load_options())
     ).all()
 
     result: defaultdict[int, list[SharingClosure]] = defaultdict(list)
@@ -286,7 +297,7 @@ def find_group_closure(db: Session, group_id: int, public_id: UUID) -> SharingCl
     return db.scalar(
         select(SharingClosure)
         .where(SharingClosure.group_id == group_id, SharingClosure.public_id == public_id)
-        .options(selectinload(SharingClosure.confirmations), selectinload(SharingClosure.settlements))
+        .options(*_closure_load_options())
     )
 
 
@@ -298,7 +309,7 @@ def find_active_closure(db: Session, group_id: int) -> SharingClosure | None:
             SharingClosure.group_id == group_id,
             SharingClosure.status.in_((SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED)),
         )
-        .options(selectinload(SharingClosure.confirmations), selectinload(SharingClosure.settlements))
+        .options(*_closure_load_options())
     )
 
 
