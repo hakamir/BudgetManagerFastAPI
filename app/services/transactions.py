@@ -72,13 +72,6 @@ def _resolve_references(db: Session, user_id: int, items: Iterable[TransactionCr
     )
 
 
-@dataclass(frozen=True)
-class _SharedBooking:
-    group_id: int
-    period_id: int
-    payer_user_id: int
-
-
 def _resolve_shared_bookings(
         db: Session,
         user_id: int,
