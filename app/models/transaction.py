@@ -13,7 +13,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UUID,
-    func, text, ForeignKeyConstraint,
+    func, text, ForeignKeyConstraint, and_,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -108,7 +108,7 @@ class Transaction(Base):
         back_populates="transaction", cascade="all, delete-orphan", passive_deletes=True)
     # The settlement this transfer records, unless it was canceled: it is then an ordinary transaction again.
     sharing_settlement: Mapped["SharingSettlement | None"] = relationship(
-        primaryjoin="and_(Transaction.id == SharingSettlement.transaction_id, SharingSettlement.status != 'cancelled')",
+        primaryjoin=lambda: _live_settlement_join(),
         foreign_keys="SharingSettlement.transaction_id", viewonly=True, uselist=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -163,3 +163,15 @@ class Posting(Base):
     account: Mapped["Account | None"] = relationship(back_populates="postings")
     category: Mapped["Category | None"] = relationship(back_populates="postings")
     attributed_to: Mapped["User | None"] = relationship(back_populates="attributed_postings")
+
+
+
+
+def _live_settlement_join():
+    """Joins a transaction to its sharing settlement, unless that one was cancelled."""
+    from app.models.sharing import SharingSettlement, SharingSettlementStatus  # deferred: sharing imports this module
+
+    return and_(
+        Transaction.id == SharingSettlement.transaction_id,
+        SharingSettlement.status != SharingSettlementStatus.CANCELLED,
+    )
