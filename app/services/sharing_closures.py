@@ -115,11 +115,31 @@ def cancel_closure(
     group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
     sharing_domain.ensure_closure_cancellable(closure.status)
 
-    for settlement in closure.settlements:
-        settlement.status = SharingSettlementStatus.CANCELLED
-    closure.status = SharingClosureStatus.CANCELLED
-    closure.decided_at = now
-    sharing_repo.release_closure_periods(db, closure.id)
+    sharing_repo.cancel_closure(db, closure, now)
+
+    db.commit()
+    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def resume_closure(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        closure_public_id: UUID,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    """
+    Any active member puts a suspended closure back in progress, on the balances as they are now. Nobody confirmed
+    it anymore: resuming does not count as a confirmation.
+    """
+    today = today or date.today()
+
+    group, actor, closure = _lock_closure(db, user_id, group_public_id, closure_public_id)
+    sharing_domain.ensure_closure_resumable(closure.status)
+
+    closure.status = SharingClosureStatus.PENDING
 
     db.commit()
     return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)

@@ -131,6 +131,32 @@ def _ensure_not_a_settlement(transaction: Transaction) -> None:
         raise ConflictError("A transfer that settles a sharing group cannot be changed")
 
 
+def _suspend_closures(db: Session, touched: Iterable[tuple[int | None, int | None]]) -> None:
+    """
+    A write that moves the balances of a period suspends the closure that claimed it. `touched` are the
+    (group, period) pairs the write read or wrote; the groups are locked, like for every write on a shared period.
+    """
+    period_ids_by_group: dict[int, set[int]] = {}
+    for group_id, period_id in touched:
+        if group_id is not None and period_id is not None:
+            period_ids_by_group.setdefault(group_id, set()).add(period_id)
+    for group_id, period_ids in period_ids_by_group.items():
+        sharing_repo.suspend_pending_closure(db, group_id, period_ids)
+
+
+def _balance_signature(transaction: Transaction) -> tuple:
+    """What moves the balances of a group: where it is booked, by whom, and how much. A label does not."""
+    return (
+        transaction.sharing_group_id,
+        transaction.sharing_period_id,
+        transaction.kind,
+        tuple(sorted(
+            (posting.attributed_to_id or 0, posting.amount)
+            for posting in transaction.postings if posting.account_id is not None
+        )),
+    )
+
+
 def _lock_income_allocations(db: Session, user_id: int, transaction: Transaction) -> list[SharingIncomeAllocation]:
     """
     Locks the groups an income feeds (ascending ids), then its own row, always in that order: the allocation
@@ -271,6 +297,7 @@ def create_transactions(
     today = today or date.today()
     references = _resolve_references(db, user_id, payload)
     bookings = _resolve_shared_bookings(db, user_id, payload, today=today)
+    _suspend_closures(db, [(booking.group_id, booking.period_id) for booking in bookings if booking])
     transactions = [
         Transaction(
             created_by_id=user_id,
@@ -316,6 +343,10 @@ def update_transaction(
         payload.kind, payload.amount, [allocation.amount for allocation in allocations],
     )
 
+    before = _balance_signature(transaction)
+    touched = [(transaction.sharing_group_id, transaction.sharing_period_id)]
+    touched += [(allocation.group_id, allocation.period_id) for allocation in allocations]
+
     current_payer = next((p.attributed_to_id for p in transaction.postings if p.account_id is not None), None)
     keep_payer = (
         (transaction.sharing_group_id, current_payer)
@@ -333,6 +364,12 @@ def update_transaction(
     transaction.sharing_period_id = booking.period_id if booking else None
     _rebook_income_allocations(db, allocations, payload.booked_on)
 
+    allocation_periods_moved = touched[1:] != [(a.group_id, a.period_id) for a in allocations]
+    if before != _balance_signature(transaction) or allocation_periods_moved:
+        touched += [(transaction.sharing_group_id, transaction.sharing_period_id)]
+        touched += [(allocation.group_id, allocation.period_id) for allocation in allocations]
+        _suspend_closures(db, touched)
+
     db.commit()
     db.refresh(transaction)
     return serialize_transaction(transaction, locale, viewer_user_id=user_id)
@@ -342,6 +379,8 @@ def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
     _ensure_sharing_unlocked(db, transaction)
-    _lock_income_allocations(db, user_id, transaction)
+    allocations = _lock_income_allocations(db, user_id, transaction)
+    _suspend_closures(db, [(transaction.sharing_group_id, transaction.sharing_period_id)] + [
+        (allocation.group_id, allocation.period_id) for allocation in allocations])
     db.delete(transaction)
     db.commit()

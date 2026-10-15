@@ -12,7 +12,8 @@ from sqlalchemy.orm.interfaces import ORMOption
 from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, SharingTerms, SharingTermsShare, \
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
-    RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy, SharingSettlement
+    RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy, SharingSettlement, \
+    SharingClosureConfirmation, SharingSettlementStatus
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -311,6 +312,53 @@ def find_active_closure(db: Session, group_id: int) -> SharingClosure | None:
         )
         .options(*_closure_load_options())
     )
+
+
+def suspend_pending_closure(db: Session, group_id: int, period_ids: Collection[int]) -> bool:
+    """
+    A write moved the balances of these periods: the pending closure that claimed one of them is suspended and
+    nobody confirmed it anymore. The group must be locked by the caller, like every writer of the group.
+    """
+    if not period_ids:
+        return False
+
+    claimed = select(SharingPeriod.closure_id).where(
+        SharingPeriod.id.in_(period_ids), SharingPeriod.closure_id.is_not(None))
+    closure = db.scalar(
+        select(SharingClosure).where(
+            SharingClosure.group_id == group_id,
+            SharingClosure.status == SharingClosureStatus.PENDING,
+            SharingClosure.id.in_(claimed),
+        )
+    )
+    if closure is None:
+        return False
+
+    closure.status = SharingClosureStatus.SUSPENDED
+    db.execute(delete(SharingClosureConfirmation).where(SharingClosureConfirmation.closure_id == closure.id))
+    db.expire(closure, ["confirmations"])
+    return True
+
+
+def cancel_closure(db: Session, closure: SharingClosure, now: datetime) -> None:
+    """
+    Gives up a closure that is not decided: its periods are free again and its transfers are cancelled. A transfer
+    that was accepted stays in the members' accounts as an ordinary transaction: it really happened.
+    """
+    for settlement in closure.settlements:
+        settlement.status = SharingSettlementStatus.CANCELLED
+    closure.status = SharingClosureStatus.CANCELLED
+    closure.decided_at = now
+    release_closure_periods(db, closure.id)
+
+
+def cancel_active_closure(db: Session, group_id: int, now: datetime) -> bool:
+    """Cancels the closure in progress, if any. The group must be locked by the caller."""
+    closure = find_active_closure(db, group_id)
+    if closure is None:
+        return False
+    cancel_closure(db, closure, now)
+    return True
 
 
 def add_closure(

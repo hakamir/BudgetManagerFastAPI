@@ -15,7 +15,7 @@ from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInvit
     SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite, \
     SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite
 from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure, \
-    accept_transfer, withdraw_transfer, declare_transfer
+    accept_transfer, withdraw_transfer, declare_transfer, resume_closure
 
 router = APIRouter(prefix="/api/sharing", tags=["sharing"])
 
@@ -311,4 +311,16 @@ def withdraw_user_transfer(
     return withdraw_transfer(
         db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
         transfer_public_id=transfer_public_id,
+    )
+
+
+@router.post("/groups/{public_id}/closures/{closure_public_id}/resume", response_model=SharingGroupOut)
+def resume_user_closure(
+        public_id: UUID,
+        closure_public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return resume_closure(
+        db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
     )

@@ -178,6 +178,8 @@ def respond_to_invitation(
             actor.status = SharingMemberStatus.ACTIVE
             actor.joined_at = now
             actor.left_at = None
+            # The closure in progress was agreed without the new member: it starts again with everybody.
+            sharing_repo.cancel_active_closure(db, group.id, now)
             _cover_new_member(db, group, actor, now, today)
         case "decline":
             actor.status = SharingMemberStatus.LEFT
@@ -337,6 +339,8 @@ def _settle_terms(
         sharing_domain.supersede_terms_from(group.terms, terms)
         db.flush()  # free the unique (group, effective_from) slot before the new rules take it
         sharing_domain.rebase_governed_periods(open_periods, target, terms, period_only=terms.period_only)
+        governed = sharing_domain.pick_governed_periods(open_periods, target, period_only=bool(terms.period_only))
+        sharing_repo.suspend_pending_closure(db, group.id, [period.id for period in governed])
 
     terms.status = decision
     terms.decided_at = now
@@ -394,6 +398,9 @@ def update_income_allocation(
         allocated_income_amounts=sharing_domain.build_income_amount_for_allocations(
             transaction.sharing_income_allocations),
         current_allocation_amount=allocation.amount if allocation else sharing_domain.ZERO)
+    if allocation is None or allocation.amount != payload.amount or allocation.period_id != period_id:
+        touched = [period_id] + ([allocation.period_id] if allocation is not None else [])
+        sharing_repo.suspend_pending_closure(db, group.id, [pid for pid in touched if pid is not None])
     if allocation is None:
         allocation = sharing_repo.add_income_allocation(
             db, group_id=group.id, member_id=actor.id, transaction_id=transaction.id,
@@ -421,6 +428,8 @@ def delete_income_allocation(
         raise NotFoundError("Income allocation not found")
 
     _ensure_allocation_unlocked(db, allocation)
+    if allocation.period_id is not None:
+        sharing_repo.suspend_pending_closure(db, group.id, [allocation.period_id])
     db.delete(allocation)
     db.commit()
 
@@ -466,6 +475,7 @@ def link_transactions_to_group(
         sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in terms.shares])
         plan.append((transaction, period))
 
+    sharing_repo.suspend_pending_closure(db, group.id, [period.id for _, period in plan if period is not None])
     for transaction, period in plan:  # nothing is written before every transaction passed
         transaction.sharing_group_id = group.id
         transaction.sharing_period_id = period.id if period else None  # None: waits for the period covering its date
@@ -503,6 +513,8 @@ def unlink_transactions_from_group(
             sharing_domain.ensure_sharing_period_open(statuses[transaction.sharing_period_id])
         to_unlink.append(transaction)
 
+    sharing_repo.suspend_pending_closure(
+        db, group.id, [t.sharing_period_id for t in to_unlink if t.sharing_period_id is not None])
     for transaction in to_unlink:
         transaction.sharing_group_id = None
         transaction.sharing_period_id = None
