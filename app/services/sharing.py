@@ -208,6 +208,7 @@ def propose_sharing_terms(
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
     actor = _find_membership(group, user_id)
     sharing_domain.ensure_can_propose_terms(actor.status, archived=group.archived_at is not None)
+    sharing_domain.ensure_no_pending_leave(member.leaves_on for member in group.members)
 
     active = [member for member in group.members if member.status is SharingMemberStatus.ACTIVE]
     member_id_by_public_id = {member.user.public_id: member.id for member in active}
@@ -384,6 +385,7 @@ def update_income_allocation(
     db.expire(transaction, ["sharing_income_allocations"])  # read again under the lock
     sharing_domain.ensure_income_transaction(transaction.kind)
     sharing_domain.ensure_matches_group_currency(transaction.currency, group.currency)
+    sharing_domain.ensure_income_not_after_leave(actor.leaves_on, transaction.booked_on)
 
     allocation = sharing_repo.find_income_allocation(db, group.id, transaction.id)
     if allocation is not None:
