@@ -450,13 +450,11 @@ def link_transactions_to_group(
         user_id: int,
         group_public_id: UUID,
         payload: SharingTransactionsWrite,
-        today: date | None = None,
 ) -> SharingTransactionsChangedOut:
     """
     Books existing expenses of the caller in the group, as at creation: each goes to the open period of
     its date or wait for one, and the caller is the payer. All or nothing; what is already in the group is left alone.
     """
-    today = today or date.today()
     group, actor = _get_group_for_transaction_links(db, user_id, group_public_id)
     transactions = transaction_repo.get_accessible_transactions(
         db, user_id, payload.transaction_public_ids, for_update=True,

@@ -78,7 +78,6 @@ def _resolve_shared_bookings(
         items: Sequence[TransactionCreate],
         *,
         keep_payer: tuple[int, int] | None = None,
-        today: date,
 ) -> list[_SharedBooking | None]:
     """
     Group, period and payer of each item (None when it is not shared). The groups are locked.
@@ -291,12 +290,10 @@ def create_transactions(
         user_id: int,
         payload: list[TransactionCreate],
         locale: str,
-        today: date | None = None,
 ) -> list[TransactionOut]:
     """All or nothing: one inaccessible account or category rejects the whole batch."""
-    today = today or date.today()
     references = _resolve_references(db, user_id, payload)
-    bookings = _resolve_shared_bookings(db, user_id, payload, today=today)
+    bookings = _resolve_shared_bookings(db, user_id, payload)
     _suspend_closures(db, [(booking.group_id, booking.period_id) for booking in bookings if booking])
     transactions = [
         Transaction(
@@ -331,10 +328,8 @@ def update_transaction(
         public_id: UUID,
         payload: TransactionReplace,
         locale: str,
-        today: date | None = None,
 ) -> TransactionOut:
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
-    today = today or date.today()
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
     _ensure_sharing_unlocked(db, transaction)
@@ -352,7 +347,7 @@ def update_transaction(
         (transaction.sharing_group_id, current_payer)
         if transaction.sharing_group_id is not None and current_payer is not None else None
     )
-    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer, today=today)[0]
+    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer)[0]
 
     _replace_postings(db, user_id, transaction, payload, booking.payer_user_id if booking else None)
     transaction.kind = payload.kind
