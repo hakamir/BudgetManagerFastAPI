@@ -927,3 +927,113 @@ def build_settlement_label(group_name: str) -> str:
 def build_settlement_description(periods: Iterable[SharingPeriod]) -> str:
     months = ", ".join(f"{period.starts_on:%Y-%m}" for period in sorted(periods, key=lambda p: p.starts_on))
     return f"Periods {months}"[:255]
+
+
+# --- Leaving a group: a member leaves after the calendar month of the request ----------------------------------
+
+
+def build_leaves_on(today: date) -> date:
+    """The last day of the month of the request: the member keeps every right until the closure that covers it."""
+    return build_period_bounds(today.replace(day=1)).ends_on
+
+
+def ensure_can_request_leave(
+        actor_status: SharingMemberStatus, *, leaves_on: date | None, staying_count: int, archived: bool,
+) -> None:
+    """`staying_count`: active members other than the actor who are not leaving themselves."""
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if actor_status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("Only active members can leave")
+    if leaves_on is not None:
+        raise ConflictError("You are already leaving this group")
+    if staying_count < 1:
+        raise ConflictError("A group needs at least one member who stays")
+
+
+def ensure_can_cancel_leave(leaves_on: date | None, *, archived: bool) -> None:
+    if archived:
+        raise ConflictError("Sharing group is archived")
+    if leaves_on is None:
+        raise ConflictError("You are not leaving this group")
+
+
+def ensure_valid_successor(
+        *, actor: SharingGroupMember, actor_is_creator: bool, requested: bool, successor: SharingGroupMember | None,
+) -> None:
+    """
+    The creator hands the group over when leaving; nobody else names a successor. `successor` is None when the
+    requested user is not a member of the group.
+    """
+    if not actor_is_creator:
+        if requested:
+            raise InvalidInputError("Only the creator names a successor")
+        return
+    if not requested:
+        raise InvalidInputError("The creator must name a successor")
+    if (successor is None or successor.id == actor.id or successor.status is not SharingMemberStatus.ACTIVE
+            or successor.leaves_on is not None):
+        raise InvalidInputError("The successor must be another active member who is not leaving")
+
+
+def ensure_no_pending_leave(members_leaves_on: Iterable[date | None]) -> None:
+    """Rules are one line for several periods: they cannot change while some member leaves in the middle of them."""
+    if any(leaves_on is not None for leaves_on in members_leaves_on):
+        raise ConflictError("The rules cannot change while a member is leaving")
+
+
+def build_shares_without_member(
+        shares: Iterable[SharingTermsShare], mode: SharingSplitMode, member_id: int,
+) -> list[SharingTermsShare]:
+    """
+    New rows copying `shares` without the member's (a row belongs to one terms). In a manual split the weight of the
+    leaver is shared out pro rata among the others, to the cent, so the percents still add up to 100.
+    """
+    remaining = [share for share in shares if share.member_id != member_id]
+    if not remaining:
+        raise ValueError("A split needs at least one share")
+    if mode is not SharingSplitMode.MANUAL:
+        return [SharingTermsShare(member_id=share.member_id, weight=share.weight) for share in remaining]
+
+    weights = {share.member_id: share.weight for share in remaining}
+    if sum(weights.values(), ZERO) <= 0:
+        raise ConflictError("The remaining members have no weight in this manual split: propose new rules first")
+    reshared = allocate_total(Decimal("100"), weights)
+    return [SharingTermsShare(member_id=share.member_id, weight=reshared[share.member_id]) for share in remaining]
+
+
+def remove_member_share(terms: SharingTerms, member_id: int) -> None:
+    """
+    In place, for rules no period uses yet. The other rows are updated, never replaced: a replaced row of the same
+    member would be inserted before the old one is deleted and break the (terms, member) uniqueness.
+    """
+    if not covers_member(terms, member_id):
+        return
+    without = build_shares_without_member(terms.shares, terms.split_mode, member_id)
+    kept = {share.member_id: share.weight for share in without}
+    for share in list(terms.shares):
+        if share.member_id == member_id:
+            terms.shares.remove(share)
+        else:
+            share.weight = kept[share.member_id]
+
+
+def pick_departing_members(members: Iterable[SharingGroupMember], closed_through: date) -> list[SharingGroupMember]:
+    """Active members whose leave is due: the closure reached the last day of the month they leave after."""
+    return [
+        member for member in members
+        if member.status is SharingMemberStatus.ACTIVE and member.leaves_on is not None
+           and member.leaves_on <= closed_through
+    ]
+
+
+def is_departure_settled(
+        residuals: Mapping[int, Decimal], departing_member_ids: Iterable[int], policy: SharingRemainderPolicy,
+) -> bool:
+    """
+    With `carry`, what a departing member owes or is owed would follow him past the closure: it must be zero first
+    (after the transfers). `waive` forgives the residuals of everybody, so nothing is left behind.
+    """
+    if policy is not SharingRemainderPolicy.CARRY:
+        return True
+    return all(residuals.get(member_id, ZERO) == ZERO for member_id in departing_member_ids)
