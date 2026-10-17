@@ -565,3 +565,32 @@ def list_group_ids_to_sync(db: Session, today: date) -> Sequence[int]:
         .where(SharingGroup.archived_at.is_(None), uncovered)
         .order_by(SharingGroup.id)
     ).all()
+
+
+def list_leave_blockers(
+        db: Session, *, group_id: int, member: SharingGroupMember, leaves_on: date,
+) -> tuple[list[UUID], list[UUID]]:
+    """
+    Public ids of what keeps the member in the periods after `leaves_on`: the group's expenses he paid, and the
+    incomes he allocated to the group (an allocation follows the date of its income).
+    """
+    expenses = db.scalars(
+        select(Transaction.public_id)
+        .where(
+            Transaction.sharing_group_id == group_id,
+            Transaction.booked_on > leaves_on,
+            Transaction.postings.any(Posting.account_id.is_not(None) & (Posting.attributed_to_id == member.user_id)),
+        )
+        .order_by(Transaction.booked_on, Transaction.id)
+    ).all()
+    incomes = db.scalars(
+        select(Transaction.public_id)
+        .join(SharingIncomeAllocation, SharingIncomeAllocation.transaction_id == Transaction.id)
+        .where(
+            SharingIncomeAllocation.group_id == group_id,
+            SharingIncomeAllocation.member_id == member.id,
+            Transaction.booked_on > leaves_on,
+        )
+        .order_by(Transaction.booked_on, Transaction.id)
+    ).all()
+    return list(expenses), list(incomes)

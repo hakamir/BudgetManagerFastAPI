@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
     SharingIncomeAllocationWrite, SharingTransactionsWrite, SharingTransactionsChangedOut, SharingPeriodSyncOut, \
-    SharingPeriodsWrite
+    SharingPeriodsWrite, SharingLeaveWrite
 
 import app.repositories.sharing as sharing_repo
 import app.repositories.users as user_repo
@@ -661,3 +661,104 @@ def delete_future_period(
     db.expunge(period)
     db.commit()
     return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def request_group_leave(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        payload: SharingLeaveWrite,
+        today: date | None = None,
+        now: datetime | None = None,
+) -> SharingGroupOut:
+    """
+    The caller leaves after the current month: he stays an active member, with every right, until the closure that
+    covers it, but the periods that follow already run without him. The creator hands the group over right away.
+    """
+    today = today or date.today()
+    now = now or datetime.now(timezone.utc)
+
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    leaves_on = sharing_domain.build_leaves_on(today)
+    staying = [
+        member for member in group.members
+        if member.status is SharingMemberStatus.ACTIVE and member.id != actor.id and member.leaves_on is None
+    ]
+    sharing_domain.ensure_can_request_leave(
+        actor.status, leaves_on=actor.leaves_on, staying_count=len(staying), archived=group.archived_at is not None,
+    )
+
+    successor_public_id = payload.successor_user_public_id
+    successor = next((member for member in group.members if member.user.public_id == successor_public_id), None)
+    sharing_domain.ensure_valid_successor(
+        actor=actor, actor_is_creator=group.created_by_id == user_id,
+        requested=successor_public_id is not None, successor=successor,
+    )
+
+    expense_ids, income_ids = sharing_repo.list_leave_blockers(db, group_id=group.id, member=actor, leaves_on=leaves_on)
+    sharing_domain.ensure_nothing_blocks_leave(expense_ids, income_ids)
+
+    pending = sharing_domain.pick_pending_terms(group.terms)
+    if pending is not None:  # accepted, it would put the member back in periods he has left
+        pending.status = SharingTermsStatus.CANCELLED
+        pending.decided_at = now
+
+    _release_member_from_rules(db, group, actor, leaves_on, today, now)
+    actor.leaves_on = leaves_on
+    if successor is not None:
+        group.created_by_id = successor.user_id
+    db.commit()
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def cancel_group_leave(
+        db: Session, *, user_id: int, group_public_id: UUID, today: date | None = None,
+) -> SharingGroupOut:
+    """Until the end of the month: the member comes back in the rules of the periods that follow, with a neutral share."""
+    today = today or date.today()
+
+    group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id, for_update=True)
+    actor = _find_membership(group, user_id)
+    sharing_domain.ensure_can_cancel_leave(actor.leaves_on, today=today, archived=group.archived_at is not None)
+
+    latest = _require_current_period(db, group.id, today)
+    for terms in sharing_domain.pick_unused_accepted_terms(group.terms, latest):
+        if not sharing_domain.covers_member(terms, actor.id):
+            terms.shares.append(sharing_domain.build_member_share(terms.split_mode, actor.id))
+    actor.leaves_on = None
+    db.commit()
+    return get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+
+
+def _release_member_from_rules(
+        db: Session, group: SharingGroup, member: SharingGroupMember, leaves_on: date, today: date, now: datetime,
+) -> None:
+    """
+    Takes the member out of the rules from the day after `leaves_on`: the accepted rules no period uses yet lose his
+    share in place, and the rules the periods after the leave follow are replaced by new ones derived without him
+    (rules a period uses are never edited).
+    """
+    latest = _require_current_period(db, group.id, today)
+    for terms in sharing_domain.pick_unused_accepted_terms(group.terms, latest):
+        sharing_domain.remove_member_share(terms, member.id)
+
+    starts_on = sharing_domain.build_start_after_leave(leaves_on)
+    base = sharing_domain.pick_current_terms(group.terms, starts_on)
+    if base is None or base.effective_from > leaves_on or not sharing_domain.covers_member(base, member.id):
+        return  # nothing follows these rules, or the rules starting then were just changed in place
+
+    open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    derived = sharing_repo.add_sharing_terms(
+        db,
+        group_id=group.id,
+        proposer_member_id=member.id,
+        split_mode=base.split_mode,
+        zero_income_policy=base.zero_income_policy,
+        effective_from=starts_on,
+        shares=sharing_domain.build_shares_without_member(base.shares, base.split_mode, member.id),
+        status=SharingTermsStatus.ACCEPTED,
+        decided_at=now,
+    )
+    sharing_domain.rebase_following_periods(open_periods, base, derived, after=leaves_on)

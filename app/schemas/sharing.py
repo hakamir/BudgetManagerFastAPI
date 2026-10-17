@@ -257,5 +257,12 @@ class SharingTransactionsWrite(BaseModel):
         return list(dict.fromkeys(value))
 
 
+class SharingLeaveWrite(BaseModel):
+    """The creator names who take the group over; nobody else sends anything."""
+    model_config = {"extra": "forbid"}
+
+    successor_user_public_id: UUID | None = None
+
+
 class SharingTransactionsChangedOut(BaseModel):
     transaction_public_ids: list[UUID]  # the transactions whose link actually changed

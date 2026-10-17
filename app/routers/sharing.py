@@ -8,12 +8,12 @@ from app.api.deps import get_db, get_current_user
 from app.services.sharing import list_sharing_groups, create_sharing_group, invite_sharing_member, \
     respond_to_invitation, get_sharing_group, propose_sharing_terms, vote_on_sharing_terms, update_income_allocation, \
     list_income_allocations, delete_income_allocation, delete_sharing_group, link_transactions_to_group, \
-    unlink_transactions_from_group, create_future_periods, delete_future_period
+    unlink_transactions_from_group, create_future_periods, delete_future_period, request_group_leave, cancel_group_leave
 from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
     SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite, \
-    SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite
+    SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite, SharingLeaveWrite
 from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure, \
     accept_transfer, withdraw_transfer, declare_transfer, resume_closure
 
@@ -324,3 +324,24 @@ def resume_user_closure(
     return resume_closure(
         db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
     )
+
+
+@router.post("/groups/{public_id}/leave", response_model=SharingGroupOut)
+def request_leave(
+        public_id: UUID,
+        payload: SharingLeaveWrite | None = None,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return request_group_leave(
+        db=db, user_id=current_user.id, group_public_id=public_id, payload=payload or SharingLeaveWrite(),
+    )
+
+
+@router.delete("/groups/{public_id}/leave", response_model=SharingGroupOut)
+def cancel_leave(
+        public_id: UUID,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+) -> SharingGroupOut:
+    return cancel_group_leave(db=db, user_id=current_user.id, group_public_id=public_id)
