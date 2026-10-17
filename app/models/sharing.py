@@ -38,8 +38,7 @@ class SharingTermsStatus(str, enum.Enum):
 
 class SharingPeriodStatus(str, enum.Enum):
     OPEN = "open"
-    CLOSED = "closed"  # due, fix balances, awaiting settlement
-    SETTLED = "settled"  # All settlements confirmed
+    CLOSED = "closed"  # balances frozen by a closure
 
 
 class SharingSettlementStatus(str, enum.Enum):
@@ -237,7 +236,6 @@ class SharingPeriod(Base):
         _pg_enum(SharingPeriodStatus, "sharing_period_status"),
         server_default=SharingPeriodStatus.OPEN.value, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closure_id: Mapped[int | None] = mapped_column(nullable=True)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="periods")
