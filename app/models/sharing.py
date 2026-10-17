@@ -95,6 +95,8 @@ class SharingGroupMember(Base):
     __table_args__ = (
         UniqueConstraint("group_id", "user_id", name="uq_sharing_members_group_user"),
         Index("ix_sharing_members_user_id", "user_id"),
+        # Only an active member can be leaving: the column is cleared when the member turns to LEFT.
+        CheckConstraint("leaves_on IS NULL OR status = 'active'", name="ck_sharing_members_leaves_on_active"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -106,6 +108,9 @@ class SharingGroupMember(Base):
     invited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Last day of the period the member leaves after (the calendar month of the request). Set while the leave is
+    # pending; the member stays active, with every right, until the closure covering that day.
+    leaves_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     group: Mapped["SharingGroup"] = relationship(back_populates="members")
