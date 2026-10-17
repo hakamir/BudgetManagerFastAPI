@@ -381,9 +381,31 @@ def _complete_if_ready(db: Session, group: SharingGroup, closure: SharingClosure
         [confirmation.member_id for confirmation in closure.confirmations],
         [settlement.status for settlement in closure.settlements],
     )
+    ready = ready and _departures_settled(db, group, closure)
     if ready:
         _complete_closure(db, group, closure, active_ids, today, now)
     return ready
+
+
+def _departures_settled(db: Session, group: SharingGroup, closure: SharingClosure) -> bool:
+    """
+    With `carry`, a member whose leave the closure reaches must owe nothing once the transfers are counted: nothing
+    follows him past the closure. Without anybody leaving, the lot is not even loaded.
+    """
+    if all(member.leaves_on is None for member in group.members):
+        return True
+
+    lot = _load_lot(db, group, closure)
+    departing = sharing_domain.pick_departing_members(group.members, max(period.ends_on for period in lot.covered))
+    if not departing:
+        return True
+
+    residuals = sharing_domain.build_lot_residuals(
+        lot.lines, lot.carried_in, sharing_domain.build_declared_transfers(closure.settlements),
+    )
+    return sharing_domain.is_departure_settled(
+        residuals, [member.id for member in departing], closure.remainder_policy,
+    )
 
 
 def _complete_closure(
@@ -392,7 +414,7 @@ def _complete_closure(
     """
     Freezes the periods of the closure. The group is locked: nothing moves while the balances are read.
     A period covering today exists before anything is closed, so the carry has a period to go to and the
-    expenses still have an open one to land in.
+    expenses still have an open one to land in. The members whose leave the closure reaches turn to LEFT.
     """
     sharing_service._create_missing_periods(db, group, today)
     sharing_service._attach_waiting_transactions(db, group)
@@ -428,6 +450,13 @@ def _complete_closure(
         if settlement.status is SharingSettlementStatus.AWAITING_CONFIRMATION:
             settlement.status = SharingSettlementStatus.CONFIRMED
             settlement.confirmed_at = now
+
+    # The leave of a member is due once the closure reaches the end of the month he leaves after.
+    closed_through = max(period.ends_on for period in lot.covered)
+    for member in sharing_domain.pick_departing_members(group.members, closed_through):
+        member.status = SharingMemberStatus.LEFT
+        member.left_at = now
+        member.leaves_on = None
 
     closure.status = SharingClosureStatus.COMPLETED
     closure.decided_at = now
