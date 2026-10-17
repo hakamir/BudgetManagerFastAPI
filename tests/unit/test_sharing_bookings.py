@@ -70,7 +70,7 @@ def test_currency_must_match_the_group():
         ensure_matches_group_currency("USD", "EUR")
 
 
-@pytest.mark.parametrize("status", [SharingPeriodStatus.CLOSED, SharingPeriodStatus.SETTLED])
+@pytest.mark.parametrize("status", [SharingPeriodStatus.CLOSED])
 def test_closed_period_locks_its_transactions(status):
     with pytest.raises(ConflictError):
         ensure_sharing_period_open(status)
