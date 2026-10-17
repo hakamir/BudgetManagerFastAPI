@@ -38,7 +38,6 @@ class SharingPeriodOut(BaseModel):
     starts_on: date
     ends_on: date
     closed_at: datetime | None
-    settled_at: datetime | None
     balances: list[SharingBalanceOut]  # snapshot if closed, computed live if open
     prorata_unavailable: bool  # income_prorata rules without any income: balances show an equal split
     closure_public_id: UUID | None  # the closure that claimed the period, in progress or completed
