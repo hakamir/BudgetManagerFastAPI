@@ -370,7 +370,7 @@ def _shared_expense(db, user, group, amount, booked_on=date(2026, 9, 12)):
         kind=TransactionKind.EXPENSE, amount=Decimal(amount), currency="EUR", label="Groceries",
         booked_on=booked_on, account_public_id=make_account(db, user).public_id,
         category_public_id=make_category(db).public_id, sharing_group_public_id=group.public_id,
-    )], LOCALE, today=TODAY)
+    )], LOCALE)
     return created
 
 

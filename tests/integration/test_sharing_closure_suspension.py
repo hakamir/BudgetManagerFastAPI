@@ -256,7 +256,7 @@ def test_linking_an_expense_to_the_group_suspends_the_closure(db, group, alice, 
 
     sharing_service.link_transactions_to_group(
         db, user_id=alice.id, group_public_id=group.public_id,
-        payload=SharingTransactionsWrite(transaction_public_ids=[created.public_id]), today=OCTOBER)
+        payload=SharingTransactionsWrite(transaction_public_ids=[created.public_id]))
 
     _assert_suspended(_view(db, alice, group))
 

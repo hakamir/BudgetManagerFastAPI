@@ -32,7 +32,7 @@ def _book(db, user, account, category, group, booked_on):
         account_public_id=account.public_id, category_public_id=category.public_id,
         sharing_group_public_id=group.public_id,
     )
-    [created] = create_transactions(db, user.id, [item], LOCALE, today=TODAY)
+    [created] = create_transactions(db, user.id, [item], LOCALE)
     return db.scalars(select(Transaction).where(Transaction.public_id == created.public_id)).one()
 
 
