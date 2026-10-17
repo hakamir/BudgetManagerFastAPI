@@ -1,13 +1,14 @@
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
-from app.domain.errors import ConflictError, InvalidInputError
+from app.domain.errors import ConflictError, InvalidInputError, LeaveBlockedError
 from app.domain.sharing import (
     build_leaves_on, build_shares_without_member, ensure_can_cancel_leave, ensure_can_request_leave,
     ensure_no_pending_leave, ensure_valid_successor, is_departure_settled, pick_departing_members,
-    remove_member_share,
+    remove_member_share, build_start_after_leave, ensure_nothing_blocks_leave, ensure_income_not_after_leave,
 )
 from app.models import (
     SharingGroupMember, SharingMemberStatus, SharingRemainderPolicy, SharingSplitMode, SharingTerms, SharingTermsShare,
@@ -66,12 +67,59 @@ def test_nobody_leaves_an_archived_group():
         ensure_can_request_leave(ACTIVE, leaves_on=None, staying_count=1, archived=True)
 
 
-def test_only_a_pending_leave_can_be_cancelled():
-    ensure_can_cancel_leave(OCTOBER_END, archived=False)
+def test_the_day_after_the_leave_starts_the_next_month():
+    assert build_start_after_leave(OCTOBER_END) == date(2026, 11, 1)
+    assert build_start_after_leave(date(2028, 2, 29)) == date(2028, 3, 1)
+
+
+def test_a_pending_leave_can_be_cancelled_until_the_end_of_its_month():
+    ensure_can_cancel_leave(OCTOBER_END, today=date(2026, 10, 17), archived=False)
+    ensure_can_cancel_leave(OCTOBER_END, today=OCTOBER_END, archived=False)  # the last day still counts
+
+
+def test_a_leave_cannot_be_cancelled_once_its_month_is_over():
+    with pytest.raises(ConflictError, match="over"):
+        ensure_can_cancel_leave(OCTOBER_END, today=date(2026, 11, 1), archived=False)
+
+
+def test_nothing_to_cancel_without_a_leave():
     with pytest.raises(ConflictError, match="not leaving"):
-        ensure_can_cancel_leave(None, archived=False)
+        ensure_can_cancel_leave(None, today=date(2026, 10, 17), archived=False)
+
+
+def test_nobody_cancels_a_leave_in_an_archived_group():
     with pytest.raises(ConflictError, match="archived"):
-        ensure_can_cancel_leave(OCTOBER_END, archived=True)
+        ensure_can_cancel_leave(OCTOBER_END, today=date(2026, 10, 17), archived=True)
+
+
+def test_a_leave_is_not_blocked_without_transactions_after_its_month():
+    ensure_nothing_blocks_leave([], [])
+
+
+@pytest.mark.parametrize("expenses, incomes", [(1, 0), (0, 1), (2, 1)])
+def test_a_leave_is_blocked_by_transactions_after_its_month_and_names_them(expenses, incomes):
+    expense_ids = [uuid4() for _ in range(expenses)]
+    income_ids = [uuid4() for _ in range(incomes)]
+
+    with pytest.raises(LeaveBlockedError) as raised:
+        ensure_nothing_blocks_leave(expense_ids, income_ids)
+
+    assert (raised.value.expense_public_ids, raised.value.income_public_ids) == (expense_ids, income_ids)
+    assert isinstance(raised.value, ConflictError)  # still a 409 for a handler that does not know the ids
+
+
+@pytest.mark.parametrize("leaves_on, booked_on", [
+    (None, date(2027, 1, 1)),  # not leaving
+    (OCTOBER_END, OCTOBER_END),
+    (OCTOBER_END, date(2026, 10, 3)),
+])
+def test_an_income_up_to_the_end_of_the_month_can_be_allocated(leaves_on, booked_on):
+    ensure_income_not_after_leave(leaves_on, booked_on)
+
+
+def test_a_leaving_member_allocates_no_income_after_the_month():
+    with pytest.raises(ConflictError, match="leaving"):
+        ensure_income_not_after_leave(OCTOBER_END, date(2026, 11, 1))
 
 
 def test_somebody_else_than_the_creator_names_no_successor():

@@ -12,7 +12,7 @@ from app.models import SharingTerms, SharingTermsStatus, SharingSplitMode, Shari
     SharingMemberStatus, SharingPeriod, SharingPeriodStatus, SharingZeroIncomePolicy, Posting, \
     TransactionKind, SharingGroupMember, SharingIncomeAllocation, SharingPeriodBalance, SharingSettlementStatus, \
     SharingClosureStatus, SharingRemainderPolicy, SharingSettlement
-from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError
+from app.domain.errors import ConflictError, InvalidInputError, ForbiddenError, NotFoundError, LeaveBlockedError
 
 
 @dataclass(frozen=True)
@@ -951,11 +951,34 @@ def ensure_can_request_leave(
         raise ConflictError("A group needs at least one member who stays")
 
 
-def ensure_can_cancel_leave(leaves_on: date | None, *, archived: bool) -> None:
+def build_start_after_leave(leaves_on: date) -> date:
+    """The first day the member no longer takes part in: the rules derived without him start there."""
+    return leaves_on + timedelta(days=1)
+
+
+def ensure_can_cancel_leave(leaves_on: date | None, *, today: date, archived: bool) -> None:
+    """Once the month is over the periods that follow already ran without the member: he stays out."""
     if archived:
         raise ConflictError("Sharing group is archived")
     if leaves_on is None:
         raise ConflictError("You are not leaving this group")
+    if today > leaves_on:
+        raise ConflictError("The month of your leave is over")
+
+
+def ensure_nothing_blocks_leave(expense_public_ids: Sequence[UUID], income_public_ids: Sequence[UUID]) -> None:
+    """Dated after the month of the leave, these transactions would land in periods where the member has no share."""
+    if expense_public_ids or income_public_ids:
+        raise LeaveBlockedError(
+            "Transactions dated after the month of the leave are still shared with the group",
+            expense_public_ids=expense_public_ids, income_public_ids=income_public_ids,
+        )
+
+
+def ensure_income_not_after_leave(leaves_on: date | None, booked_on: date) -> None:
+    """A leaving member has no share in the periods that follow his leave: an income there would count for nothing."""
+    if leaves_on is not None and booked_on > leaves_on:
+        raise ConflictError("You are leaving before the period of this income")
 
 
 def ensure_valid_successor(

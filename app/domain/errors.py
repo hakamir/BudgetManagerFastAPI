@@ -1,3 +1,7 @@
+from collections.abc import Sequence
+from uuid import UUID
+
+
 class DomainError(Exception):
     """
     Base class for errors the API reports to its clients.
@@ -25,3 +29,15 @@ class ConflictError(DomainError):
 
 class InvalidInputError(DomainError):
     """Well-formed input that violates a business rule."""
+
+
+class LeaveBlockedError(ConflictError):
+    """
+    A leave cannot be asked while transactions dated after its month are still shared with the group. The ids let
+    the client offer to unlink them: expenses the member paid, incomes the member allocated.
+    """
+
+    def __init__(self, detail: str, *, expense_public_ids: Sequence[UUID], income_public_ids: Sequence[UUID]):
+        super().__init__(detail)
+        self.expense_public_ids = list(expense_public_ids)
+        self.income_public_ids = list(income_public_ids)
