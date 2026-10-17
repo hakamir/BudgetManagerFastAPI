@@ -18,6 +18,7 @@ class SharingMemberOut(BaseModel):
     status: SharingMemberStatus
     joined_at: datetime | None  # None while invited
     left_at: datetime | None
+    leaves_on: date | None  # while leaving: the last day of the month he leaves after
     is_me: bool
 
 

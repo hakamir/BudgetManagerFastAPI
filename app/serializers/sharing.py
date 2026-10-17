@@ -26,7 +26,8 @@ def serialize_sharing_member(member: SharingGroupMember, current_user_id: int) -
         status=member.status,
         joined_at=member.joined_at,
         left_at=member.left_at,
-        is_me=member.user_id == current_user_id
+        leaves_on=member.leaves_on,
+        is_me=member.user_id == current_user_id,
     )
 
 
