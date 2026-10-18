@@ -111,6 +111,9 @@ class SharingClosureOut(BaseModel):
     residuals: list[SharingClosureResidualOut]  # in progress: computed live; completed: read from the snapshot
     suggested_transfers: list[SharingSuggestedTransferOut]  # in progress only
     transfers: list[SharingTransferOut]  # declared by the debtors, cancelled ones included
+    # In progress only: the members leaving with this closure whose residual a carry cannot let go. The closure
+    # cannot complete until they settle it by transfers or the policy becomes waive.
+    unsettled_departure_user_public_ids: list[UUID]
 
 
 class SharingTransferWrite(BaseModel):

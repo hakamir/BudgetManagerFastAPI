@@ -398,9 +398,10 @@ def test_a_carry_waits_while_the_departing_member_still_owes(db, alice, bob, gro
     _leave(db, bob, group)
     _close_september(db, alice, group, SharingRemainderPolicy.CARRY)
 
-    closure = _confirm_closure(db, bob, group)  # everybody confirmed
+    view = _confirm(db, bob, group)  # everybody confirmed
 
-    assert closure.status is not SharingClosureStatus.COMPLETED
+    assert view.closure.status is not SharingClosureStatus.COMPLETED
+    assert view.closure.unsettled_departure_user_public_ids == [bob.public_id]
     membership = _membership(db, group, bob)
     assert (membership.status, membership.leaves_on) == (SharingMemberStatus.ACTIVE, SEPTEMBER_END)
 
@@ -439,6 +440,7 @@ def test_a_carry_completes_when_the_departing_member_owes_nothing(db, alice, bob
     _join(db, alice, group, bob)
     _leave(db, bob, group)
     _close_september(db, alice, group, SharingRemainderPolicy.CARRY)
+    assert _view(db, alice, group).closure.unsettled_departure_user_public_ids == []
 
     closure = _confirm_closure(db, bob, group)
 
@@ -462,3 +464,20 @@ def test_the_other_members_still_get_the_group_back_when_the_closure_makes_someb
     view = _confirm(db, alice, group)
 
     assert {member.user_public_id: member.status for member in view.members}[bob.public_id] is SharingMemberStatus.LEFT
+
+
+def test_a_waiver_blocks_no_departure(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _expense(db, alice, group)  # bob owes 50
+    _leave(db, bob, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.WAIVE)
+
+    assert _view(db, alice, group).closure.unsettled_departure_user_public_ids == []
+
+
+def test_nobody_blocks_a_closure_when_nobody_leaves(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _expense(db, alice, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.CARRY)
+
+    assert _view(db, alice, group).closure.unsettled_departure_user_public_ids == []

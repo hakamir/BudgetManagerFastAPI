@@ -171,6 +171,21 @@ def serialize_sharing_transfer(
     )
 
 
+def _unsettled_departure_member_ids(
+        closure: SharingClosure,
+        lot: Sequence[SharingPeriod],
+        residuals: Mapping[int, Decimal],
+        members: Iterable[SharingGroupMember],
+) -> list[int]:
+    """In progress: the departing members a carry cannot let go, the rule that keeps the closure from completing."""
+    if not lot or closure.status not in (SharingClosureStatus.PENDING, SharingClosureStatus.SUSPENDED):
+        return []
+    departing = sharing_domain.pick_departing_members(members, max(period.ends_on for period in lot))
+    return sharing_domain.list_unsettled_departures(
+        residuals, [member.id for member in departing], closure.remainder_policy,
+    )
+
+
 def serialize_sharing_closure(
         closure: SharingClosure,
         periods: Sequence[SharingPeriod],
@@ -178,6 +193,8 @@ def serialize_sharing_closure(
         income_by_member_by_period: Mapping[int, dict[int, Decimal]],
         member_public_ids: dict[int, UUID],
         viewer_member_id: int | None = None,
+        *,
+        members: Iterable[SharingGroupMember],
 ) -> SharingClosureOut:
     lot = sorted((period for period in periods if period.closure_id == closure.id), key=lambda p: p.starts_on)
     residuals = _closure_residuals(closure, lot, periods, paid_by_member_by_period, income_by_member_by_period)
@@ -213,6 +230,10 @@ def serialize_sharing_closure(
             serialize_sharing_transfer(settlement, member_public_ids, viewer_member_id)
             for settlement in sorted(closure.settlements, key=lambda settlement: settlement.id)
         ],
+        unsettled_departure_user_public_ids=[
+            member_public_ids[member_id]
+            for member_id in _unsettled_departure_member_ids(closure, lot, residuals, members)
+        ],
     )
 
 
@@ -233,7 +254,8 @@ def serialize_sharing_closures(
     viewer_member_id = _viewer_member_id(group, viewer_user_id)
     return [
         serialize_sharing_closure(
-            closure, periods, paid_by_member, income_by_member_by_period or {}, member_public_ids, viewer_member_id)
+            closure, periods, paid_by_member, income_by_member_by_period or {}, member_public_ids, viewer_member_id,
+            members=group.members)
         for closure in closures
     ]
 
@@ -289,7 +311,7 @@ def serialize_sharing_group(
         closure=(
             serialize_sharing_closure(
                 in_progress, periods, paid_by_member, income_by_period, member_public_ids,
-                _viewer_member_id(group, current_user_id))
+                _viewer_member_id(group, current_user_id), members=group.members)
             if in_progress else None
         ),
     )
