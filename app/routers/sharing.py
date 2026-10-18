@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -238,16 +238,18 @@ def list_user_closures(
 @router.post(
     "/groups/{public_id}/closures/{closure_public_id}/confirmations",
     response_model=SharingGroupOut, status_code=status.HTTP_201_CREATED,
+    responses={status.HTTP_204_NO_CONTENT: {"description": "The closure completed and the caller left the group"}},
 )
 def confirm_user_closure(
         public_id: UUID,
         closure_public_id: UUID,
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
-) -> SharingGroupOut:
-    return confirm_closure(
+) -> SharingGroupOut | Response:
+    out = confirm_closure(
         db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
     )
+    return out if out is not None else Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/groups/{public_id}/closures/{closure_public_id}", response_model=SharingGroupOut)
@@ -282,6 +284,7 @@ def declare_user_transfer(
 @router.post(
     "/groups/{public_id}/closures/{closure_public_id}/transfers/{transfer_public_id}/accept",
     response_model=SharingGroupOut,
+    responses={status.HTTP_204_NO_CONTENT: {"description": "The closure completed and the caller left the group"}},
 )
 def accept_user_transfer(
         public_id: UUID,
@@ -290,11 +293,12 @@ def accept_user_transfer(
         payload: SharingTransferAcceptWrite,
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
-) -> SharingGroupOut:
-    return accept_transfer(
+) -> SharingGroupOut | Response:
+    out = accept_transfer(
         db=db, user_id=current_user.id, group_public_id=public_id, closure_public_id=closure_public_id,
         transfer_public_id=transfer_public_id, payload=payload,
     )
+    return out if out is not None else Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete(

@@ -20,7 +20,6 @@ from app.services import sharing_closures as closure_service
 from app.services.transactions import create_transactions
 from tests.factories import make_account, make_category, make_user
 
-
 TODAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 15, 10, 0, tzinfo=timezone.utc)
 SEPTEMBER_END = date(2026, 9, 30)
@@ -131,13 +130,20 @@ def _close_september(db, user, group, policy):
     )
 
 
-def _confirm_closure(db, user, group):
-    closure = db.scalars(select(SharingClosure).where(SharingClosure.group_id == group.id)).one()
-    closure_service.confirm_closure(
-        db, user_id=user.id, group_public_id=group.public_id, closure_public_id=closure.public_id,
+def _closure_of(db, group):
+    return db.scalars(select(SharingClosure).where(SharingClosure.group_id == group.id)).one()
+
+
+def _confirm(db, user, group):
+    return closure_service.confirm_closure(
+        db, user_id=user.id, group_public_id=group.public_id, closure_public_id=_closure_of(db, group).public_id,
         today=OCTOBER, now=OCTOBER_NOW,
     )
-    return closure
+
+
+def _confirm_closure(db, user, group):
+    _confirm(db, user, group)
+    return _closure_of(db, group)
 
 
 # --- Asking to leave -------------------------------------------------------------------------------------------
@@ -410,3 +416,49 @@ def test_a_closure_before_his_month_leaves_the_member_in_place(db, alice, bob, g
     assert closure.status is SharingClosureStatus.COMPLETED
     membership = _membership(db, group, bob)
     assert (membership.status, membership.leaves_on) == (SharingMemberStatus.ACTIVE, date(2026, 10, 31))
+
+
+def test_the_closure_of_his_month_turns_the_member_to_left(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _expense(db, alice, group)
+    _leave(db, bob, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.WAIVE)
+
+    closure = _confirm_closure(db, bob, group)
+
+    assert closure.status is SharingClosureStatus.COMPLETED
+    membership = _membership(db, group, bob)
+    assert (membership.status, membership.left_at, membership.leaves_on) == (SharingMemberStatus.LEFT, OCTOBER_NOW,
+                                                                             None)
+    assert _membership(db, group, alice).status is SharingMemberStatus.ACTIVE
+    with pytest.raises(NotFoundError):
+        _view(db, bob, group)
+
+
+def test_a_carry_completes_when_the_departing_member_owes_nothing(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _leave(db, bob, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.CARRY)
+
+    closure = _confirm_closure(db, bob, group)
+
+    assert closure.status is SharingClosureStatus.COMPLETED
+    assert _membership(db, group, bob).status is SharingMemberStatus.LEFT
+
+
+def test_the_member_who_leaves_by_confirming_gets_no_group_back(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _leave(db, bob, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.WAIVE)
+
+    assert _confirm(db, bob, group) is None  # the API answers 204
+
+
+def test_the_other_members_still_get_the_group_back_when_the_closure_makes_somebody_leave(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _leave(db, bob, group)
+    _close_september(db, bob, group, SharingRemainderPolicy.WAIVE)
+
+    view = _confirm(db, alice, group)
+
+    assert {member.user_public_id: member.status for member in view.members}[bob.public_id] is SharingMemberStatus.LEFT

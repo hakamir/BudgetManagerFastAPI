@@ -82,7 +82,8 @@ def confirm_closure(
         closure_public_id: UUID,
         today: date | None = None,
         now: datetime | None = None,
-) -> SharingGroupOut:
+) -> SharingGroupOut | None:
+    """None when the confirmation completed a closure that made the caller leave the group."""
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
 
@@ -93,7 +94,7 @@ def confirm_closure(
     _complete_if_ready(db, group, closure, today, now)
 
     db.commit()
-    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+    return _group_view_unless_left(db, group, actor, today)
 
 
 def cancel_closure(
@@ -210,10 +211,11 @@ def accept_transfer(
         payload: SharingTransferAcceptWrite,
         today: date | None = None,
         now: datetime | None = None,
-) -> SharingGroupOut:
+) -> SharingGroupOut | None:
     """
     The member who received the transfer picks the account that got it. That records the transfer in both
-    members' accounts, and counts as his confirmation of the closure.
+    members' accounts, and counts as his confirmation of the closure. None when it completed a closure that made
+    the caller leave the group.
     """
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
@@ -254,7 +256,7 @@ def accept_transfer(
     _complete_if_ready(db, group, closure, today, now)
 
     db.commit()
-    return sharing_service.get_sharing_group(db, user_id=user_id, public_id=group.public_id, today=today)
+    return _group_view_unless_left(db, group, actor, today)
 
 
 def list_closures(
@@ -385,6 +387,18 @@ def _complete_if_ready(db: Session, group: SharingGroup, closure: SharingClosure
     if ready:
         _complete_closure(db, group, closure, active_ids, today, now)
     return ready
+
+
+def _group_view_unless_left(
+        db: Session, group: SharingGroup, actor: SharingGroupMember, today: date,
+) -> SharingGroupOut | None:
+    """
+    The group as the caller sees it. None when the call completed a closure that made him leave: a former member
+    cannot read the group any more, so the answer is "done, nothing to show".
+    """
+    if actor.status is SharingMemberStatus.LEFT:
+        return None
+    return sharing_service.get_sharing_group(db, user_id=actor.user_id, public_id=group.public_id, today=today)
 
 
 def _departures_settled(db: Session, group: SharingGroup, closure: SharingClosure) -> bool:
