@@ -9,6 +9,7 @@ from app.domain.sharing import (
     build_leaves_on, build_shares_without_member, ensure_can_cancel_leave, ensure_can_request_leave,
     ensure_no_pending_leave, ensure_valid_successor, is_departure_settled, pick_departing_members,
     remove_member_share, build_start_after_leave, ensure_nothing_blocks_leave, ensure_income_not_after_leave,
+    list_unsettled_departures,
 )
 from app.models import (
     SharingGroupMember, SharingMemberStatus, SharingRemainderPolicy, SharingSplitMode, SharingTerms, SharingTermsShare,
@@ -233,3 +234,14 @@ def test_a_departing_member_must_be_settled_before_a_carry():
 
 def test_a_waiver_leaves_nothing_behind():
     assert is_departure_settled({2: D("-12")}, [2], SharingRemainderPolicy.WAIVE)
+
+
+def test_the_departures_a_carry_cannot_let_go_are_named():
+    residuals = {1: D("12"), 2: D("-12"), 3: D("0")}
+
+    assert list_unsettled_departures(residuals, [2, 1, 3, 9], SharingRemainderPolicy.CARRY) == [1, 2]
+    assert list_unsettled_departures(residuals, [3, 9], SharingRemainderPolicy.CARRY) == []
+
+
+def test_a_waiver_blocks_no_departure():
+    assert list_unsettled_departures({2: D("-12")}, [2], SharingRemainderPolicy.WAIVE) == []

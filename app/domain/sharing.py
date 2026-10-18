@@ -1050,13 +1050,19 @@ def pick_departing_members(members: Iterable[SharingGroupMember], closed_through
     ]
 
 
+def list_unsettled_departures(
+        residuals: Mapping[int, Decimal], departing_member_ids: Iterable[int], policy: SharingRemainderPolicy,
+) -> list[int]:
+    """
+    The departing members a closure cannot let go: with `carry`, what they owe or are owed would follow them past the
+    closure, so it must be zero first (after the transfers). `waive` forgives the residuals of everybody.
+    """
+    if policy is not SharingRemainderPolicy.CARRY:
+        return []
+    return sorted(member_id for member_id in departing_member_ids if residuals.get(member_id, ZERO) != ZERO)
+
+
 def is_departure_settled(
         residuals: Mapping[int, Decimal], departing_member_ids: Iterable[int], policy: SharingRemainderPolicy,
 ) -> bool:
-    """
-    With `carry`, what a departing member owes or is owed would follow him past the closure: it must be zero first
-    (after the transfers). `waive` forgives the residuals of everybody, so nothing is left behind.
-    """
-    if policy is not SharingRemainderPolicy.CARRY:
-        return True
-    return all(residuals.get(member_id, ZERO) == ZERO for member_id in departing_member_ids)
+    return not list_unsettled_departures(residuals, departing_member_ids, policy)
