@@ -139,6 +139,7 @@ def list_user_income_allocations(
         public_id: UUID,
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
+        period_public_id: UUID | None = Query(default=None),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
 ) -> SharingIncomeAllocationsOut:
@@ -146,7 +147,8 @@ def list_user_income_allocations(
                                    user_id=current_user.id,
                                    group_public_id=public_id,
                                    limit=limit,
-                                   offset=offset)
+                                   offset=offset,
+                                   period_public_id=period_public_id)
 
 
 @router.put("/groups/{public_id}/income-allocations/{transaction_public_id}",

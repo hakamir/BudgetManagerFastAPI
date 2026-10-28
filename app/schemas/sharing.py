@@ -243,6 +243,7 @@ class SharingIncomeAllocationWrite(BaseModel):
 
 class SharingIncomeAllocationOut(BaseModel):
     transaction_public_id: UUID
+    user_public_id: UUID  # the member whose income it is
     label: str
     booked_on: date
     income_amount: Decimal

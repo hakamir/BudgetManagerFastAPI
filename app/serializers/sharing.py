@@ -340,6 +340,7 @@ def serialize_income_allocation(allocation: SharingIncomeAllocation) -> SharingI
     transaction = allocation.transaction
     return SharingIncomeAllocationOut(
         transaction_public_id=transaction.public_id,
+        user_public_id=allocation.member.user.public_id,
         label=transaction.label,
         booked_on=transaction.booked_on,
         income_amount=sharing_domain.build_income_amount(transaction.postings),

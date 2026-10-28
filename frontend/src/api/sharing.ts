@@ -127,6 +127,7 @@ export interface SharingIncomeAllocationWrite {
 
 export interface SharingIncomeAllocationOut {
   transaction_public_id: string
+  user_public_id: string // the member whose income it is
   label: string
   booked_on: string
   income_amount: string
@@ -249,8 +250,23 @@ export const userSharingGroupVoteTermsRequest = (publicId: string, termsPublicId
 }
 
 // List user income allocations
-export const userSharingGroupListIncomeAllocationsRequest = (publicId: string): Promise<AxiosResponse<SharingIncomeAllocationsOut>> => {
-  return api.get<SharingIncomeAllocationsOut>(`/api/sharing/groups/${publicId}/income-allocations`)
+export interface SharingIncomeAllocationsRequestParams {
+  limit?: number
+  offset?: number
+  periodPublicId?: string
+}
+
+export const userSharingGroupListIncomeAllocationsRequest = (
+  publicId: string,
+  {limit, offset, periodPublicId}: SharingIncomeAllocationsRequestParams = {},
+): Promise<AxiosResponse<SharingIncomeAllocationsOut>> => {
+  return api.get<SharingIncomeAllocationsOut>(`/api/sharing/groups/${publicId}/income-allocations`, {
+    params: {
+      limit,
+      offset,
+      period_public_id: periodPublicId,
+    },
+  })
 }
 
 // Put user income allocation

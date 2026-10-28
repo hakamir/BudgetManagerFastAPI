@@ -367,10 +367,17 @@ def list_income_allocations(
         group_public_id: UUID,
         limit: int,
         offset: int,
+        period_public_id: UUID | None = None,
 ) -> SharingIncomeAllocationsOut:
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
-    actor = _find_membership(group, user_id)
-    total, allocations = sharing_repo.list_income_allocations(db, group.id, actor.id, limit, offset)
+    _find_membership(group, user_id)
+    period_id = None
+    if period_public_id is not None:
+        period = sharing_repo.find_group_period(db, group.id, period_public_id)
+        if period is None:
+            raise NotFoundError("Sharing period not found")
+        period_id = period.id
+    total, allocations = sharing_repo.list_income_allocations(db, group.id, limit, offset, period_id)
     return serialize_income_allocations(allocations, total, limit, offset)
 
 

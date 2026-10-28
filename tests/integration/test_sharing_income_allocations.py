@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
@@ -164,12 +165,13 @@ def test_deleting_an_allocation_is_reserved_to_its_owner(db, alice, bob, group):
     assert _list(db, alice, group) == []
 
 
-def test_the_list_only_returns_the_callers_allocations(db, alice, bob, group):
+def test_the_list_returns_every_members_allocations_with_their_owner(db, alice, bob, group):
     _join(db, group, bob)
     _allocate(db, alice, group, _transaction(db, alice))
     _allocate(db, bob, group, _transaction(db, bob), "800")
 
-    assert [item.amount for item in _list(db, bob, group)] == [Decimal("800")]
+    assert {(item.user_public_id, item.amount) for item in _list(db, bob, group)} == {
+        (alice.public_id, Decimal("1500")), (bob.public_id, Decimal("800"))}
 
 
 def test_an_allocated_income_keeps_its_kind_and_cover(db, alice, group):
@@ -311,6 +313,23 @@ def test_changing_the_date_of_an_income_rebooks_its_allocation(db, alice, group)
     _replace_income(db, alice, income, account, booked_on=date(2026, 10, 12))
 
     assert _allocation_period_id(db, group, income) is None
+
+
+def test_the_list_can_be_filtered_by_period(db, alice, group):
+    _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 9, 10)), "1500")
+    _allocate(db, alice, group, _transaction(db, alice, booked_on=date(2026, 10, 12)), "800")  # waits for a period
+
+    out = sharing_service.list_income_allocations(
+        db, user_id=alice.id, group_public_id=group.public_id, limit=50, offset=0,
+        period_public_id=_period_public_id(db, group))
+
+    assert (out.total, [item.amount for item in out.items]) == (1, [Decimal("1500")])
+
+
+def test_filtering_by_an_unknown_period_is_a_404(db, alice, group):
+    with pytest.raises(NotFoundError):
+        sharing_service.list_income_allocations(
+            db, user_id=alice.id, group_public_id=group.public_id, limit=50, offset=0, period_public_id=uuid4())
 
 
 def test_a_closed_period_freezes_the_allocation_and_its_income(db, alice, group):

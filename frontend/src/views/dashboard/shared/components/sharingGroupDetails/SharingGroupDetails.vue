@@ -16,6 +16,8 @@ import SharingGroupPeriodCard
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupPeriodCard.vue";
 import SharingGroupDeletePeriodModal
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupDeletePeriodModal.vue";
+import SharingGroupIncomeAllocations
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupIncomeAllocations.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -414,127 +416,136 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
           </div>
         </section>
 
-        <!-- Transactions -->
-        <section class="flex min-h-0 flex-1 flex-col gap-3">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex gap-3 items-center">
-              <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-                Transactions
-              </h2>
-              <span
-                  v-if="selectedTransactions?.loaded"
-                  class="text-xs tabular-nums text-zinc-500"
+        <div class="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
+          <!-- Incomes allocated to the period -->
+          <SharingGroupIncomeAllocations :group="group"
+                                         :period="selectedPeriod"
+                                         :get-member="getMember"
+                                         :get-member-name="getMemberName"
+                                         :get-initials="getInitials"/>
+
+          <!-- Expenses -->
+          <section class="flex min-h-0 flex-1 flex-col gap-3">
+            <div class="flex min-h-9 items-center justify-between gap-3">
+              <div class="flex gap-3 items-center">
+                <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                  Expenses
+                </h2>
+                <span
+                    v-if="selectedTransactions?.loaded"
+                    class="text-xs tabular-nums text-zinc-500"
+                >
+                {{ selectedTransactions.total }}
+                {{ selectedTransactions.total > 1 ? "expenses" : "expense" }}
+              </span>
+              </div>
+              <button
+                  @click="onLinkTransactions"
+                  class="relative overflow-hidden rounded-full px-5 py-2 text-sm font-medium text-white
+                     bg-linear-to-r from-royalblue-600 to-red-600 shadow-sm transition duration-200
+                     hover:brightness-110"
               >
-              {{ selectedTransactions.total }}
-              {{ selectedTransactions.total > 1 ? "transactions" : "transaction" }}
-            </span>
-            </div>
-            <button
-                @click="onLinkTransactions"
-                class="relative overflow-hidden rounded-full px-5 py-2 text-sm font-medium text-white
-                   bg-linear-to-r from-royalblue-600 to-red-600 shadow-sm transition duration-200
-                   hover:brightness-110"
-            >
-              <span class="relative z-10">Link</span>
-              <span class="mx-2 inline-block h-3.5 w-px translate-y-0.5 bg-white/40"></span>
-              <span class="relative z-10">Unlink</span>
-            </button>
-          </div>
-
-          <div ref="scrollContainer"
-               class="flex-1 min-h-120 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
-           dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-3 lg:p-6">
-            <div v-if="selectedTransactions?.loading && !selectedTransactions.items.length"
-                 class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500">
-              <LoaderCircle class="animate-spin"/>
-              Loading transactions...
+                <span class="relative z-10">Link</span>
+                <span class="mx-2 inline-block h-3.5 w-px translate-y-0.5 bg-white/40"></span>
+                <span class="relative z-10">Unlink</span>
+              </button>
             </div>
 
-            <p v-else-if="selectedTransactions?.error" class="py-8 text-center text-sm text-rose-400">
-              {{ selectedTransactions.error }}
-            </p>
+            <div ref="scrollContainer"
+                 class="flex-1 min-h-120 overflow-y-auto custom-scrollbar rounded-2xl border border-zinc-200
+             dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-3 lg:p-6">
+              <div v-if="selectedTransactions?.loading && !selectedTransactions.items.length"
+                   class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500">
+                <LoaderCircle class="animate-spin"/>
+                Loading transactions...
+              </div>
 
-            <p v-else-if="selectedTransactions?.loaded && !selectedTransactions.items.length"
-               class="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-              No transaction for this period.
-            </p>
+              <p v-else-if="selectedTransactions?.error" class="py-8 text-center text-sm text-rose-400">
+                {{ selectedTransactions.error }}
+              </p>
 
-            <div v-else-if="selectedTransactions?.items.length" class="flex flex-col gap-5">
-              <div v-for="day in groupedTransactions" :key="day.date">
-                <div class="mb-2 flex items-center gap-3 px-2">
-                  <span class="whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                    {{ formatDate(day.date) }}
-                  </span>
-                  <div class="h-px flex-1 bg-zinc-200 dark:bg-white/10"/>
-                </div>
+              <p v-else-if="selectedTransactions?.loaded && !selectedTransactions.items.length"
+                 class="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                No transaction for this period.
+              </p>
 
-                <div class="flex flex-col">
-                  <div
-                      v-for="transaction in day.items"
-                      :key="transaction.public_id"
-                      class="flex items-center justify-between gap-3 rounded-xl px-3 py-3 transition
-                           hover:bg-zinc-100 dark:hover:bg-white/5"
-                  >
-                    <div class="flex min-w-0 items-center gap-3">
-                      <LucideDynamicIcon
-                          v-if="transaction.kind !== 'transfer' && transaction.category?.icon?.src"
-                          :name="transaction.category.icon.src"
-                          :size="21"
-                          :class-name="transaction.kind === 'income' ? 'text-emerald-500' : 'text-orange-500'"
-                      />
-                      <ArrowLeftRight v-else :size="21" class="shrink-0 text-sky-500"/>
+              <div v-else-if="selectedTransactions?.items.length" class="flex flex-col gap-5">
+                <div v-for="day in groupedTransactions" :key="day.date">
+                  <div class="mb-2 flex items-center gap-3 px-2">
+                    <span class="whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      {{ formatDate(day.date) }}
+                    </span>
+                    <div class="h-px flex-1 bg-zinc-200 dark:bg-white/10"/>
+                  </div>
 
-                      <div class="min-w-0">
-                        <p class="truncate text-sm font-medium text-zinc-900 dark:text-white">
-                          {{ transaction.label }}
-                        </p>
+                  <div class="flex flex-col">
+                    <div
+                        v-for="transaction in day.items"
+                        :key="transaction.public_id"
+                        class="flex items-center justify-between gap-3 rounded-xl px-3 py-3 transition
+                             hover:bg-zinc-100 dark:hover:bg-white/5"
+                    >
+                      <div class="flex min-w-0 items-center gap-3">
+                        <LucideDynamicIcon
+                            v-if="transaction.kind !== 'transfer' && transaction.category?.icon?.src"
+                            :name="transaction.category.icon.src"
+                            :size="21"
+                            :class-name="transaction.kind === 'income' ? 'text-emerald-500' : 'text-orange-500'"
+                        />
+                        <ArrowLeftRight v-else :size="21" class="shrink-0 text-sky-500"/>
 
-                        <div class="mt-1 flex items-center gap-1.5">
-                          <template v-if="getMember(transaction.paid_by_user_public_id)">
-                            <div class="flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full
-               bg-zinc-200 text-[8px] font-semibold text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
-                              <img v-if="getMember(transaction.paid_by_user_public_id)?.avatar_url"
-                                   :src="getMember(transaction.paid_by_user_public_id)!.avatar_url!"
-                                   :alt="getMemberName(getMember(transaction.paid_by_user_public_id))"
-                                   class="h-full w-full object-cover">
+                        <div class="min-w-0">
+                          <p class="truncate text-sm font-medium text-zinc-900 dark:text-white">
+                            {{ transaction.label }}
+                          </p>
 
-                              <span v-else>{{ getInitials(getMember(transaction.paid_by_user_public_id)!) }}</span>
-                            </div>
+                          <div class="mt-1 flex items-center gap-1.5">
+                            <template v-if="getMember(transaction.paid_by_user_public_id)">
+                              <div class="flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full
+                 bg-zinc-200 text-[8px] font-semibold text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
+                                <img v-if="getMember(transaction.paid_by_user_public_id)?.avatar_url"
+                                     :src="getMember(transaction.paid_by_user_public_id)!.avatar_url!"
+                                     :alt="getMemberName(getMember(transaction.paid_by_user_public_id))"
+                                     class="h-full w-full object-cover">
 
-                            <span class="truncate text-xs text-zinc-500 dark:text-zinc-400">
-                              Paid by {{ getMemberName(getMember(transaction.paid_by_user_public_id)) }}
+                                <span v-else>{{ getInitials(getMember(transaction.paid_by_user_public_id)!) }}</span>
+                              </div>
+
+                              <span class="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                Paid by {{ getMemberName(getMember(transaction.paid_by_user_public_id)) }}
+                              </span>
+                            </template>
+
+                            <span v-else class="text-xs text-zinc-500 dark:text-zinc-400">
+                              Payer unknown
                             </span>
-                          </template>
 
-                          <span v-else class="text-xs text-zinc-500 dark:text-zinc-400">
-                            Payer unknown
-                          </span>
-
-                          <span v-if="transaction.category" class="text-xs text-zinc-400 dark:text-zinc-600">
-                            · {{ transaction.category.name }}
-                          </span>
+                            <span v-if="transaction.category" class="text-xs text-zinc-400 dark:text-zinc-600">
+                              · {{ transaction.category.name }}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <span class="shrink-0 text-sm font-semibold tabular-nums"
-                          :class="transaction.kind === 'income' ? 'text-emerald-500' : 'text-zinc-900 dark:text-zinc-100'">
-                      {{ transactionSign(transaction) }}
-                      {{
-                        formatMoney(Math.abs(Number(transaction.amount)), {
-                          locale: getLocale(),
-                          currency: transaction.currency
-                        })
-                      }}
-                    </span>
+                      <span class="shrink-0 text-sm font-semibold tabular-nums"
+                            :class="transaction.kind === 'income' ? 'text-emerald-500' : 'text-zinc-900 dark:text-zinc-100'">
+                        {{ transactionSign(transaction) }}
+                        {{
+                          formatMoney(Math.abs(Number(transaction.amount)), {
+                            locale: getLocale(),
+                            currency: transaction.currency
+                          })
+                        }}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div ref="loadMoreTrigger" class="h-1" aria-hidden="true"/>
-          </div>
-        </section>
+              <div ref="loadMoreTrigger" class="h-1" aria-hidden="true"/>
+            </div>
+          </section>
+        </div>
       </template>
     </template>
 

@@ -3,7 +3,7 @@ import {ref} from "vue";
 import {
   type SharingClosureWrite,
   type SharingGroupOut,
-  type SharingGroupWrite,
+  type SharingGroupWrite, type SharingIncomeAllocationOut,
   type SharingIncomeAllocationWrite,
   type SharingInvitationWrite,
   type SharingInviteWrite,
@@ -30,8 +30,7 @@ import {
 import {type TransactionOut, userTransactionRequest} from "@api/transaction.ts";
 import {getLocale} from "@utils/locale.ts";
 
-export interface PeriodTransactions {
-  items: TransactionOut[]
+export interface PeriodModel {
   limit: number
   offset: number
   total: number
@@ -40,9 +39,18 @@ export interface PeriodTransactions {
   error: string
 }
 
+export interface PeriodTransactions extends PeriodModel {
+  items: TransactionOut[]
+}
+
+export interface PeriodAllocations extends PeriodModel {
+  items: SharingIncomeAllocationOut[]
+}
+
 export const useSharingStore = defineStore("sharing", () => {
   const sharingGroups = ref<SharingGroupOut[]>([]);
   const periodTransactions = ref<Record<string, PeriodTransactions>>({});
+  const periodAllocations = ref<Record<string, PeriodAllocations>>({});
 
   const loading = ref(false)
 
@@ -98,8 +106,50 @@ export const useSharingStore = defineStore("sharing", () => {
     await userSharingGroupVoteTermsRequest(groupPublicId, termsPublicId, payload)
   }
 
-  const listIncomeAllocations = async (groupPublicId: string) => {
-    await userSharingGroupListIncomeAllocationsRequest(groupPublicId)
+  const listIncomeAllocations = async (
+    groupPublicId: string,
+    period: SharingPeriodOut,
+    limit: number = 15,
+    reset: boolean = false) => {
+    if (reset) {
+      periodAllocations.value[period.public_id] = {
+        items: [],
+        limit,
+        offset: 0,
+        total: 0,
+        loading: false,
+        loaded: false,
+        error: ''
+      }
+    }
+
+    const state = periodAllocations.value[period.public_id]
+
+    if (state.loading || (state.loaded && state.offset >= state.total)) return
+
+    state.loading = true
+
+    try {
+      const res = await userSharingGroupListIncomeAllocationsRequest(groupPublicId, {
+        limit: state.limit,
+        offset: state.offset,
+        periodPublicId: period.public_id,
+      })
+      const items = [...state.items, ...res.data.items]
+      periodAllocations.value[period.public_id] = {
+        ...state,
+        items,
+        offset: state.offset + res.data.items.length,
+        total: res.data.total,
+        loading: false,
+        loaded: true,
+        error: ''
+      }
+
+    } catch (error) {
+      delete periodAllocations.value[period.public_id]
+      throw error
+    }
   }
 
   const updateIncomeAllocation = async (groupPublicId: string, transactionPublicId: string, payload: SharingIncomeAllocationWrite) => {
@@ -269,6 +319,7 @@ export const useSharingStore = defineStore("sharing", () => {
   return {
     sharingGroups,
     periodTransactions,
+    periodAllocations,
     isOwner,
     fetchSharingGroups,
     fetchSharingGroup,

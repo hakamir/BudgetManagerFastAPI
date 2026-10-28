@@ -451,18 +451,24 @@ def add_income_allocation(
 def list_income_allocations(
         db: Session,
         group_id: int,
-        member_id: int,
         limit: int,
         offset: int,
+        period_id: int | None = None,
 ) -> tuple[int, Sequence[SharingIncomeAllocation]]:
+    """Every member's allocations in the group: the incomes behind an income_prorata split are shared."""
     query = select(SharingIncomeAllocation).join(SharingIncomeAllocation.transaction).where(
-        SharingIncomeAllocation.group_id == group_id, SharingIncomeAllocation.member_id == member_id)
+        SharingIncomeAllocation.group_id == group_id)
+    if period_id is not None:
+        query = query.where(SharingIncomeAllocation.period_id == period_id)
 
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
 
     allocations = db.scalars(
         query
-        .options(selectinload(SharingIncomeAllocation.transaction).selectinload(Transaction.postings))
+        .options(
+            selectinload(SharingIncomeAllocation.transaction).selectinload(Transaction.postings),
+            selectinload(SharingIncomeAllocation.member).selectinload(SharingGroupMember.user),
+        )
         .order_by(Transaction.booked_on.desc(), SharingIncomeAllocation.id.desc())
         .limit(limit)
         .offset(offset)
