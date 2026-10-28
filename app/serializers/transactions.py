@@ -37,14 +37,13 @@ def decompose_postings(transaction: Transaction) -> PostingLegs:
     return PostingLegs(abs(category_leg.amount), account_legs[0].account, None, category_leg.category)
 
 
-def _hides_account(transaction: Transaction, account: Account, viewer_user_id: int | None) -> bool:
+def _hides_account(account: Account, viewer_user_id: int | None) -> bool:
     """
-    A group member who holds no account of a shared expense sees what was paid, not where from. The same goes for
-    the transfer of a settlement: each member sees his own account, never the other member's.
+    Nobody sees an account he does not hold. A group member who holds no account of a shared expense sees what was
+    paid, not where from; each side of a settlement transfer sees his own account only, and still does once the
+    settlement is canceled or its group deleted (the transfer then stays between two members' accounts).
     """
     if viewer_user_id is None:
-        return False
-    if transaction.sharing_group_id is None and transaction.sharing_settlement is None:
         return False
     return all(holder.user_id != viewer_user_id for holder in account.holders)
 
@@ -63,11 +62,9 @@ def serialize_transaction(transaction: Transaction, locale: str, viewer_user_id:
         description=transaction.description,
         booked_on=transaction.booked_on,
         category=serialize_category(legs.category, locale) if legs.category else None,
-        account=None if _hides_account(transaction, legs.account, viewer_user_id)
-        else serialize_account_item(legs.account),
+        account=None if _hides_account(legs.account, viewer_user_id) else serialize_account_item(legs.account),
         counterparty_account=(
-            None if legs.counterparty_account is None or _hides_account(transaction, legs.counterparty_account,
-                                                                        viewer_user_id)
+            None if legs.counterparty_account is None or _hides_account(legs.counterparty_account, viewer_user_id)
             else serialize_account_item(legs.counterparty_account)
         ),
         recurring_transaction=(

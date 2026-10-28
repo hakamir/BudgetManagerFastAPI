@@ -476,8 +476,28 @@ def test_cancelling_keeps_an_accepted_transfer_as_an_ordinary_transaction(db, gr
     assert history.transfers[0].transaction_public_id == transaction_id  # the link stays, for the record
     ordinary = transaction_service.get_transaction(db, alice.id, transaction_id, "en-US")
     assert ordinary.sharing_settlement_public_id is None
+    # Still between two members' accounts: each one keeps seeing his own account only.
+    assert (ordinary.account, ordinary.counterparty_account.public_id) == (None, alice_account.public_id)
+    as_debtor = transaction_service.get_transaction(db, bob.id, transaction_id, "en-US")
+    assert (as_debtor.account.public_id, as_debtor.counterparty_account) == (bob_account.public_id, None)
     transaction_service.delete_transaction(db, alice.id, transaction_id)  # not locked anymore
     assert _period_out(cancelled, SEPTEMBER).status is SharingPeriodStatus.OPEN
+
+
+def test_a_transfer_left_by_a_deleted_group_still_hides_the_other_members_account(
+        db, group, alice, bob, clara, trio):
+    alice_account, bob_account, _ = trio
+    out = _close(db, alice, group, SEPTEMBER)
+    out = _declare(db, bob, group, out, _transfer(alice, bob_account, "30"))
+    out = _accept(db, alice, group, out, alice_account)
+    transaction_id = out.closure.transfers[0].transaction_public_id
+
+    sharing_service.delete_sharing_group(db, user_id=alice.id, public_id=group.public_id)
+
+    as_creditor = transaction_service.get_transaction(db, alice.id, transaction_id, "en-US")
+    as_debtor = transaction_service.get_transaction(db, bob.id, transaction_id, "en-US")
+    assert (as_creditor.account, as_creditor.counterparty_account.public_id) == (None, alice_account.public_id)
+    assert (as_debtor.account.public_id, as_debtor.counterparty_account) == (bob_account.public_id, None)
 
 
 def test_a_bad_transfer_creates_no_closure(db, group, alice, bob, pair):

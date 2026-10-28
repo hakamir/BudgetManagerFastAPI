@@ -17,7 +17,7 @@ from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, Sh
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
-# Members -> user -> profile, terms -> shares/votes/proposer, current period is loaded separately.
+# Members -> user -> profile, terms -> shares/votes/proposer. Periods and closures are loaded separately, in bulk.
 SHARING_GROUPS_DISPLAY_OPTIONS: tuple[ORMOption, ...] = (
     selectinload(SharingGroup.created_by),
 
@@ -475,7 +475,8 @@ def detach_group_transactions(db: Session, group_id: int) -> None:
         .where(Posting.transaction_id.in_(shared_ids), Posting.account_id.is_not(None))
         .values(attributed_to_id=None)
     )
-    # Both columns together: the composite foreign key is MATCH FULL.
+    # Both columns together: a period cannot stay without its group (CHECK), and the composite foreign key is
+    # MATCH SIMPLE, so it checks nothing once one of its columns is NULL.
     db.execute(
         update(Transaction)
         .where(Transaction.sharing_group_id == group_id)
