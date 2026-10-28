@@ -56,7 +56,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
           v-if="open"
           class="absolute right-0 mt-2 w-56 rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl shadow-xl p-1.5 flex flex-col gap-0.5"
       >
-        <button @click="handleInviteMember"
+        <button @click.stop="handleInviteMember"
                 class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-blue-600 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors duration-150 text-left">
           Invite new member
         </button>
@@ -64,7 +64,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
         <div class="h-px bg-zinc-100 dark:bg-white/5 my-1"/>
 
         <button
-            @click="handleDelete"
+            @click.stop="handleDelete"
             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors duration-150 text-left"
         >
           Delete
