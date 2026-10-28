@@ -1,7 +1,6 @@
 import api from './axios';
 import type {AxiosResponse} from "axios";
 
-
 export type SharingSplitMode = 'equal' | 'income_prorata' | 'manual';
 export type SharingMemberStatus = 'invited' | 'active' | 'left';
 export type SharingTermsStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled';
@@ -135,6 +134,13 @@ export interface SharingIncomeAllocationOut {
   created_at: string
 }
 
+export interface SharingIncomeAllocationsOut {
+  total: number
+  limit: number
+  offset: number
+  items: SharingIncomeAllocationOut[]
+}
+
 export interface SharingTransactionsWrite {
   transaction_public_ids: string[]
 }
@@ -243,8 +249,8 @@ export const userSharingGroupVoteTermsRequest = (publicId: string, termsPublicId
 }
 
 // List user income allocations
-export const userSharingGroupListIncomeAllocationsRequest = (publicId: string): Promise<AxiosResponse<SharingIncomeAllocationOut[]>> => {
-  return api.get<SharingIncomeAllocationOut[]>(`/api/sharing/groups/${publicId}/income-allocations`)
+export const userSharingGroupListIncomeAllocationsRequest = (publicId: string): Promise<AxiosResponse<SharingIncomeAllocationsOut>> => {
+  return api.get<SharingIncomeAllocationsOut>(`/api/sharing/groups/${publicId}/income-allocations`)
 }
 
 // Put user income allocation

@@ -250,6 +250,13 @@ class SharingIncomeAllocationOut(BaseModel):
     created_at: datetime
 
 
+class SharingIncomeAllocationsOut(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[SharingIncomeAllocationOut]
+
+
 class SharingTransactionsWrite(BaseModel):
     model_config = {"extra": "forbid"}
 

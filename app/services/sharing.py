@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
     SharingIncomeAllocationWrite, SharingTransactionsWrite, SharingTransactionsChangedOut, SharingPeriodSyncOut, \
-    SharingPeriodsWrite, SharingLeaveWrite
+    SharingPeriodsWrite, SharingLeaveWrite, SharingIncomeAllocationsOut
 
 import app.repositories.sharing as sharing_repo
 import app.repositories.users as user_repo
 import app.repositories.transactions as transaction_repo
 
-from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation
+from app.serializers.sharing import serialize_sharing_group, serialize_income_allocation, serialize_income_allocations
 
 from app.models import SharingMemberStatus, SharingGroup, SharingGroupMember, SharingTermsStatus, \
     SharingPeriod, SharingTerms, SharingPeriodStatus, SharingIncomeAllocation
@@ -360,13 +360,18 @@ def _ensure_allocation_unlocked(db: Session, allocation: SharingIncomeAllocation
         sharing_domain.ensure_sharing_period_open(status)
 
 
-def list_income_allocations(db: Session, *, user_id: int, group_public_id: UUID) -> list[SharingIncomeAllocationOut]:
+def list_income_allocations(
+        db: Session,
+        *,
+        user_id: int,
+        group_public_id: UUID,
+        limit: int,
+        offset: int,
+) -> SharingIncomeAllocationsOut:
     group = sharing_repo.get_accessible_sharing_group(db, user_id, group_public_id)
     actor = _find_membership(group, user_id)
-    return [
-        serialize_income_allocation(allocation)
-        for allocation in sharing_repo.list_income_allocations(db, group.id, actor.id)
-    ]
+    total, allocations = sharing_repo.list_income_allocations(db, group.id, actor.id, limit, offset)
+    return serialize_income_allocations(allocations, total, limit, offset)
 
 
 def update_income_allocation(

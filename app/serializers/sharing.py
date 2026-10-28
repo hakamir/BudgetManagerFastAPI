@@ -8,7 +8,8 @@ from app.models import SharingGroup, SharingGroupMember, SharingTerms, SharingPe
     SharingIncomeAllocation, SharingClosure, SharingClosureStatus, SharingSettlement
 from app.schemas.sharing import SharingGroupOut, SharingMemberOut, SharingTermsOut, SharingTermsVoteOut, \
     SharingTermsShareOut, SharingPeriodOut, SharingBalanceOut, SharingIncomeAllocationOut, SharingClosureOut, \
-    SharingClosureConfirmationOut, SharingClosureResidualOut, SharingSuggestedTransferOut, SharingTransferOut
+    SharingClosureConfirmationOut, SharingClosureResidualOut, SharingSuggestedTransferOut, SharingTransferOut, \
+    SharingIncomeAllocationsOut
 
 import app.domain.sharing as sharing_domain
 from app.domain.sharing import BalanceLine
@@ -344,4 +345,16 @@ def serialize_income_allocation(allocation: SharingIncomeAllocation) -> SharingI
         income_amount=sharing_domain.build_income_amount(transaction.postings),
         amount=allocation.amount,
         created_at=allocation.created_at,
+    )
+
+def serialize_income_allocations(
+        allocations: Iterable[SharingIncomeAllocation],
+        total: int,
+        limit: int,
+        offset: int) -> SharingIncomeAllocationsOut:
+    return SharingIncomeAllocationsOut(
+        total=total,
+        limit=limit,
+        offset=offset,
+        items=[serialize_income_allocation(allocation) for allocation in allocations],
     )

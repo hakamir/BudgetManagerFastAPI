@@ -67,7 +67,7 @@ def _allocate(db, user, group, transaction, amount="1500"):
 
 
 def _list(db, user, group):
-    return sharing_service.list_income_allocations(db, user_id=user.id, group_public_id=group.public_id)
+    return sharing_service.list_income_allocations(db, user_id=user.id, group_public_id=group.public_id, limit=50, offset=0).items
 
 
 def test_an_income_is_allocated_and_linked_to_its_transaction(db, alice, group):

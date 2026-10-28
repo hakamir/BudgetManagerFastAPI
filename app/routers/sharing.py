@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Response, Query
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -13,7 +13,8 @@ from app.models import User
 from app.schemas.sharing import SharingGroupOut, SharingGroupWrite, SharingInviteWrite, SharingInvitationOut, \
     SharingInvitationWrite, SharingTermsWrite, SharingTermsVoteWrite, SharingIncomeAllocationOut, \
     SharingIncomeAllocationWrite, SharingTransactionsChangedOut, SharingTransactionsWrite, SharingPeriodsWrite, \
-    SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite, SharingLeaveWrite
+    SharingClosureWrite, SharingClosureOut, SharingTransferAcceptWrite, SharingTransferWrite, SharingLeaveWrite, \
+    SharingIncomeAllocationsOut
 from app.services.sharing_closures import create_closure, list_closures, confirm_closure, cancel_closure, \
     accept_transfer, withdraw_transfer, declare_transfer, resume_closure
 
@@ -133,13 +134,19 @@ def vote_user_sharing_terms(
     )
 
 
-@router.get("/groups/{public_id}/income-allocations", response_model=list[SharingIncomeAllocationOut])
+@router.get("/groups/{public_id}/income-allocations", response_model=SharingIncomeAllocationsOut)
 def list_user_income_allocations(
         public_id: UUID,
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
-) -> list[SharingIncomeAllocationOut]:
-    return list_income_allocations(db, user_id=current_user.id, group_public_id=public_id)
+) -> SharingIncomeAllocationsOut:
+    return list_income_allocations(db,
+                                   user_id=current_user.id,
+                                   group_public_id=public_id,
+                                   limit=limit,
+                                   offset=offset)
 
 
 @router.put("/groups/{public_id}/income-allocations/{transaction_public_id}",

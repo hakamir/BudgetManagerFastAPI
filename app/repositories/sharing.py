@@ -448,14 +448,26 @@ def add_income_allocation(
     return allocation
 
 
-def list_income_allocations(db: Session, group_id: int, member_id: int) -> Sequence[SharingIncomeAllocation]:
-    return db.scalars(
-        select(SharingIncomeAllocation)
-        .join(SharingIncomeAllocation.transaction)
-        .where(SharingIncomeAllocation.group_id == group_id, SharingIncomeAllocation.member_id == member_id)
+def list_income_allocations(
+        db: Session,
+        group_id: int,
+        member_id: int,
+        limit: int,
+        offset: int,
+) -> tuple[int, Sequence[SharingIncomeAllocation]]:
+    query = select(SharingIncomeAllocation).join(SharingIncomeAllocation.transaction).where(
+        SharingIncomeAllocation.group_id == group_id, SharingIncomeAllocation.member_id == member_id)
+
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+
+    allocations = db.scalars(
+        query
         .options(selectinload(SharingIncomeAllocation.transaction).selectinload(Transaction.postings))
         .order_by(Transaction.booked_on.desc(), SharingIncomeAllocation.id.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
+    return total, allocations
 
 
 def delete_income_allocations(db: Session, group_id: int) -> None:
