@@ -7,8 +7,10 @@ from sqlalchemy import select
 from app.domain.errors import ConflictError, InvalidInputError, LeaveBlockedError, NotFoundError
 from app.models import (
     SharingClosure, SharingClosureStatus, SharingGroupMember, SharingMemberStatus, SharingPeriod,
-    SharingRemainderPolicy, SharingSplitMode, SharingTerms, SharingTermsStatus, TransactionKind,
+    SharingRemainderPolicy, SharingSplitMode, SharingTerms, SharingTermsShare, SharingTermsStatus,
+    SharingZeroIncomePolicy, TransactionKind,
 )
+from app.repositories import sharing as sharing_repo
 from app.models.category import CategoryType
 from app.schemas.sharing import (
     SharingClosureWrite, SharingIncomeAllocationWrite, SharingInvitationWrite, SharingInviteWrite, SharingLeaveWrite,
@@ -436,6 +438,26 @@ def test_the_closure_of_his_month_turns_the_member_to_left(db, alice, bob, group
     assert _membership(db, group, alice).status is SharingMemberStatus.ACTIVE
     with pytest.raises(NotFoundError):
         _view(db, bob, group)
+
+
+def test_a_pending_proposal_is_judged_without_the_members_the_closure_let_go(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _add_next_period(db, alice, group)
+    _leave(db, bob, group)
+    _close_september(db, alice, group, SharingRemainderPolicy.WAIVE)
+    # The freeze keeps the API from proposing while Bob leaves: written directly, rules for Alice alone, who stays.
+    alice_member = _membership(db, group, alice)
+    proposal = sharing_repo.add_sharing_terms(
+        db, group_id=group.id, proposer_member_id=alice_member.id, split_mode=SharingSplitMode.EQUAL,
+        zero_income_policy=SharingZeroIncomePolicy.REIMBURSE, effective_from=date(2026, 10, 1),
+        target_period_id=_period_starting(db, group, date(2026, 10, 1)).id,
+        shares=[SharingTermsShare(member_id=alice_member.id)], status=SharingTermsStatus.PENDING, decided_at=None,
+    )
+
+    _confirm_closure(db, bob, group)
+
+    db.refresh(proposal)
+    assert proposal.status is SharingTermsStatus.PENDING  # still covers every active member: Bob has left
 
 
 def test_a_carry_completes_when_the_departing_member_owes_nothing(db, alice, bob, group):

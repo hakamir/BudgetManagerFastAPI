@@ -389,7 +389,7 @@ def _complete_if_ready(db: Session, group: SharingGroup, closure: SharingClosure
     )
     ready = ready and _departures_settled(db, group, closure)
     if ready:
-        _complete_closure(db, group, closure, active_ids, today, now)
+        _complete_closure(db, group, closure, today, now)
     return ready
 
 
@@ -427,7 +427,7 @@ def _departures_settled(db: Session, group: SharingGroup, closure: SharingClosur
 
 
 def _complete_closure(
-        db: Session, group: SharingGroup, closure: SharingClosure, active_ids: list[int], today: date, now: datetime,
+        db: Session, group: SharingGroup, closure: SharingClosure, today: date, now: datetime,
 ) -> None:
     """
     Freezes the periods of the closure. The group is locked: nothing moves while the balances are read.
@@ -480,7 +480,9 @@ def _complete_closure(
     closure.decided_at = now
     db.flush()
 
-    # Rules still waiting for a vote may aim at a period that is closed now.
+    # Rules still waiting for a vote may aim at a period that is closed now. Judged by the members still active:
+    # those who just left no longer have to be covered.
+    active_ids = [member.id for member in group.members if member.status is SharingMemberStatus.ACTIVE]
     still_open = [period for period in lot.periods if period.status is SharingPeriodStatus.OPEN]
     payers = sharing_service._payer_member_ids_by_period(db, group, still_open)
     sharing_domain.cancel_outdated_pending_terms(group.terms, still_open, active_ids, payers, today, now)
