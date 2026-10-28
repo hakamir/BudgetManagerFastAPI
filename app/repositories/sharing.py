@@ -408,9 +408,13 @@ def list_periods(db: Session, group_ids: Collection[int]) -> dict[int, list[Shar
     return dict(result)
 
 
-def lock_sharing_group(db: Session, group_id: int) -> None:
-    """Serializes with the other writers of the group (rules, votes, period closing)."""
-    db.execute(select(SharingGroup.id).where(SharingGroup.id == group_id).with_for_update())
+def lock_sharing_groups(db: Session, group_ids: Collection[int]) -> None:
+    """Serializes with the other writers of these groups, locked by ascending id like every writer: no deadlock."""
+    if not group_ids:
+        return
+    db.execute(
+        select(SharingGroup.id).where(SharingGroup.id.in_(group_ids)).order_by(SharingGroup.id).with_for_update()
+    )
 
 
 def find_period_status(db: Session, period_id: int) -> SharingPeriodStatus | None:

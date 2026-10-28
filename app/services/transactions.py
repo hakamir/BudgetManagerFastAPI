@@ -1,8 +1,7 @@
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
-from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
@@ -114,16 +113,6 @@ def _resolve_shared_bookings(
     return bookings
 
 
-def _ensure_sharing_unlocked(db: Session, transaction: Transaction) -> None:
-    """A transaction of a closed period cannot change: the lock makes the check safe against a closing."""
-    if transaction.sharing_period_id is None:
-        return
-    sharing_repo.lock_sharing_group(db, transaction.sharing_group_id)
-    status = sharing_repo.find_period_status(db, transaction.sharing_period_id)
-    if status is not None:
-        sharing_domain.ensure_sharing_period_open(status)
-
-
 def _ensure_not_a_settlement(transaction: Transaction) -> None:
     """The transfer that records a sharing settlement is part of a closure: it is not edited or deleted on its own."""
     if transaction.sharing_settlement is not None:
@@ -156,25 +145,49 @@ def _balance_signature(transaction: Transaction) -> tuple:
     )
 
 
-def _lock_income_allocations(db: Session, user_id: int, transaction: Transaction) -> list[SharingIncomeAllocation]:
-    """
-    Locks the groups an income feeds (ascending ids), then its own row, always in that order: the allocation
-    service does the same, so the cap shared by the groups cannot be broken by a concurrent write and no
-    deadlock is possible. Then refuses the change if an allocation sits in a closed period.
-    """
-    for group_id in sorted({allocation.group_id for allocation in transaction.sharing_income_allocations}):
-        sharing_repo.lock_sharing_group(db, group_id)
+def _groups_of(transaction: Transaction) -> set[int]:
+    """The groups a transaction feeds: the one it is shared with, and those its income allocations count in."""
+    group_ids = {allocation.group_id for allocation in transaction.sharing_income_allocations}
+    if transaction.sharing_group_id is not None:
+        group_ids.add(transaction.sharing_group_id)
+    return group_ids
 
-    # Under the row lock: what was read before may be stale (an allocation added meanwhile).
+
+def _target_group_ids(db: Session, user_id: int, item: TransactionCreate) -> set[int]:
+    """The group an edit books the transaction in (404 if the caller cannot see it). Read only: locked later."""
+    if not isinstance(item, TransactionEntryWrite) or item.sharing_group_public_id is None:
+        return set()
+    groups = sharing_repo.get_accessible_sharing_groups(db, user_id, [item.sharing_group_public_id])
+    return {group.id for group in groups.values()}
+
+
+def _lock_for_write(
+        db: Session, user_id: int, transaction: Transaction, target_group_ids: Collection[int] = (),
+) -> list[SharingIncomeAllocation]:
+    """
+    Locks what a write on `transaction` touches in the order every writer follows: the groups by ascending id (its
+    own, those its income feeds, the one an edit moves it to), then its row. The allocation and link services do
+    the same, so no deadlock is possible and the cap shared by the groups of an income cannot be broken.
+
+    Under the row lock the transaction is read again. If a concurrent write tied it to a group not locked yet, the
+    write is refused rather than lock that group out of order. Then refuses the change if the transaction or one
+    of its allocations sits in a closed period.
+    """
+    group_ids = _groups_of(transaction) | set(target_group_ids)
+    sharing_repo.lock_sharing_groups(db, group_ids)
+
     transaction_repo.get_accessible_transactions(db, user_id, [transaction.public_id], for_update=True)
     db.expire(transaction, ["sharing_income_allocations"])
     allocations = list(transaction.sharing_income_allocations)
     for allocation in allocations:
         db.refresh(allocation)
+    if not _groups_of(transaction) <= group_ids:
+        raise ConflictError("The transaction changed meanwhile: try again")
 
-    statuses = sharing_repo.load_period_statuses(
-        db, [allocation.period_id for allocation in allocations if allocation.period_id is not None])
-    for status in statuses.values():
+    period_ids = {allocation.period_id for allocation in allocations if allocation.period_id is not None}
+    if transaction.sharing_period_id is not None:
+        period_ids.add(transaction.sharing_period_id)
+    for status in sharing_repo.load_period_statuses(db, period_ids).values():
         sharing_domain.ensure_sharing_period_open(status)
     return allocations
 
@@ -332,8 +345,7 @@ def update_transaction(
     """Full replacement (PUT): the payload describes the whole transaction, postings included."""
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
-    _ensure_sharing_unlocked(db, transaction)
-    allocations = _lock_income_allocations(db, user_id, transaction)
+    allocations = _lock_for_write(db, user_id, transaction, _target_group_ids(db, user_id, payload))
     sharing_domain.ensure_income_allocations_still_valid(
         payload.kind, payload.amount, [allocation.amount for allocation in allocations],
     )
@@ -373,8 +385,7 @@ def update_transaction(
 def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
-    _ensure_sharing_unlocked(db, transaction)
-    allocations = _lock_income_allocations(db, user_id, transaction)
+    allocations = _lock_for_write(db, user_id, transaction)
     _suspend_closures(db, [(transaction.sharing_group_id, transaction.sharing_period_id)] + [
         (allocation.group_id, allocation.period_id) for allocation in allocations])
     db.delete(transaction)

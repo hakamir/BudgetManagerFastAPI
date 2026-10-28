@@ -2,13 +2,14 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from app.models import (
     SharingGroup, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, Transaction, TransactionKind,
 )
 from app.repositories import sharing as sharing_repo
+from app.repositories import transactions as transaction_repo
 from app.schemas.sharing import SharingGroupWrite, SharingTransactionsWrite
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
@@ -257,3 +258,50 @@ def test_an_expense_waiting_for_a_period_can_be_unlinked(db, alice, group, categ
 
     assert out.transaction_public_ids == [created.public_id]
     assert _load(db, created).sharing_group_id is None
+
+
+def _other_group(db, alice) -> SharingGroup:
+    out = sharing_service.create_sharing_group(
+        db=db, user_id=alice.id, payload=SharingGroupWrite(name="Other", currency="EUR"), today=TODAY, now=NOW,
+    )
+    return db.scalars(select(SharingGroup).where(SharingGroup.public_id == out.public_id)).one()
+
+
+def test_an_edit_locks_every_group_it_touches_before_the_row(db, alice, group, category, monkeypatch):
+    account = make_account(db, alice)
+    other = _other_group(db, alice)
+    created = _book(db, alice, _expense(account, category, group))
+    calls = []
+    lock_groups, get_rows = sharing_repo.lock_sharing_groups, transaction_repo.get_accessible_transactions
+
+    def record_groups(session, group_ids):
+        calls.append(("groups", sorted(group_ids)))
+        lock_groups(session, group_ids)
+
+    def record_rows(*args, for_update=False, **kwargs):
+        if for_update:
+            calls.append(("row",))
+        return get_rows(*args, for_update=for_update, **kwargs)
+
+    monkeypatch.setattr(sharing_repo, "lock_sharing_groups", record_groups)
+    monkeypatch.setattr(transaction_repo, "get_accessible_transactions", record_rows)
+
+    update_transaction(db, alice.id, created.public_id, _expense(account, category, other), LOCALE)
+
+    assert calls[:2] == [("groups", sorted([group.id, other.id])), ("row",)]  # the group it moves to included
+
+
+def test_an_edit_is_refused_when_the_transaction_joined_a_group_meanwhile(db, alice, group, category, monkeypatch):
+    account = make_account(db, alice)
+    created = _book(db, alice, _expense(account, category))
+    lock_groups = sharing_repo.lock_sharing_groups
+
+    def link_concurrently(session, group_ids):
+        lock_groups(session, group_ids)
+        session.execute(  # another writer linked it between the first read and the row lock
+            update(Transaction).where(Transaction.public_id == created.public_id).values(sharing_group_id=group.id))
+
+    monkeypatch.setattr(sharing_repo, "lock_sharing_groups", link_concurrently)
+
+    with pytest.raises(ConflictError, match="changed meanwhile"):
+        update_transaction(db, alice.id, created.public_id, _expense(account, category), LOCALE)
