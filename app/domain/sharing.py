@@ -567,6 +567,27 @@ def ensure_payer_has_share(payer_member_id: int, share_member_ids: Iterable[int]
         raise ConflictError("The payer has no share in the rules of this period")
 
 
+def ensure_account_holders_take_part(
+        holder_user_ids: Iterable[int], members_by_user_id: Mapping[int, SharingGroupMember], booked_on: date,
+) -> None:
+    """
+    Every holder of a joint account pays from it: an expense of that account is shared only if each holder is an
+    active member of the group who does not leave before its date. Checked when the expense is written.
+    """
+    for user_id in holder_user_ids:
+        member = members_by_user_id.get(user_id)
+        if member is None or member.status is not SharingMemberStatus.ACTIVE:
+            raise ConflictError("Every holder of this account must be an active member of the group to share it")
+        if member.leaves_on is not None and booked_on > member.leaves_on:
+            raise ConflictError("A holder of this account leaves the group before the date of this expense")
+
+
+def ensure_member_of_transaction_group(member: SharingGroupMember | None) -> None:
+    """A shared expense changes with its group: only an active member of that group edits or deletes it."""
+    if member is None or member.status is not SharingMemberStatus.ACTIVE:
+        raise ConflictError("This expense is shared with a group you are not an active member of")
+
+
 def ensure_sharing_period_open(status: SharingPeriodStatus) -> None:
     """A closed period locks its transactions: its balances are frozen."""
     if status is not SharingPeriodStatus.OPEN:

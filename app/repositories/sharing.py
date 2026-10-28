@@ -13,7 +13,7 @@ from app.models import SharingGroup, SharingPeriod, SharingGroupMember, User, Sh
     SharingTermsVote, Transaction, Posting, SharingMemberStatus, SharingTermsStatus, SharingPeriodStatus, \
     SharingSplitMode, SharingIncomeAllocation, SharingZeroIncomePolicy, \
     RecurringTransaction, SharingClosure, SharingClosureStatus, SharingRemainderPolicy, SharingSettlement, \
-    SharingClosureConfirmation, SharingSettlementStatus
+    SharingClosureConfirmation, SharingSettlementStatus, Account, AccountHolder
 from app.repositories.access import can_access_sharing_group
 from app.domain.errors import NotFoundError
 
@@ -417,6 +417,12 @@ def lock_sharing_groups(db: Session, group_ids: Collection[int]) -> None:
     )
 
 
+def find_group_member(db: Session, group_id: int, user_id: int) -> SharingGroupMember | None:
+    return db.scalar(
+        select(SharingGroupMember).where(SharingGroupMember.group_id == group_id, SharingGroupMember.user_id == user_id)
+    )
+
+
 def find_period_status(db: Session, period_id: int) -> SharingPeriodStatus | None:
     return db.scalar(select(SharingPeriod.status).where(SharingPeriod.id == period_id))
 
@@ -582,15 +588,18 @@ def list_leave_blockers(
         db: Session, *, group_id: int, member: SharingGroupMember, leaves_on: date,
 ) -> tuple[list[UUID], list[UUID]]:
     """
-    Public ids of what keeps the member in the periods after `leaves_on`: the group's expenses he paid, and the
-    incomes he allocated to the group (an allocation follows the date of its income).
+    Public ids of what keeps the member in the periods after `leaves_on`: the group's expenses he paid or that were
+    paid from an account he holds (a joint account), and the incomes he allocated to the group (an allocation
+    follows the date of its income).
     """
+    paid_or_held = (Posting.attributed_to_id == member.user_id) | Posting.account.has(
+        Account.holders.any(AccountHolder.user_id == member.user_id))
     expenses = db.scalars(
         select(Transaction.public_id)
         .where(
             Transaction.sharing_group_id == group_id,
             Transaction.booked_on > leaves_on,
-            Transaction.postings.any(Posting.account_id.is_not(None) & (Posting.attributed_to_id == member.user_id)),
+            Transaction.postings.any(Posting.account_id.is_not(None) & paid_or_held),
         )
         .order_by(Transaction.booked_on, Transaction.id)
     ).all()

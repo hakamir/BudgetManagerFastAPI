@@ -75,6 +75,7 @@ def _resolve_shared_bookings(
         db: Session,
         user_id: int,
         items: Sequence[TransactionCreate],
+        references: _References,
         *,
         keep_payer: tuple[int, int] | None = None,
 ) -> list[_SharedBooking | None]:
@@ -103,6 +104,9 @@ def _resolve_shared_bookings(
         members = {member.user_id: member for member in group.members}
         sharing_domain.ensure_can_book_shared_transaction(members[user_id].status, archived=group.archived_at is not None)
         sharing_domain.ensure_matches_group_currency(item.currency, group.currency)
+        account = references.accounts[item.account_public_id]
+        sharing_domain.ensure_account_holders_take_part(
+            [holder.user_id for holder in account.holders], members, item.booked_on)
 
         payer_user_id = keep_payer[1] if keep_payer and keep_payer[0] == group.id else user_id
         period = sharing_domain.pick_booking_period(open_periods.get(group.id, []), item.booked_on)
@@ -117,6 +121,17 @@ def _ensure_not_a_settlement(transaction: Transaction) -> None:
     """The transfer that records a sharing settlement is part of a closure: it is not edited or deleted on its own."""
     if transaction.sharing_settlement is not None:
         raise ConflictError("A transfer that settles a sharing group cannot be changed")
+
+
+def _ensure_group_member(db: Session, user_id: int, transaction: Transaction) -> None:
+    """
+    A holder of a joint account who is not (or no longer) an active member of the group cannot change a shared
+    expense of that account, nor take it out of the group by an edit. Read under the lock of the group.
+    """
+    if transaction.sharing_group_id is None:
+        return
+    sharing_domain.ensure_member_of_transaction_group(
+        sharing_repo.find_group_member(db, transaction.sharing_group_id, user_id))
 
 
 def _suspend_closures(db: Session, touched: Iterable[tuple[int | None, int | None]]) -> None:
@@ -229,7 +244,7 @@ def _build_postings(references: _References, item: TransactionCreate, payer_user
 
 
 def _replace_postings(
-        db: Session, user_id: int, transaction: Transaction, item: TransactionCreate, payer_user_id: int | None,
+        transaction: Transaction, references: _References, item: TransactionCreate, payer_user_id: int | None,
 ) -> None:
     """
     kind, amount, account(s) and category define the whole posting set together:
@@ -237,8 +252,8 @@ def _replace_postings(
     expense/income has no counterparty). Rebuilding from scratch avoids
     reasoning about transitions between shapes.
     """
-    # Built first: a 404/422 while resolving must not leave the transaction without postings.
-    postings = _build_postings(_resolve_references(db, user_id, [item]), item, payer_user_id)
+    # Built first: a 422 while building must not leave the transaction without postings.
+    postings = _build_postings(references, item, payer_user_id)
 
     transaction.postings.clear()
     transaction.postings.extend(postings)
@@ -306,7 +321,7 @@ def create_transactions(
 ) -> list[TransactionOut]:
     """All or nothing: one inaccessible account or category rejects the whole batch."""
     references = _resolve_references(db, user_id, payload)
-    bookings = _resolve_shared_bookings(db, user_id, payload)
+    bookings = _resolve_shared_bookings(db, user_id, payload, references)
     _suspend_closures(db, [(booking.group_id, booking.period_id) for booking in bookings if booking])
     transactions = [
         Transaction(
@@ -346,6 +361,7 @@ def update_transaction(
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
     allocations = _lock_for_write(db, user_id, transaction, _target_group_ids(db, user_id, payload))
+    _ensure_group_member(db, user_id, transaction)
     sharing_domain.ensure_income_allocations_still_valid(
         payload.kind, payload.amount, [allocation.amount for allocation in allocations],
     )
@@ -359,9 +375,10 @@ def update_transaction(
         (transaction.sharing_group_id, current_payer)
         if transaction.sharing_group_id is not None and current_payer is not None else None
     )
-    booking = _resolve_shared_bookings(db, user_id, [payload], keep_payer=keep_payer)[0]
+    references = _resolve_references(db, user_id, [payload])
+    booking = _resolve_shared_bookings(db, user_id, [payload], references, keep_payer=keep_payer)[0]
 
-    _replace_postings(db, user_id, transaction, payload, booking.payer_user_id if booking else None)
+    _replace_postings(transaction, references, payload, booking.payer_user_id if booking else None)
     transaction.kind = payload.kind
     transaction.currency = payload.currency
     transaction.label = payload.label
@@ -386,6 +403,7 @@ def delete_transaction(db: Session, user_id: int, public_id: UUID) -> None:
     transaction = transaction_repo.get_accessible_transaction(db, user_id, public_id)
     _ensure_not_a_settlement(transaction)
     allocations = _lock_for_write(db, user_id, transaction)
+    _ensure_group_member(db, user_id, transaction)
     _suspend_closures(db, [(transaction.sharing_group_id, transaction.sharing_period_id)] + [
         (allocation.group_id, allocation.period_id) for allocation in allocations])
     db.delete(transaction)

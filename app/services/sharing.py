@@ -462,6 +462,7 @@ def link_transactions_to_group(
         db, user_id, payload.transaction_public_ids, for_update=True,
     )
     open_periods = sharing_repo.list_open_periods(db, [group.id]).get(group.id, [])
+    members_by_user_id = {member.user_id: member for member in group.members}
 
     plan = []
     for transaction in transactions:
@@ -470,6 +471,10 @@ def link_transactions_to_group(
         sharing_domain.ensure_not_shared_elsewhere(transaction.sharing_group_id, group.id)
         if transaction.sharing_group_id == group.id:
             continue
+        for posting in transaction.postings:
+            if posting.account is not None:
+                sharing_domain.ensure_account_holders_take_part(
+                    [holder.user_id for holder in posting.account.holders], members_by_user_id, transaction.booked_on)
         period = sharing_domain.pick_booking_period(open_periods, transaction.booked_on)
         terms = period.terms if period else sharing_domain.pick_current_terms(group.terms, transaction.booked_on)
         sharing_domain.ensure_payer_has_share(actor.id, [share.member_id for share in terms.shares])

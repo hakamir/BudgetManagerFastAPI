@@ -309,6 +309,38 @@ def test_expenses_after_the_month_block_the_leave_and_are_named(db, alice, bob, 
     assert _membership(db, group, bob).leaves_on is None
 
 
+def _joint_expense(db, payer, account, group, booked_on):
+    [created] = create_transactions(db, payer.id, [TransactionEntryWrite(
+        kind=TransactionKind.EXPENSE, amount=Decimal("80"), currency="EUR", label="Rent", booked_on=booked_on,
+        account_public_id=account.public_id, category_public_id=make_category(db).public_id,
+        sharing_group_public_id=group.public_id,
+    )], "en-US")
+    return created
+
+
+def test_expenses_of_a_joint_account_after_the_month_block_the_leave_of_a_holder(db, alice, bob, group):
+    _add_next_period(db, alice, group)
+    _join(db, alice, group, bob)
+    joint = make_account(db, alice, bob)
+    paid_by_alice = _joint_expense(db, alice, joint, group, date(2026, 10, 10))
+
+    with pytest.raises(LeaveBlockedError) as raised:
+        _leave(db, bob, group)
+
+    assert raised.value.expense_public_ids == [paid_by_alice.public_id]
+
+
+def test_a_joint_account_is_not_shared_after_the_month_a_holder_leaves(db, alice, bob, group):
+    _add_next_period(db, alice, group)
+    _join(db, alice, group, bob)
+    joint = make_account(db, alice, bob)
+    _leave(db, bob, group)
+
+    _joint_expense(db, alice, joint, group, date(2026, 9, 20))  # inside his month: still shared
+    with pytest.raises(ConflictError, match="leaves the group before the date"):
+        _joint_expense(db, alice, joint, group, date(2026, 10, 10))
+
+
 def test_unlinking_the_blocking_expenses_lets_the_member_leave(db, alice, bob, group):
     _add_next_period(db, alice, group)
     _join(db, alice, group, bob)

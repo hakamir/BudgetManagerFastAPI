@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 
 from app.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from app.models import (
-    SharingGroup, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, Transaction, TransactionKind,
+    AccountHolder, SharingGroup, SharingMemberStatus, SharingPeriod, SharingPeriodStatus, Transaction, TransactionKind,
 )
 from app.repositories import sharing as sharing_repo
 from app.repositories import transactions as transaction_repo
@@ -305,3 +305,59 @@ def test_an_edit_is_refused_when_the_transaction_joined_a_group_meanwhile(db, al
 
     with pytest.raises(ConflictError, match="changed meanwhile"):
         update_transaction(db, alice.id, created.public_id, _expense(account, category), LOCALE)
+
+
+# --- Joint accounts: every holder takes part ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def carol(db):
+    return make_user(db, "carol@example.test")
+
+
+def test_an_expense_of_a_joint_account_is_shared_only_with_every_holder_in_the_group(db, alice, carol, group, category):
+    account = make_account(db, alice, carol)  # Carol is not a member of the group
+
+    with pytest.raises(ConflictError, match="Every holder of this account"):
+        _book(db, alice, _expense(account, category, group))
+
+
+def test_an_invited_holder_does_not_take_part_yet(db, alice, carol, group, category):
+    _join(db, group, carol, SharingMemberStatus.INVITED)
+    account = make_account(db, alice, carol)
+
+    with pytest.raises(ConflictError, match="Every holder of this account"):
+        _book(db, alice, _expense(account, category, group))
+
+
+def test_an_expense_of_a_joint_account_is_shared_once_every_holder_is_active(db, alice, carol, group, category):
+    _join(db, group, carol)
+    account = make_account(db, alice, carol)
+
+    created = _book(db, alice, _expense(account, category, group))
+
+    assert created.sharing_group_public_id == group.public_id
+
+
+def test_linking_an_expense_of_a_joint_account_needs_every_holder(db, alice, carol, group, category):
+    account = make_account(db, alice, carol)
+    created = _book(db, alice, _expense(account, category))
+
+    with pytest.raises(ConflictError, match="Every holder of this account"):
+        sharing_service.link_transactions_to_group(
+            db, user_id=alice.id, group_public_id=group.public_id,
+            payload=SharingTransactionsWrite(transaction_public_ids=[created.public_id]),
+        )
+
+
+def test_a_holder_outside_the_group_cannot_change_a_shared_expense(db, alice, carol, group, category):
+    account = make_account(db, alice)
+    created = _book(db, alice, _expense(account, category, group))
+    account.holders.append(AccountHolder(user_id=carol.id))  # joins the account later: nothing changes retroactively
+    db.flush()
+
+    with pytest.raises(ConflictError, match="not an active member"):
+        update_transaction(db, carol.id, created.public_id, _expense(account, category), LOCALE)  # would unlink it
+    with pytest.raises(ConflictError, match="not an active member"):
+        delete_transaction(db, carol.id, created.public_id)
+    assert _load(db, created).sharing_group_id == group.id
