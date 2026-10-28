@@ -1025,3 +1025,22 @@ def test_delete_group_by_non_member_returns_not_found(db, alice, bob, group):
     assert db.scalars(
         select(SharingGroup).where(SharingGroup.public_id == group.public_id)
     ).one()
+
+
+def test_listing_reads_each_group_with_the_payments_of_its_own_periods(db, alice, bob, group):
+    flat = get_group(db, create_group(db, alice, name="Flat").public_id)
+    sharing_service.invite_sharing_member(
+        db, user_id=alice.id, group_public_id=flat.public_id, payload=SharingInviteWrite(email=bob.email), today=TODAY)
+    sharing_service.respond_to_invitation(
+        db, user_id=bob.id, group_public_id=flat.public_id, payload=SharingInvitationWrite(response="accept"),
+        now=NOW, today=TODAY)
+    db.expire_all()
+    book_shared_leg(db, flat, period_of(db, flat), bob, "-30")  # Bob pays in Flat; he is no member of Home
+
+    groups = {out.name: out for out in sharing_service.list_sharing_groups(db, alice.id, today=TODAY)}
+
+    [home_period] = groups["Home"].periods
+    assert {line.user_public_id for line in home_period.balances} == {alice.public_id}
+    [flat_period] = groups["Flat"].periods
+    paid = {line.user_public_id: line.paid_amount for line in flat_period.balances}
+    assert paid[bob.public_id] == Decimal("30")

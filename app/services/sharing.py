@@ -49,14 +49,18 @@ def _serialize_groups(
     paid_totals = sharing_repo.load_paid_totals(db, period_ids)
     income_totals = sharing_repo.load_income_totals(db, period_ids)
 
+    def own(totals: dict[int, dict], group_periods: Sequence[SharingPeriod]) -> dict[int, dict]:
+        # Each group gets the totals of its own periods only: a payer of another group may not be one of its members.
+        return {period.id: totals[period.id] for period in group_periods if period.id in totals}
+
     return [
         serialize_sharing_group(
             group=group,
             today=today,
             current_user_id=user_id,
             periods=periods.get(group.id, []),
-            paid_by_user_id_by_period=paid_totals,
-            income_by_member_by_period=income_totals,
+            paid_by_user_id_by_period=own(paid_totals, periods.get(group.id, [])),
+            income_by_member_by_period=own(income_totals, periods.get(group.id, [])),
             closures=closures.get(group.id, []),
         )
         for group in groups
