@@ -12,7 +12,8 @@ from app.models import (
 from app.models.category import CategoryType
 from app.schemas.sharing import (
     SharingClosureWrite, SharingIncomeAllocationWrite, SharingInvitationWrite, SharingInviteWrite, SharingLeaveWrite,
-    SharingPeriodsWrite, SharingTermsVoteWrite, SharingTermsWrite, SharingTransactionsWrite,
+    SharingPeriodsWrite, SharingTermsVoteWrite, SharingTermsWrite, SharingTransactionsWrite, SharingTransferWrite,
+    SharingTransferAcceptWrite,
 )
 from app.schemas.transaction import TransactionEntryWrite
 from app.services import sharing as sharing_service
@@ -122,11 +123,12 @@ def _allocate(db, user, group, income, amount="100"):
     )
 
 
-def _close_september(db, user, group, policy):
+def _close_september(db, user, group, policy, transfers=()):
     september = _period_starting(db, group, date(2026, 9, 1))
     return closure_service.create_closure(
         db, user_id=user.id, group_public_id=group.public_id, today=OCTOBER, now=OCTOBER_NOW,
-        payload=SharingClosureWrite(period_public_ids=[september.public_id], remainder_policy=policy, transfers=[]),
+        payload=SharingClosureWrite(
+            period_public_ids=[september.public_id], remainder_policy=policy, transfers=list(transfers)),
     )
 
 
@@ -481,3 +483,26 @@ def test_nobody_blocks_a_closure_when_nobody_leaves(db, alice, bob, group):
     _close_september(db, alice, group, SharingRemainderPolicy.CARRY)
 
     assert _view(db, alice, group).closure.unsettled_departure_user_public_ids == []
+
+
+def test_the_creditor_who_leaves_by_accepting_the_last_transfer_gets_no_group_back(db, alice, bob, group):
+    _join(db, alice, group, bob)
+    _expense(db, bob, group)  # 100 paid by bob: alice owes 50
+    _leave(db, bob, group)
+    transfer = SharingTransferWrite(
+        to_user_public_id=bob.public_id, from_account_public_id=make_account(db, alice).public_id,
+        amount=Decimal("50"), transferred_on=date(2026, 10, 1),
+    )
+    _close_september(db, alice, group, SharingRemainderPolicy.CARRY, transfers=[transfer])
+    closure = _closure_of(db, group)
+
+    out = closure_service.accept_transfer(
+        db, user_id=bob.id, group_public_id=group.public_id, closure_public_id=closure.public_id,
+        transfer_public_id=closure.settlements[0].public_id,
+        payload=SharingTransferAcceptWrite(to_account_public_id=make_account(db, bob).public_id),
+        today=OCTOBER, now=OCTOBER_NOW,
+    )
+
+    assert out is None  # the API answers 204
+    assert closure.status is SharingClosureStatus.COMPLETED
+    assert _membership(db, group, bob).status is SharingMemberStatus.LEFT
