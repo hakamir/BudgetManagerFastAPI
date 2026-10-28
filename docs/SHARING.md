@@ -4,8 +4,8 @@
 > pour l'organisation générale du code ; ce document la complète pour le périmètre `sharing`
 > (voir §3 pour les écarts à corriger dans `CONVENTIONS.md`).
 >
-> Dernière mise à jour : 15 octobre 2026 (lots 4 et 5 fusionnés, implémentés : clôture manuelle avec snapshot et
-> report, virements déclarés par les débiteurs, suspension et reprise ; décisions 36 à 54 intégrées).
+> Dernière mise à jour : 28 octobre 2026 (lot 6 implémenté : départ d'un groupe à la fin du mois, règles dérivées sans
+> le membre, clôture qui le fait passer `left`, `SETTLED` retiré ; décisions 55 à 63 intégrées).
 > Ce qui est marqué 🎯, 🔶 ou ⛔ n'est pas implémenté.
 
 **Légende**
@@ -96,23 +96,24 @@ Autres règles confirmées :
 
 ### 3.3 Erreurs
 
-| Exception           | HTTP | Usage dans sharing                                                                                                                            |
-|---------------------|------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `NotFoundError`     | 404  | Groupe, transaction ou allocation absents **ou inaccessibles**                                                                                |
-| `ConflictError`     | 409  | État interdisant l'opération (groupe archivé, période close, pas de part, etc.)                                                               |
-| `InvalidInputError` | 422  | Entrée bien formée mais contraire à une règle (devise, somme des poids, etc.)                                                                 |
-| `ForbiddenError`    | 403  | **Absent de `CONVENTIONS.md` §2** : utilisé quand le membre voit déjà le groupe (suppression réservée au créateur). Pas de fuite d'existence. |
+| Exception           | HTTP | Usage dans sharing                                                                                                                                                                                                               |
+|---------------------|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `NotFoundError`     | 404  | Groupe, transaction ou allocation absents **ou inaccessibles**                                                                                                                                                                   |
+| `ConflictError`     | 409  | État interdisant l'opération (groupe archivé, période close, pas de part, etc.)                                                                                                                                                  |
+| `InvalidInputError` | 422  | Entrée bien formée mais contraire à une règle (devise, somme des poids, etc.)                                                                                                                                                    |
+| `ForbiddenError`    | 403  | **Absent de `CONVENTIONS.md` §2** : utilisé quand le membre voit déjà le groupe (suppression réservée au créateur). Pas de fuite d'existence.                                                                                    |
+| `LeaveBlockedError` | 409  | Sous-classe de `ConflictError` : départ refusé, des transactions datées après le mois du départ sont encore partagées. Le corps ajoute `expense_public_ids` et `income_public_ids` (gestionnaire dédié dans `app/api/errors.py`) |
 
 ### 3.4 Écarts constatés avec `CONVENTIONS.md`
 
-| Point                                                                                                                                                                         | État                                                                                                          | Correction à faire                                                                              |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| §2 : `ForbiddenError`                                                                                                                                                         | Utilisé, non documenté                                                                                        | L'ajouter avec la restriction ci-dessus                                                         |
-| §3 : préfixes `add_`, `pick_`, `is_`, `covers_`, `resolve_`, `detach_`, `lock_`, `suspend_`, `cancel_`, `release_`, `confirm_`, `declare_`, `accept_`, `withdraw_`, `resume_` | Utilisés, non documentés                                                                                      | Ajouter le tableau §3.2                                                                         |
-| §4 : accès                                                                                                                                                                    | Seul `can_access_sharing_group` est mentionné par l'esprit du doc                                             | Ajouter `can_view_group_transaction` et préciser qu'il **n'étend pas** `can_access_transaction` |
-| §4 : « une transaction est accessible via ses jambes de compte »                                                                                                              | Vrai, mais une dépense partagée est **visible** (pas modifiable) par les membres actifs via `?sharing_group=` | Documenter la distinction *accès* / *vue de groupe*                                             |
-| §1 : « time is injected »                                                                                                                                                     | Respecté                                                                                                      | Rien                                                                                            |
-| Docstring de `access.py`                                                                                                                                                      | Renvoie à `docs/CONVENTIONS.md`                                                                               | Vérifier le chemin réel                                                                         |
+| Point                                                                                                                                                                                                         | État                                                                                                          | Correction à faire                                                                              |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| §2 : `ForbiddenError`                                                                                                                                                                                         | Utilisé, non documenté                                                                                        | L'ajouter avec la restriction ci-dessus                                                         |
+| §3 : préfixes `add_`, `pick_`, `is_`, `covers_`, `resolve_`, `detach_`, `lock_`, `suspend_`, `cancel_`, `release_`, `confirm_`, `declare_`, `accept_`, `withdraw_`, `resume_`, `list_`, `remove_`, `request_` | Utilisés, non documentés                                                                                      | Ajouter le tableau §3.2                                                                         |
+| §4 : accès                                                                                                                                                                                                    | Seul `can_access_sharing_group` est mentionné par l'esprit du doc                                             | Ajouter `can_view_group_transaction` et préciser qu'il **n'étend pas** `can_access_transaction` |
+| §4 : « une transaction est accessible via ses jambes de compte »                                                                                                                                              | Vrai, mais une dépense partagée est **visible** (pas modifiable) par les membres actifs via `?sharing_group=` | Documenter la distinction *accès* / *vue de groupe*                                             |
+| §1 : « time is injected »                                                                                                                                                                                     | Respecté                                                                                                      | Rien                                                                                            |
+| Docstring de `access.py`                                                                                                                                                                                      | Renvoie à `docs/CONVENTIONS.md`                                                                               | Vérifier le chemin réel                                                                         |
 
 Aucune décision de ce document ne contredit les règles de couches ni la règle « seuls les services commitent ».
 
@@ -123,7 +124,7 @@ Aucune décision de ce document ne contredit les règles de couches ni la règle
 | Table                           | Rôle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 |---------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `sharing_groups`                | public_id, name, currency, created_by_id (SET NULL), archived_at                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `sharing_group_members`         | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `sharing_group_members`         | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user). `leaves_on` (date, nullable) : dernier jour du mois après lequel le membre part ; CHECK `ck_sharing_members_leaves_on_active` (renseigné seulement pour un membre `active`) ; vidé au passage à `left` (migration `4e8a1c6d9b53`)                                                                                                                                                                                                                                                                                                              |
 | `sharing_terms`                 | Règles : status, split_mode, `zero_income_policy`, effective_from, `period_only`, `target_period_id`, proposed_by_id, decided_at. FK composite `fk_sharing_terms_target_period` `(group_id, target_period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (target_period_id)`. Index partiels : un seul `pending` par groupe ; un seul `accepted` par (groupe, effective_from) parmi les règles de groupe (`NOT period_only`) ; un seul `accepted` par (groupe, effective_from) parmi les règles `period_only`                                                                                    |
 | `sharing_terms_shares`          | Une ligne par membre : `weight` (manuel uniquement). `declared_income` a été **supprimée** (migration `e816f09e7640`) : une part `equal` ou `income_prorata` ne porte aucune valeur                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `sharing_terms_votes`           | Un vote par (règles, membre)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -209,6 +210,9 @@ supprimée (§6.5).
   rien, même pour une dépense partagée.
 - **Édition et suppression** : réservées aux titulaires du compte (404 sinon) ✅. Le virement d'un règlement non annulé
   est en plus **verrouillé** (409, §6.7).
+- **Départ** ✅ : un membre `LEFT` n'a plus accès au groupe (404, décision 63). Un membre en départ (`leaves_on`) garde
+  tous ses droits jusqu'à la clôture qui atteint son mois. Une opération qui fait partir son appelant (confirmation de
+  clôture, acceptation du dernier virement) répond **204** : il ne peut plus lire le groupe.
 
 ## 6. Règles métier
 
@@ -412,6 +416,13 @@ période et attendrait indéfiniment). Exemple : juin, juillet et août ouverts,
 seul est refusé (409) ; {juin}, {juin, juillet} ou {juin, juillet, août} sont acceptés. La période en cours et les
 périodes futures ne se closent jamais. Une période déjà close ou d'un autre groupe : 409 ou 404.
 
+**Clôture et départ** ✅ (décisions 62 et 63). Avec `carry`, une clôture entièrement confirmée n'aboutit pas tant qu'un
+membre dont le départ est atteint (`leaves_on` ≤ dernier jour du lot) a un résiduel non nul après les virements (aucune
+tolérance, décision 53). `waive` ne bloque rien. `SharingClosureOut.unsettled_departure_user_public_ids` nomme
+ces membres tant que la clôture est en cours. À l'achèvement, ils passent `left` (`left_at` = `now`, `leaves_on`
+vidé). Un lot qui couvre aussi des mois après son départ le fait partir quand même : il n'y a pas de part, son
+résiduel suit la chaîne.
+
 **Cycle de vie.**
 
 | Statut      | Sens                                                                                                        |
@@ -518,28 +529,51 @@ Un virement est **déclaré** par un débiteur, dans une clôture, après l'avoi
 - ⛔ Non vérifié, comme pour toutes les transactions existantes : que les comptes soient actifs et de la devise du
   groupe.
 
-### 6.8 Départ d'un membre ⛔ (chantier complexe, assumé)
+### 6.8 Départ d'un membre ✅
 
-Décisions de principe :
+Principe (décision 55) : un membre ne part pas sur-le-champ. Il **demande** à partir et reste `active`, avec tous ses
+droits, jusqu'à la clôture qui atteint le dernier jour du mois de sa demande (`leaves_on`). Les périodes **suivantes**
+tournent déjà sans lui. Il n'y a donc ni membre sorti avec un solde ouvert, ni payeur `left` dans une période ouverte.
 
-- Un **verrou** protège le départ d'un membre qui a un solde non réglé. 🔶 Je propose de **refuser** le départ (409) tant
-  que le membre a un solde non nul dans une période **passée** non réglée. Il règle ou solde d'abord.
-- Dans la **période en cours**, le départ est autorisé selon une option des règles (votée) :
-    - **garder les dépenses** du membre sortant dans la période en cours ;
-    - **ses revenus ne sont plus comptabilisés**.
-- Quand un **nouveau membre** arrive dans une période où un ancien membre a des dépenses, ces dépenses sont **réparties
-  aussi sur le nouveau membre** (option des règles).
-- Ces options ajoutent des choix aux règles : complexité réelle, à réaliser **après** les règlements.
-- ⛔ Trou existant : en `equal`, les parts d'un ancien membre comptent encore dans le partage. À corriger avec ce
-  chantier.
-- ⛔ Risque connu : un payeur `LEFT` sans part fait lever `ValueError` dans `build_balance_lines` à la lecture du groupe
-  (500).
-- ⛔ Lié aux dépenses sans période (§6.5) : un payeur `LEFT` avant le rattachement n'a plus de part garantie.
+Exemple. A, B et C en `equal`. Le 17 octobre, C demande à partir : `leaves_on = 2026-10-31`. Septembre et octobre
+gardent
+C (parts, clôture, virements). Les règles dérivées sans C commencent le 1er novembre. Quand la clôture d'octobre
+aboutit, C passe `left` et le groupe disparaît pour lui (404).
+
+**Demande** (`POST /groups/{id}/leave`, corps `{"successor_user_public_id": ...}` optionnel), sous verrou du groupe :
+
+1. Contrôles : groupe non archivé, membre actif, pas déjà en départ, au moins un autre membre actif qui reste (hors
+   membres déjà en départ, décision 60).
+2. **Créateur** (décision 59) : il doit nommer un successeur, même s'il ne reste qu'un autre membre. Le successeur est
+   un
+   autre membre actif qui ne part pas (422 sinon). Un autre membre ne nomme personne (422). Le passage de flambeau
+   (`created_by_id`) se fait **à la demande** ; annuler la demande ne rend pas le rôle.
+3. **Bloquants** (décision 57) : 409 `LeaveBlockedError` s'il a des dépenses payées ou des revenus alloués au groupe
+   datés après le dernier jour du mois, avec leurs `public_id` (`expense_public_ids`, `income_public_ids`) pour que le
+   client propose de les délier (`POST /transactions/unlink`, `DELETE /income-allocations/{id}`).
+4. La proposition de règles en attente est annulée.
+5. **Règles** (décision 56) : les règles acceptées à effet futur que nulle période n'utilise perdent sa part **sur
+   place** ; sinon des règles dérivées sans lui, effectives le lendemain de `leaves_on`, sont créées et les périodes
+   suivantes sont rattachées. En `manual`, son poids est redistribué au prorata, au centime, pour que la somme reste
+   100 ; 409 si les autres n'ont plus aucun poids (il faut d'abord proposer de nouvelles règles).
+6. `leaves_on` est posé ; la réponse est la vue du groupe.
+
+**Effets pendant le mois** : aucune proposition de règles (décision 58, 409) ; ses dépenses et allocations après le
+mois sont refusées (409, pas de part dans ces périodes) ; ce qui touche aux périodes du lot ne change pas.
+
+**Annulation** (`DELETE /groups/{id}/leave`, décision 61) : possible jusqu'au dernier jour du mois de la demande
+(inclus). Il revient avec une **part neutre** dans les règles qui suivent (en `manual`, poids 0 : le groupe doit
+re-proposer des poids). Passé le mois, 409 : les périodes suivantes ont déjà tourné sans lui.
+
+**Sortie** : voir §6.6 « Clôture et départ ». `SharingMemberOut.leaves_on` informe les autres membres.
+
+Limite connue : modifier la date d'un revenu déjà alloué par le sortant pour la passer après son mois déplace
+l'allocation dans une période où il n'a pas de part ; le prorata l'ignore, rien n'est bloqué.
 
 ### 6.9 Suppression et archivage d'un groupe
 
 - Suppression ✅ : réservée au créateur (403 pour un autre membre actif, 404 pour un non-membre). Refusée (409) dès
-  qu'une période est `CLOSED` ou `SETTLED` : il faut alors **archiver**.
+  qu'une période est `CLOSED` : il faut alors **archiver**.
 - Avant la suppression : allocations de revenu supprimées, transactions détachées (groupe, période **et payeur** remis à
   `NULL`), règles récurrentes détachées. Verrou `FOR UPDATE` sur le groupe.
 - ⛔ Archivage : à implémenter. Un groupe archivé refuse invitations, propositions, votes, saisies et allocations. La
@@ -596,6 +630,13 @@ Décisions de principe :
 | POST         | `/groups/{id}/closures/{closure_id}/transfers`                      | Déclarer un virement (201)                                                       |
 | POST         | `/groups/{id}/closures/{closure_id}/transfers/{transfer_id}/accept` | Accepter un virement : choisir son compte                                        |
 | DELETE       | `/groups/{id}/closures/{closure_id}/transfers/{transfer_id}`        | Retirer un virement non accepté                                                  |
+
+- `POST /groups/{id}/leave` ✅ (corps optionnel `{successor_user_public_id}`) : demande de départ ; renvoie
+  `SharingGroupOut`. 409 `LeaveBlockedError` avec `expense_public_ids` et `income_public_ids`.
+- `DELETE /groups/{id}/leave` ✅ : annule la demande, jusqu'à la fin du mois.
+- `POST .../closures/{id}/confirmations` et `POST .../transfers/{id}/accept` ✅ : **204 sans corps** quand l'appel
+  achève une clôture qui fait partir l'appelant.
+- `SharingMemberOut.leaves_on` et `SharingClosureOut.unsettled_departure_user_public_ids` ✅.
 
 Côté transactions : `sharing_group_public_id` à la création et au remplacement,
 `GET /api/transactions?sharing_group=<uuid>`.
@@ -727,98 +768,117 @@ Tous les endpoints d'écriture renvoient `SharingGroupOut` (relu), sauf `GET /cl
   le masquage des comptes ne s'applique pas.
 - Un service qui renvoie le groupe après une écriture doit relire par `get_sharing_group` (pas de réutilisation d'objets
   expirés par le `commit`).
+- Les poids `manual` sont des pourcentages de somme 100 : retirer une part exige de redistribuer (`allocate_total`),
+  sinon la somme dérive.
+- Remplacer les lignes de parts d'une règle par des copies des mêmes membres insère avant de supprimer et viole
+  l'unicité (règle, membre) : modifier les lignes en place, ne supprimer que celle du sortant.
+- Une opération qui achève une clôture peut faire passer **son appelant** à `left` : `get_accessible_sharing_group`
+  l'exclut alors, et relire le groupe pour lui lèverait un 404 après un commit réussi. Le service renvoie `None` et la
+  route répond 204 (`_group_view_unless_left`).
+- Des règles qu'une période utilise ne se modifient jamais ; celles qu'aucune période n'utilise (`effective_from`
+  après la période en cours) se modifient sur place.
 
 ## 10. Décisions
 
 ### 10.1 Tranchées ✅
 
-| #  | Décision                                                                                                                                                                                                                                                          | Où          |
-|----|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------|
-| 1  | Période **nullable** pour une dépense future                                                                                                                                                                                                                      | §4.3        |
-| 2  | ❌ Règles d'une période fusionnée (la fusion est abandonnée, décision 26)                                                                                                                                                                                         | §6.5        |
-| 3  | Création des périodes : tâche **Celery** basée sur la date, règles en vigueur au premier jour de chaque période                                                                                                                                                   | §6.5        |
-| 4  | Création de périodes **futures** par l'utilisateur, en lot ; rattachement automatique des dépenses ; suppression possible sans perdre les liens                                                                                                                   | §6.5        |
-| 5  | Suppression d'une période : possible **si et seulement si** `starts_on > today` (n'importe quelle période future) ; statut et règlement n'interdisent rien ; les transactions repassent à `period = NULL`                                                         | §6.5        |
-| 6  | ❌ Fusion des périodes passées non closes (abandonnée, décision 26)                                                                                                                                                                                               | §6.5        |
-| 7  | PostgreSQL **18.4** : `ON DELETE SET NULL (colonne)` disponible, détachement fait en base                                                                                                                                                                         | §4.3        |
-| 8  | ❌ Fusion et règlements (abandonnée avec la fusion ; le règlement multi-périodes est la décision 35)                                                                                                                                                              | §6.7        |
-| 9  | Remplacée par la décision 28 : des règles « depuis P » valent pour P et les périodes ouvertes suivantes                                                                                                                                                           | §6.3        |
-| 10 | Payeur d'une dépense sans période : **non bloquant** ; risque résiduel limité au départ d'un membre                                                                                                                                                               | §6.5, §6.8  |
-| 11 | ❌ Index unique des règlements restreint aux statuts non confirmés (supprimé avec la décision 41 : plusieurs virements par paire sont permis)                                                                                                                     | §4.1, §6.7  |
-| 12 | ❌ À la fusion : demandes non confirmées annulées (abandonnée)                                                                                                                                                                                                    | §6.5        |
-| 13 | `sharing_income_allocations.period_id` : FK composite `(group_id, period_id)`, `MATCH SIMPLE`, `SET NULL (period_id)`                                                                                                                                             | §4.3        |
-| 14 | Lot manuel de périodes : 1 à 24 à la fois                                                                                                                                                                                                                         | §6.5        |
-| 15 | Remplacée par la décision 31                                                                                                                                                                                                                                      | §6.3        |
-| 16 | Les règles se proposent contre une **période cible** ; la période courante reste la référence de l'arrivée d'un membre                                                                                                                                            | §6.3        |
-| 17 | Tâche des périodes à 00:20 Europe/Paris, groupes sélectionnés par requête, une tâche par groupe, idempotente                                                                                                                                                      | §6.5        |
-| 18 | `declared_income` **supprimée** de `sharing_terms_shares` (migration `e816f09e7640`) ; les parts `income_prorata` ne portent aucune valeur                                                                                                                        | §4.1, §6.4  |
-| 19 | Le prorata se calcule **par période**, sur les allocations de la période (`period_id`), avec les règles de la période                                                                                                                                             | §6.4        |
-| 20 | Plafond d'un revenu : la **somme** de ses allocations (tous groupes, tous membres) ne dépasse pas son montant ; un revenu ne peut descendre sous cette somme                                                                                                      | §6.4        |
-| 21 | Période d'une allocation : `pick_booking_period` sur la date du revenu ; `NULL` après la dernière période, rattachée à la création d'une période ; aucune période ouverte : 409                                                                                   | §6.4        |
-| 22 | Une période close verrouille ses allocations et leur revenu (409) ; changer la date d'un revenu recalcule la période de chacune de ses allocations                                                                                                                | §2, §6.4    |
-| 23 | Ordre des verrous : groupe(s) croissants, puis ligne du revenu                                                                                                                                                                                                    | §6.4, §9    |
-| 24 | `zero_income_policy` et `prorata_unavailable` se calculent par période, avec les règles propres à la période                                                                                                                                                      | §6.4        |
-| 25 | **Durée fixe** : une période est un mois calendaire (années bissextiles incluses) ; plus de `period_unit` ni `period_count`, migration `9feedf9d0d7e`                                                                                                             | §6.5        |
-| 26 | **Fusion abandonnée** : les périodes passées non closes restent ouvertes jusqu'à leur clôture ; `merged_count` supprimée, migration `044ef317e542`                                                                                                                | §6.5        |
-| 27 | Une proposition de règles **cible obligatoirement une période** (`target_period_public_id`) ; `apply_immediately` supprimé                                                                                                                                        | §6.3        |
-| 28 | Cible en cours ou future : règles de groupe « depuis P » (P et les périodes ouvertes suivantes) ; cible passée non close : règles `period_only` (cette période seule)                                                                                             | §6.3        |
-| 29 | Un seul `pending` par groupe, toutes cibles confondues                                                                                                                                                                                                            | §6.3        |
-| 30 | Proposition périmée : cible disparue, close ou terminée (« depuis P »), membres différents des parts, ou payeur d'une période gouvernée sans part                                                                                                                 | §6.3        |
-| 31 | Des règles acceptées annulent les règles de groupe de date d'effet ≥ la leur ; des règles `period_only` annulent celles de la même période                                                                                                                        | §6.3        |
-| 32 | Une période créée et une dépense sans période suivent les règles de groupe en vigueur à leur date (`pick_current_terms(terms, date)`)                                                                                                                             | §6.3, §6.5  |
-| 33 | Les règles dérivées à l'arrivée d'un membre gouvernent aussi les périodes ouvertes suivantes qui suivaient les mêmes règles                                                                                                                                       | §6.1        |
-| 34 | Les services posent `today` par défaut à leur frontière (le router ne le passe pas)                                                                                                                                                                               | §6.3        |
-| 35 | ✅ Un règlement couvre **plusieurs périodes** : une clôture porte un lot de périodes, le virement s'attache à la dernière, les résiduels se chaînent (net par paire sur la somme des soldes, un seul virement)                                                    | §6.6, §6.7  |
-| 36 | **Clôture = une demande portant un lot de périodes**, confirmée par **tous** les membres actifs ; le créateur confirme d'office ; une seule clôture en cours par groupe (index unique partiel)                                                                    | §6.6        |
-| 37 | **Ordre chronologique obligatoire** : le lot est les plus anciennes périodes ouvertes, sans trou, chacune terminée (`ends_on < today`) ; la période en cours et les futures ne se closent jamais (garde `pick_booking_period` juste)                              | §6.6        |
-| 38 | La clôture **suit un virement réel** : le débiteur le déclare (compte source, montant libre, date réelle), le créditeur choisit son compte cible ; finalisée quand tous ont confirmé et que chaque virement a son compte ; une clôture sans virement est possible | §6.6, §6.7  |
-| 39 | **Politique du reste** choisie à la création et couverte par l'unanimité : `carry` (reporté) ou `waive` (abandonné), pour une fraction comme pour un trop-versé ; un report sans aucun virement est possible                                                      | §6.6        |
-| 40 | **Chaînage** : le résiduel de chaque période du lot alimente la suivante, les virements s'attachent à la dernière, seule la dernière subit la politique ; le snapshot porte `carried_out_amount`, `waived_amount` et la CHECK d'identité                          | §4.1, §6.6  |
-| 41 | Les règlements se rattachent à une **clôture** (`closure_id`) ; plusieurs virements par paire ; `sharing_settlement_confirmations` supprimée (confirmations au niveau de la clôture)                                                                              | §4.1, §6.7  |
-| 42 | La date du virement est celle **des comptes bancaires**, donnée à la déclaration (`transferred_on`)                                                                                                                                                               | §6.7        |
-| 43 | Direction : un débiteur vers un créditeur ; montant suggéré = le plus petit des deux ; plan glouton déterministe à trois membres ou plus                                                                                                                          | §6.7        |
-| 44 | Libellé `Settlement – {nom du groupe}`, description `Periods 2026-09, 2026-10`, sans traduction                                                                                                                                                                   | §6.7        |
-| 45 | Déclarer ou retirer un virement efface les confirmations des autres ; le déclarant confirme ; l'acceptation par le créditeur vaut sa confirmation                                                                                                                 | §6.7        |
-| 46 | **Suspension** : toute écriture qui change le solde d'une période du lot suspend la clôture en attente et efface les confirmations ; **reprise** par tout membre actif, qui ne vaut pas confirmation ; annulation possible en suspendu                            | §6.6        |
-| 47 | Un **nouveau membre** qui accepte annule la clôture en cours ; un refus d'invitation ne change rien                                                                                                                                                               | §6.6        |
-| 48 | **Annulation** : virements `cancelled`, périodes libérées ; un virement accepté reste une transaction ordinaire (lien conservé, `SET NULL` à sa suppression)                                                                                                      | §6.6, §6.7  |
-| 49 | Le virement d'un règlement non annulé est **verrouillé** (409) ; `sharing_settlement_public_id` dans `TransactionOut`                                                                                                                                             | §6.7        |
-| 50 | **Masquage** du compte de l'autre membre sur un virement de règlement ; le spectateur est passé à `get`, `update` et `search`                                                                                                                                     | §5          |
-| 51 | **Aucune période ouverte** : la clôture crée d'abord les périodes manquantes, une période couvrant aujourd'hui existe donc toujours après une clôture ; aucune règle nouvelle                                                                                     | §6.5, §6.6  |
-| 52 | **Lecture refondue** : `periods` (toutes), `current_period_public_id`, `closure`, `closure_public_id` par période, `GET /closures` ; une période close se lit dans son snapshot                                                                                   | §6.5, §7.4  |
-| 53 | **Tolérance** (seuil sous lequel aucun virement n'est suggéré) : hors périmètre, idée gardée pour plus tard                                                                                                                                                       | §6.6        |
-| 54 | `SETTLED` n'est plus écrit : la valeur d'enum et `settled_at` restent à supprimer (migration, `git grep` préalable)                                                                                                                                               | §4.1, §10.2 |
+| #  | Décision                                                                                                                                                                                                                                                                     | Où         |
+|----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|
+| 1  | Période **nullable** pour une dépense future                                                                                                                                                                                                                                 | §4.3       |
+| 2  | ❌ Règles d'une période fusionnée (la fusion est abandonnée, décision 26)                                                                                                                                                                                                    | §6.5       |
+| 3  | Création des périodes : tâche **Celery** basée sur la date, règles en vigueur au premier jour de chaque période                                                                                                                                                              | §6.5       |
+| 4  | Création de périodes **futures** par l'utilisateur, en lot ; rattachement automatique des dépenses ; suppression possible sans perdre les liens                                                                                                                              | §6.5       |
+| 5  | Suppression d'une période : possible **si et seulement si** `starts_on > today` (n'importe quelle période future) ; statut et règlement n'interdisent rien ; les transactions repassent à `period = NULL`                                                                    | §6.5       |
+| 6  | ❌ Fusion des périodes passées non closes (abandonnée, décision 26)                                                                                                                                                                                                          | §6.5       |
+| 7  | PostgreSQL **18.4** : `ON DELETE SET NULL (colonne)` disponible, détachement fait en base                                                                                                                                                                                    | §4.3       |
+| 8  | ❌ Fusion et règlements (abandonnée avec la fusion ; le règlement multi-périodes est la décision 35)                                                                                                                                                                         | §6.7       |
+| 9  | Remplacée par la décision 28 : des règles « depuis P » valent pour P et les périodes ouvertes suivantes                                                                                                                                                                      | §6.3       |
+| 10 | Payeur d'une dépense sans période : **non bloquant** ; risque résiduel limité au départ d'un membre                                                                                                                                                                          | §6.5, §6.8 |
+| 11 | ❌ Index unique des règlements restreint aux statuts non confirmés (supprimé avec la décision 41 : plusieurs virements par paire sont permis)                                                                                                                                | §4.1, §6.7 |
+| 12 | ❌ À la fusion : demandes non confirmées annulées (abandonnée)                                                                                                                                                                                                               | §6.5       |
+| 13 | `sharing_income_allocations.period_id` : FK composite `(group_id, period_id)`, `MATCH SIMPLE`, `SET NULL (period_id)`                                                                                                                                                        | §4.3       |
+| 14 | Lot manuel de périodes : 1 à 24 à la fois                                                                                                                                                                                                                                    | §6.5       |
+| 15 | Remplacée par la décision 31                                                                                                                                                                                                                                                 | §6.3       |
+| 16 | Les règles se proposent contre une **période cible** ; la période courante reste la référence de l'arrivée d'un membre                                                                                                                                                       | §6.3       |
+| 17 | Tâche des périodes à 00:20 Europe/Paris, groupes sélectionnés par requête, une tâche par groupe, idempotente                                                                                                                                                                 | §6.5       |
+| 18 | `declared_income` **supprimée** de `sharing_terms_shares` (migration `e816f09e7640`) ; les parts `income_prorata` ne portent aucune valeur                                                                                                                                   | §4.1, §6.4 |
+| 19 | Le prorata se calcule **par période**, sur les allocations de la période (`period_id`), avec les règles de la période                                                                                                                                                        | §6.4       |
+| 20 | Plafond d'un revenu : la **somme** de ses allocations (tous groupes, tous membres) ne dépasse pas son montant ; un revenu ne peut descendre sous cette somme                                                                                                                 | §6.4       |
+| 21 | Période d'une allocation : `pick_booking_period` sur la date du revenu ; `NULL` après la dernière période, rattachée à la création d'une période ; aucune période ouverte : 409                                                                                              | §6.4       |
+| 22 | Une période close verrouille ses allocations et leur revenu (409) ; changer la date d'un revenu recalcule la période de chacune de ses allocations                                                                                                                           | §2, §6.4   |
+| 23 | Ordre des verrous : groupe(s) croissants, puis ligne du revenu                                                                                                                                                                                                               | §6.4, §9   |
+| 24 | `zero_income_policy` et `prorata_unavailable` se calculent par période, avec les règles propres à la période                                                                                                                                                                 | §6.4       |
+| 25 | **Durée fixe** : une période est un mois calendaire (années bissextiles incluses) ; plus de `period_unit` ni `period_count`, migration `9feedf9d0d7e`                                                                                                                        | §6.5       |
+| 26 | **Fusion abandonnée** : les périodes passées non closes restent ouvertes jusqu'à leur clôture ; `merged_count` supprimée, migration `044ef317e542`                                                                                                                           | §6.5       |
+| 27 | Une proposition de règles **cible obligatoirement une période** (`target_period_public_id`) ; `apply_immediately` supprimé                                                                                                                                                   | §6.3       |
+| 28 | Cible en cours ou future : règles de groupe « depuis P » (P et les périodes ouvertes suivantes) ; cible passée non close : règles `period_only` (cette période seule)                                                                                                        | §6.3       |
+| 29 | Un seul `pending` par groupe, toutes cibles confondues                                                                                                                                                                                                                       | §6.3       |
+| 30 | Proposition périmée : cible disparue, close ou terminée (« depuis P »), membres différents des parts, ou payeur d'une période gouvernée sans part                                                                                                                            | §6.3       |
+| 31 | Des règles acceptées annulent les règles de groupe de date d'effet ≥ la leur ; des règles `period_only` annulent celles de la même période                                                                                                                                   | §6.3       |
+| 32 | Une période créée et une dépense sans période suivent les règles de groupe en vigueur à leur date (`pick_current_terms(terms, date)`)                                                                                                                                        | §6.3, §6.5 |
+| 33 | Les règles dérivées à l'arrivée d'un membre gouvernent aussi les périodes ouvertes suivantes qui suivaient les mêmes règles                                                                                                                                                  | §6.1       |
+| 34 | Les services posent `today` par défaut à leur frontière (le router ne le passe pas)                                                                                                                                                                                          | §6.3       |
+| 35 | ✅ Un règlement couvre **plusieurs périodes** : une clôture porte un lot de périodes, le virement s'attache à la dernière, les résiduels se chaînent (net par paire sur la somme des soldes, un seul virement)                                                               | §6.6, §6.7 |
+| 36 | **Clôture = une demande portant un lot de périodes**, confirmée par **tous** les membres actifs ; le créateur confirme d'office ; une seule clôture en cours par groupe (index unique partiel)                                                                               | §6.6       |
+| 37 | **Ordre chronologique obligatoire** : le lot est les plus anciennes périodes ouvertes, sans trou, chacune terminée (`ends_on < today`) ; la période en cours et les futures ne se closent jamais (garde `pick_booking_period` juste)                                         | §6.6       |
+| 38 | La clôture **suit un virement réel** : le débiteur le déclare (compte source, montant libre, date réelle), le créditeur choisit son compte cible ; finalisée quand tous ont confirmé et que chaque virement a son compte ; une clôture sans virement est possible            | §6.6, §6.7 |
+| 39 | **Politique du reste** choisie à la création et couverte par l'unanimité : `carry` (reporté) ou `waive` (abandonné), pour une fraction comme pour un trop-versé ; un report sans aucun virement est possible                                                                 | §6.6       |
+| 40 | **Chaînage** : le résiduel de chaque période du lot alimente la suivante, les virements s'attachent à la dernière, seule la dernière subit la politique ; le snapshot porte `carried_out_amount`, `waived_amount` et la CHECK d'identité                                     | §4.1, §6.6 |
+| 41 | Les règlements se rattachent à une **clôture** (`closure_id`) ; plusieurs virements par paire ; `sharing_settlement_confirmations` supprimée (confirmations au niveau de la clôture)                                                                                         | §4.1, §6.7 |
+| 42 | La date du virement est celle **des comptes bancaires**, donnée à la déclaration (`transferred_on`)                                                                                                                                                                          | §6.7       |
+| 43 | Direction : un débiteur vers un créditeur ; montant suggéré = le plus petit des deux ; plan glouton déterministe à trois membres ou plus                                                                                                                                     | §6.7       |
+| 44 | Libellé `Settlement – {nom du groupe}`, description `Periods 2026-09, 2026-10`, sans traduction                                                                                                                                                                              | §6.7       |
+| 45 | Déclarer ou retirer un virement efface les confirmations des autres ; le déclarant confirme ; l'acceptation par le créditeur vaut sa confirmation                                                                                                                            | §6.7       |
+| 46 | **Suspension** : toute écriture qui change le solde d'une période du lot suspend la clôture en attente et efface les confirmations ; **reprise** par tout membre actif, qui ne vaut pas confirmation ; annulation possible en suspendu                                       | §6.6       |
+| 47 | Un **nouveau membre** qui accepte annule la clôture en cours ; un refus d'invitation ne change rien                                                                                                                                                                          | §6.6       |
+| 48 | **Annulation** : virements `cancelled`, périodes libérées ; un virement accepté reste une transaction ordinaire (lien conservé, `SET NULL` à sa suppression)                                                                                                                 | §6.6, §6.7 |
+| 49 | Le virement d'un règlement non annulé est **verrouillé** (409) ; `sharing_settlement_public_id` dans `TransactionOut`                                                                                                                                                        | §6.7       |
+| 50 | **Masquage** du compte de l'autre membre sur un virement de règlement ; le spectateur est passé à `get`, `update` et `search`                                                                                                                                                | §5         |
+| 51 | **Aucune période ouverte** : la clôture crée d'abord les périodes manquantes, une période couvrant aujourd'hui existe donc toujours après une clôture ; aucune règle nouvelle                                                                                                | §6.5, §6.6 |
+| 52 | **Lecture refondue** : `periods` (toutes), `current_period_public_id`, `closure`, `closure_public_id` par période, `GET /closures` ; une période close se lit dans son snapshot                                                                                              | §6.5, §7.4 |
+| 53 | **Tolérance** (seuil sous lequel aucun virement n'est suggéré) : hors périmètre, idée gardée pour plus tard                                                                                                                                                                  | §6.6       |
+| 54 | `SETTLED` retiré : valeur d'enum et `settled_at` supprimées, le type enum est recréé (migration `3c9e5b1d7a42`)                                                                                                                                                              | §4.1       |
+| 55 | **Départ à la fin du mois** : `leaves_on` = dernier jour du mois de la demande ; le membre reste `active`, avec tous ses droits, jusqu'à la clôture qui atteint ce jour ; il passe alors `left` (`left_at`, `leaves_on` vidé)                                                | §6.8       |
+| 56 | À la demande : règles dérivées sans lui dès le lendemain (règles à effet futur modifiées sur place, périodes suivantes rattachées) ; en `manual`, poids redistribué au prorata à 100 (409 s'il ne reste aucun poids) ; proposition en attente annulée                        | §6.8       |
+| 57 | **Bloquants** : 409 `LeaveBlockedError` avec les ids des dépenses payées et des revenus alloués datés après le mois ; ses allocations de revenu après le mois sont refusées                                                                                                  | §6.8       |
+| 58 | **Règles gelées** : aucune proposition tant qu'un membre est en départ                                                                                                                                                                                                       | §6.3, §6.8 |
+| 59 | **Créateur** : il nomme un successeur à la demande (`successor_user_public_id`, même avec un seul autre membre) ; interdit aux autres ; le rôle ne revient pas si la demande est annulée                                                                                     | §6.8       |
+| 60 | **Dernier membre** : demande refusée s'il ne reste aucun membre actif hors lui et hors membres déjà en départ                                                                                                                                                                | §6.8       |
+| 61 | **Annulation** jusqu'au dernier jour du mois (inclus), part neutre dans les règles qui suivent (en `manual`, poids 0)                                                                                                                                                        | §6.8       |
+| 62 | **Clôture et départ** : avec `carry`, une clôture entièrement confirmée attend tant qu'un membre dont le départ est atteint a un résiduel non nul (aucune tolérance) ; `waive` ne bloque rien ; à l'achèvement il passe `left` ; champ `unsettled_departure_user_public_ids` | §6.6, §6.8 |
+| 63 | Après `left` : 404 sur le groupe ; l'opération qui le fait partir (confirmation, acceptation de virement) répond 204                                                                                                                                                         | §5, §6.8   |
 
 ### 10.2 Encore ouvertes 🔶
 
-1. **Départ d'un membre** : refus tant qu'un solde passé est non nul ? Forme des options de règles ? Que devient une
-   clôture en cours quand un membre part ? (§6.8)
-2. **`income_amount`** : ajouter le revenu alloué de chaque membre dans la période à `SharingBalanceOut` pour le
+1. **`income_amount`** : ajouter le revenu alloué de chaque membre dans la période à `SharingBalanceOut` pour le
    front ? (§6.4)
-3. **Indicateur d'automatisme** (`is_automatic`) sur les règles dérivées à l'acceptation d'une invitation (§6.1).
-4. **Fusion** : à rediscuter, la décision 26 pouvant être revue (accumulation de périodes passées non closes). (§6.5)
-5. **`SETTLED`** : le retirer (valeur d'enum, `settled_at`) ? (décision 54)
-6. **Tolérance** sur les virements suggérés (décision 53).
-7. **Comptes d'un virement** : vérifier qu'ils sont actifs et de la devise du groupe ? Aujourd'hui, comme partout dans
+2. **Indicateur d'automatisme** (`is_automatic`) sur les règles dérivées à l'acceptation d'une invitation et au
+   départ d'un membre (§6.1, §6.8).
+3. **Fusion** : à rediscuter, la décision 26 pouvant être revue (accumulation de périodes passées non closes). (§6.5)
+4. **Tolérance** sur les virements suggérés (décision 53), qui servirait aussi à la condition « résiduel nul » d'un
+   départ avec `carry` (décision 62).
+5. **Comptes d'un virement** : vérifier qu'ils sont actifs et de la devise du groupe ? Aujourd'hui, comme partout dans
    l'application, non. (§6.7)
-8. **Confirmations à trois membres ou plus** : déclarer un virement efface les confirmations de **tous** les autres. Les
-   limiter aux membres concernés par le virement serait plus léger. (§6.7, décision 45)
-9. **Risque résiduel de l'ordre des verrous** : une allocation de revenu découverte sous verrou vers un groupe que
+6. **Confirmations à trois membres ou plus** : déclarer un virement efface les confirmations de **tous** les autres. Les
+   limiter aux membres concernés serait plus léger. (§6.7, décision 45)
+7. **Risque résiduel de l'ordre des verrous** : une allocation de revenu découverte sous verrou vers un groupe que
    l'édition du revenu n'avait pas verrouillé. (§6.4)
+8. **Départ et récurrences** (lot 7) : un modèle récurrent partagé du membre sortant doit entrer dans la liste des
+   bloquants d'un départ. (§6.8)
 
 ## 11. Feuille de route révisée
 
-| Lot | Contenu                                                                                                                                                                                                                                                                                                   | Dépend de                      |
-|-----|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------|
-| 0   | Corrections : ✅ lecture sur `period.terms` ; ✅ `income_missing` = `prorata_unavailable` par période ; ⛔ payeur `LEFT` sans part (lot 6)                                                                                                                                                                | Rien                           |
-| 1   | ✅ **Modèle de périodes** : migration, création Celery et en lot, suppression d'une période future, rattachement, `pick_booking_period`. Reste hors lot : récurrences (lot 7)                                                                                                                             | Fait                           |
-| 2   | ✅ **Revenus par période et prorata recalculé** : `period_id` des allocations, plafond partagé, verrous, `declared_income` supprimée, `prorata_unavailable` et `exclude` par période                                                                                                                      | Lot 1                          |
-| 3   | ✅ **Règles par période** : cible obligatoire, règles « depuis P » et `period_only` ; ✅ durée fixe (mois calendaire) ; ✅ fusion abandonnée                                                                                                                                                              | Fait                           |
-| 4+5 | ✅ **Clôture manuelle avec snapshot et report, et virements** (lots fusionnés) : clôture unanime d'un lot chronologique, chaînage des résiduels, `carry` / `waive`, virements déclarés avec leur date réelle, calcul à trois membres ou plus, masquage du compte, verrou du virement, suspension, reprise | Fait                           |
-| 6   | Départ d'un groupe et options de règles associées                                                                                                                                                                                                                                                         | Lot 4 et 5, décision ouverte 1 |
-| 7   | Récurrences partagées                                                                                                                                                                                                                                                                                     | Lot 1                          |
-| 8   | Archivage, anonymisation                                                                                                                                                                                                                                                                                  | Indépendant                    |
-| 9   | Tests d'API, nettoyage des fixtures                                                                                                                                                                                                                                                                       | En continu                     |
+| Lot | Contenu                                                                                                                                                                                                                                                                                                   | Dépend de   |
+|-----|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------|
+| 0   | Corrections : ✅ lecture sur `period.terms` ; ✅ `income_missing` = `prorata_unavailable` par période ; ⛔ payeur `LEFT` sans part (lot 6)                                                                                                                                                                | Rien        |
+| 1   | ✅ **Modèle de périodes** : migration, création Celery et en lot, suppression d'une période future, rattachement, `pick_booking_period`. Reste hors lot : récurrences (lot 7)                                                                                                                             | Fait        |
+| 2   | ✅ **Revenus par période et prorata recalculé** : `period_id` des allocations, plafond partagé, verrous, `declared_income` supprimée, `prorata_unavailable` et `exclude` par période                                                                                                                      | Lot 1       |
+| 3   | ✅ **Règles par période** : cible obligatoire, règles « depuis P » et `period_only` ; ✅ durée fixe (mois calendaire) ; ✅ fusion abandonnée                                                                                                                                                              | Fait        |
+| 4+5 | ✅ **Clôture manuelle avec snapshot et report, et virements** (lots fusionnés) : clôture unanime d'un lot chronologique, chaînage des résiduels, `carry` / `waive`, virements déclarés avec leur date réelle, calcul à trois membres ou plus, masquage du compte, verrou du virement, suspension, reprise | Fait        |
+| 6   | ✅ **Départ d'un groupe** : `leaves_on`, règles dérivées sans le membre, bloquants nommés, passage de flambeau du créateur, annulation, clôture qui le fait passer `left`, 204 pour celui qui part                                                                                                        | Lot 4 et 5  |
+| 7   | Récurrences partagées                                                                                                                                                                                                                                                                                     | Lot 1       |
+| 8   | Archivage, anonymisation                                                                                                                                                                                                                                                                                  | Indépendant |
+| 9   | Tests d'API, nettoyage des fixtures                                                                                                                                                                                                                                                                       | En continu  |
 
 Découpage du lot 3 : (a) migration et modèle ; (b) domaine (cibles, péremption, remplacement) ; (c) services et
 contrat ; fix de l'arrivée d'un membre ; durée fixe (3 commits) ; retrait de la fusion (2 commits).
@@ -846,23 +906,21 @@ contrat ; fix de l'arrivée d'un membre ; durée fixe (3 commits) ; retrait de l
 ## 13. Bugs et nettoyages en suspens
 
 - `find_latest_sharing_period` (plus grand `ends_on`) ne sert plus qu'à la création des périodes suivantes. Un
-  `find_current_sharing_period` sert de référence aux règles.
+  `find_current_sharing_period` sert de référence aux règles. `load_current_periods` ne filtre pas le statut.
 - Vérifier par `git grep` que l'option `periods` n'est plus utilisée dans `SHARING_GROUPS_DISPLAY_OPTIONS`.
-- Commentaire de `SharingPeriodBalance` : corrigé (« residual » en anglais) ; vérifier qu'aucun caractère accentué ne
-  reste dans un commentaire de code.
-- `today` n'est plus lu dans `link_transactions_to_group`, `_resolve_shared_bookings`, `create_transactions` et
-  `update_transaction` (paramètres à retirer après `git grep` des appelants).
-- `sync_group_periods` : placeholder de log en trop (voir §12).
-- Doublons morts : `ShareInput` (`domain/sharing.py`) et `_SharedBooking` (`services/transactions.py`) définis deux fois,
-  la seconde masque la première. Vérifier qu'ils ont été supprimés.
-- `update_transaction` est le seul chemin qui ne reçoit pas toujours le spectateur côté appelant : vérifier les appelants
-  hors sharing.
-- **Front** (le front est géré par le propriétaire du projet) : lire le nouveau contrat — `current_period_public_id` et
-  `periods` à la place de `current_period` et `open_periods` ; `closure` (statut, `period_public_ids` pour avertir
-  avant une écriture qui suspendrait la clôture, confirmations, résiduels, virements suggérés, `transfers`) ;
-  `closure_public_id`, `carried_out_amount` et `waived_amount` ; `sharing_settlement_public_id` et les comptes masqués
-  dans les transactions ; les endpoints de clôture ; ne plus lire `declared_income`, `period_unit`, `period_count`,
-  `merged_count`, `merge_planned_on`.
+- Commentaire de `SharingPeriodBalance` : un caractère accentué s'affiche mal dans l'export du bundle (probablement
+  l'encodage PowerShell) : à confirmer sur le fichier source.
+- `_complete_closure` reçoit `active_ids` sans le lire : paramètre à retirer.
+- `update_transaction` est le seul chemin qui ne reçoit pas toujours le spectateur côté appelant : vérifier les
+  appelants hors sharing.
+- **Front** (géré par le propriétaire du projet) : lire le contrat des lots 4 à 6 — `current_period_public_id` et
+  `periods` à la place de `current_period` et `open_periods` ; `closure` (statut, `period_public_ids`, confirmations,
+  résiduels, virements suggérés, `transfers`, `unsettled_departure_user_public_ids`) ; `closure_public_id`,
+  `carried_out_amount`, `waived_amount` ; `sharing_settlement_public_id` et comptes masqués dans les transactions ;
+  `leaves_on` des membres ; `POST` et `DELETE /groups/{id}/leave` (409 avec ids bloquants) ; **204** sur
+  `.../confirmations` et `.../accept` quand l'appelant a quitté le groupe ; plus de `settled_at` ni de statut
+  `settled` ; ne plus lire `declared_income`, `period_unit`, `period_count`, `merged_count`, `merge_planned_on` ;
+  le contrat de `POST /terms` (`target_period_public_id`, plus de `apply_immediately`).
 
 Restent :
 
