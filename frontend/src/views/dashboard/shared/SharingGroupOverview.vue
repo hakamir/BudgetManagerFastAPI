@@ -58,7 +58,7 @@ const goToSharingGroupDetails = (group: SharingGroupOut) => {
 
     <!-- Sharing groups preview -->
     <template v-for="group in sharingGroups">
-      <SharingGroupPreview :group="group" @showDetails="goToSharingGroupDetails"/>
+      <SharingGroupPreview :groupId="group.public_id" @showDetails="goToSharingGroupDetails"/>
     </template>
 
     <!-- Create group modal -->

@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import type {SharingGroupOut, SharingMemberOut} from "@api/sharing.ts";
+import {computed} from "vue";
 
 const props = defineProps<{
   group: SharingGroupOut
   getMemberName: (member: SharingMemberOut | undefined) => string
   getInitials: (member: SharingMemberOut) => string
 }>()
+
+const allMemberExceptLeftOnes = computed(() => props.group.members.filter(member => member.status !== 'left'))
 </script>
 
 <template>
 <div class="flex items-center gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <div class="flex -space-x-2">
-          <div v-for="member in group.members"
+          <div v-for="member in allMemberExceptLeftOnes"
                :key="member.user_public_id"
                :title="getMemberName(member)"
                class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border-2

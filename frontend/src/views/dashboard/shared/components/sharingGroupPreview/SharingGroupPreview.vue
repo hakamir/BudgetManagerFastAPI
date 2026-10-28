@@ -11,13 +11,17 @@ import SharingGroupInviteModal from "@views/dashboard/shared/components/SharingG
 import SharingGroupConfirmDeletionModal from "@views/dashboard/shared/components/SharingGroupConfirmDeletionModal.vue";
 import type {SharingGroupOut, SharingMemberOut} from "@api/sharing.ts";
 import {useSharingStore} from "@stores/sharing.ts";
-import {ref} from "vue";
+import {computed, ref} from "vue";
 
 const sharingStore = useSharingStore();
 
-defineProps<{
-  group: SharingGroupOut
+const props = defineProps<{
+  groupId: string
 }>()
+
+const group = computed(() => {
+  return sharingStore.sharingGroups.find((group) => group.public_id === props.groupId);
+})
 
 const emit = defineEmits<{
   'showDetails': [SharingGroupOut]
@@ -72,9 +76,7 @@ const confirmInviteNewMember = async (
   inviteError.value = ''
 
   try {
-    await sharingStore.inviteNewMemberToGroup(groupId, {
-      email: memberEmail,
-    })
+    await sharingStore.inviteNewMemberToGroup(groupId, {email: memberEmail})
 
     isInvitingSharingGroupOpenModal.value = false
   } catch (error: any) {
@@ -85,49 +87,56 @@ const confirmInviteNewMember = async (
 }
 
 const onShowDetails = (group: SharingGroupOut) => {
+  if (isInvited.value) return
   emit("showDetails", group)
 }
 
+const isInvited = computed(() => {
+  if (!group.value) return false
+  return sharingStore.isInvited(group.value)
+})
 </script>
 
 
 <template>
-    <section @click="onShowDetails(group)"
-             :key="group.public_id"
-             class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800
-             dark:bg-zinc-900 cursor-pointer hover:bg-zinc-100 hover:dark:bg-zinc-800/70 transition">
-      <!-- Header -->
-      <SharingGroupPreviewHeader :group="group"
-                                 :is-owner="sharingStore.isOwner(group)"
-                                 @delete="handleDelete(group)"
-                                 @invite="handleInvite(group)"/>
+  <section v-if="group"
+           @click="onShowDetails(group)"
+           :key="group.public_id"
+           class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800
+             dark:bg-zinc-900"
+           :class="!isInvited ? 'cursor-pointer hover:bg-zinc-100 hover:dark:bg-zinc-800/70 transition': ''">
+    <!-- Header -->
+    <SharingGroupPreviewHeader :group="group"
+                               :is-owner="sharingStore.isOwner(group)"
+                               @delete="handleDelete(group)"
+                               @invite="handleInvite(group)"/>
 
-      <!-- Members -->
-      <SharingGroupPreviewMembers :group="group"
-                                  :getMemberName="getMemberName"
-                                  :getInitials="getInitials"/>
+    <!-- Members -->
+    <SharingGroupPreviewMembers :group="group"
+                                :getMemberName="getMemberName"
+                                :getInitials="getInitials"/>
 
-      <!-- Main content -->
-      <SharingGroupPreviewMain :group="group"
-                               :getMemberName="getMemberName"
-                               :getInitials="getInitials"/>
+    <!-- Main content -->
+    <SharingGroupPreviewMain :group="group"
+                             :getMemberName="getMemberName"
+                             :getInitials="getInitials"/>
 
-      <!-- Footer -->
-      <SharingGroupPreviewFooter :group="group"/>
-    </section>
+    <!-- Footer -->
+    <SharingGroupPreviewFooter :group="group"/>
+  </section>
 
-    <!-- Invite member modal -->
-    <SharingGroupInviteModal v-if="selectedGroupForInvitation"
-                             v-model="isInvitingSharingGroupOpenModal"
-                             :group="selectedGroupForInvitation"
-                             :error-message="inviteError"
-                             :is-submitting="isInviting"
-                             @submit="confirmInviteNewMember"/>
-    <!-- Delete group modal -->
-    <SharingGroupConfirmDeletionModal v-if="selectedGroupForDeletion"
-                                      v-model="isDeleteSharingGroupOpenModal"
-                                      :group="selectedGroupForDeletion"
-                                      @delete="confirmDelete"/>
+  <!-- Invite member modal -->
+  <SharingGroupInviteModal v-if="selectedGroupForInvitation"
+                           v-model="isInvitingSharingGroupOpenModal"
+                           :group="selectedGroupForInvitation"
+                           :error-message="inviteError"
+                           :is-submitting="isInviting"
+                           @submit="confirmInviteNewMember"/>
+  <!-- Delete group modal -->
+  <SharingGroupConfirmDeletionModal v-if="selectedGroupForDeletion"
+                                    v-model="isDeleteSharingGroupOpenModal"
+                                    :group="selectedGroupForDeletion"
+                                    @delete="confirmDelete"/>
 </template>
 
 <style scoped>
