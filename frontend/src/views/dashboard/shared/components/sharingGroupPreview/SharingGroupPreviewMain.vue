@@ -71,7 +71,6 @@ const getBalanceClass = (balance: SharingBalanceOut) => {
               :class="{
                     'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400': currentPeriod.status === 'open',
                     'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400': currentPeriod.status === 'closed',
-                    'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400': currentPeriod.status === 'settled',
                   }">
               {{ currentPeriod.status }}
             </span>

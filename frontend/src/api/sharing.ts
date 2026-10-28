@@ -2,12 +2,14 @@ import api from './axios';
 import type {AxiosResponse} from "axios";
 
 
+export type SharingSplitMode = 'equal' | 'income_prorata' | 'manual';
 export type SharingMemberStatus = 'invited' | 'active' | 'left';
 export type SharingTermsStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled';
-export type SharingSplitMode = 'equal' | 'income_prorata' | 'manual';
-// Closed: due, fix balances, waiting for settlement; Settled: all settlement confirmed
-export type SharingPeriodStatus = 'open' | 'closed' | 'settled';
+export type SharingPeriodStatus = 'open' | 'closed';
 export type InvitationResponse = 'accept' | 'decline';
+export type SharingSettlementStatus = 'pending' | 'awaiting_confirmation' | 'confirmed' | 'cancelled';
+export type SharingClosureStatus = 'pending' | 'suspended' | 'completed' | 'cancelled';
+export type SharingRemainderPolicy = 'carry' | 'waive';
 export type SharingZeroIncomePolicy = 'reimburse' | 'exclude';
 
 export interface SharingMemberOut {
@@ -90,10 +92,6 @@ export interface SharingPeriodsWrite {
   count: number // Greater than one only
 }
 
-export interface SharingPeriodSyncOut {
-  created: number
-}
-
 export interface SharingGroupWrite {
   name: string
   currency: string
@@ -145,6 +143,65 @@ export interface SharingTransactionsChangedOut {
   transaction_public_ids: string[] // Transaction whose link actually changed
 }
 
+export interface SharingTransferWrite {
+  to_user_public_id: string
+  from_account_public_id: string
+  amount: number
+  transferred_on: string // Date of transfer
+}
+
+export interface SharingClosureWrite {
+  period_public_ids: string[]
+  remainder_policy: SharingRemainderPolicy
+  transfers: SharingTransferWrite[]
+}
+
+export interface SharingClosureConfirmationOut {
+  user_public_id: string
+  confirmed_at: string
+}
+
+export interface SharingClosureResidualOut {
+  user_public_id: string
+  amount: string
+}
+
+export interface SharingSuggestedTransferOut {
+  from_user_public_id: string
+  to_user_public_id: string
+  amount: string
+}
+
+export interface SharingTransferOut {
+  public_id: string
+  status: SharingSettlementStatus
+  from_user_public_id: string
+  to_user_public_id: string
+  amount: string
+  suggested_amount: string
+  transferred_on: string // date on the member's bank accounts
+  from_account: string | null
+  to_account: string | null
+  transaction_public_id: string | null
+  created_at: string // datetime
+  confirmed_at: string | null // datetime
+}
+
+export interface SharingClosureOut {
+  public_id: string
+  status: SharingClosureStatus
+  remainder_policy: SharingRemainderPolicy
+  created_by_public_id: string
+  created_at: string
+  decided_at: string | null
+  period_public_ids: string[]
+  confirmations: SharingClosureConfirmationOut[]
+  residuals: SharingClosureResidualOut[]
+  suggested_transfers: SharingSuggestedTransferOut[]
+  transfers: SharingTransferOut[]
+  unsettled_departure_user_public_ids: string[]
+}
+
 // List user sharing group
 export const userSharingGroupsListRequest = (): Promise<AxiosResponse<SharingGroupOut[]>> => {
   return api.get<SharingGroupOut[]>('/api/sharing/groups')
@@ -190,8 +247,8 @@ export const userSharingGroupListIncomeAllocationsRequest = (publicId: string): 
   return api.get<SharingIncomeAllocationOut[]>(`/api/sharing/groups/${publicId}/income-allocations`)
 }
 
-// Put user income allocations
-export const userSharingGroupPutIncomeAllocationsRequest = (publicId: string, transactionPublicId: string, payload: SharingIncomeAllocationWrite): Promise<AxiosResponse<SharingIncomeAllocationOut>> => {
+// Put user income allocation
+export const userSharingGroupPutIncomeAllocationRequest = (publicId: string, transactionPublicId: string, payload: SharingIncomeAllocationWrite): Promise<AxiosResponse<SharingIncomeAllocationOut>> => {
   return api.put<SharingIncomeAllocationOut>(`/api/sharing/groups/${publicId}/income-allocations/${transactionPublicId}`, payload)
 }
 
@@ -218,4 +275,54 @@ export const userSharingGroupCreateFuturePeriodsRequest = (publicId: string, pay
 // Delete user future periods
 export const userSharingGroupDeleteFuturePeriodsRequest = (publicId: string, periodPublicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
   return api.delete<SharingGroupOut>(`/api/sharing/groups/${publicId}/periods/${periodPublicId}`)
+}
+
+// Create user closure
+export const userSharingGroupCreateClosureRequest = (publicId: string, payload: SharingClosureWrite): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.post<SharingGroupOut>(`/api/sharing/groups/${publicId}/closures`, payload)
+}
+
+// List user closures
+export const userSharingGroupListClosuresRequest = (publicId: string): Promise<AxiosResponse<SharingClosureOut[]>> => {
+  return api.get<SharingClosureOut[]>(`/api/sharing/groups/${publicId}/closures`)
+}
+
+// Confirm user closure
+export const userSharingGroupConfirmClosureRequest = (publicId: string, closurePublicId: string): Promise<AxiosResponse<SharingGroupOut | void>> => {
+  return api.post<SharingGroupOut | void>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/confirmations`)
+}
+
+// Cancel user closure
+export const userSharingGroupCancelClosureRequest = (publicId: string, closurePublicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.delete<SharingGroupOut>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}`)
+}
+
+// Declare user transfer
+export const userSharingGroupDeclareTransferRequest = (publicId: string, closurePublicId: string, payload: SharingTransferWrite): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.post<SharingGroupOut>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/transfers`, payload)
+}
+
+// Accept user transfer
+export const userSharingGroupAcceptTransferRequest = (publicId: string, closurePublicId: string, transferPublicId: string): Promise<AxiosResponse<SharingGroupOut | void>> => {
+  return api.post<SharingGroupOut | void>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/transfers/${transferPublicId}/accept`)
+}
+
+// Withdraw user transfer
+export const userSharingGroupWithdrawTransferRequest = (publicId: string, closurePublicId: string, transferPublicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.delete<SharingGroupOut>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/transfers/${transferPublicId}`)
+}
+
+// Resume user closure
+export const userSharingGroupResumeClosureRequest = (publicId: string, closurePublicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.post<SharingGroupOut>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/resume`)
+}
+
+// Request leave
+export const userSharingGroupRequestLeaveRequest = (publicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.post<SharingGroupOut>(`/api/sharing/groups/${publicId}/leave`)
+}
+
+// Cancel leave
+export const userSharingGroupCancelLeaveRequest = (publicId: string): Promise<AxiosResponse<SharingGroupOut>> => {
+  return api.delete<SharingGroupOut>(`/api/sharing/groups/${publicId}/leave`)
 }

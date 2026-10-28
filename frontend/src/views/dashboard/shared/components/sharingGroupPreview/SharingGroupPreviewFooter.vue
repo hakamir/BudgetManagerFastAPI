@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import {formatDate} from "@utils/format.ts";
 import type {SharingGroupOut} from "@api/sharing.ts";
+import {useSharingStore} from "@stores/sharing.ts";
+import {computed} from "vue";
 
 const props = defineProps<{
   group: SharingGroupOut
 }>()
+
+const sharingStore = useSharingStore()
+
+// Get current period
+const currentPeriod = computed(() => sharingStore.getCurrentPeriod(props.group))
 </script>
 
 <template>
@@ -15,12 +22,12 @@ const props = defineProps<{
         </span>
 
         <div class="flex items-center gap-3">
-          <span v-if="group.current_period?.closed_at">
-            Closed {{ formatDate(group.current_period.closed_at) }}
+          <span v-if="currentPeriod?.closed_at">
+            Closed {{ formatDate(currentPeriod.closed_at) }}
           </span>
 
-          <span v-if="group.current_period?.settled_at">
-            Settled {{ formatDate(group.current_period.settled_at) }}
+          <span v-if="currentPeriod?.settled_at">
+            Settled {{ formatDate(currentPeriod.settled_at) }}
           </span>
         </div>
       </footer>
