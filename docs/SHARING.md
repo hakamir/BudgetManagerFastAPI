@@ -49,6 +49,7 @@ Date de référence : le 15 septembre 2026 (les tests injectent la même).
 - Tout changement de règles exige l' **unanimité des membres actifs** (§5.2).
 - Une période passée se **clôt à plusieurs**, dans l'ordre chronologique, après le virement réel (§7).
 - Les comptes personnels restent privés : un membre ne voit jamais les comptes d'un autre (§2.4).
+- Un compte joint se partage avec **tous** ses titulaires : chacun doit être membre actif du groupe (§4).
 - Une période close est **verrouillée** : ses dépenses, ses allocations de revenu et ses virements ne bougent plus.
 
 ---
@@ -76,7 +77,9 @@ stateDiagram-v2
     active --> active: Demande de départ
 ```
 
-- Seuls les membres `active` d'un groupe non archivé invitent. Un ancien membre (`left`) peut être réinvité.
+- Seuls les membres `active` d'un groupe non archivé invitent, **par e-mail** : un utilisateur inconnu ou inactif
+  donne 404, un membre déjà actif ou invité 409. Un ancien membre (`left`) peut être réinvité. L'invitation ne
+  verrouille pas le groupe (l'unicité (groupe, user) suffit).
 - L'invité répond par `PATCH /groups/{id}/members/me` : accepter ou refuser (refuser le passe à `left`).
 - Un invité voit le groupe, mais pas la liste des dépenses du groupe (§2.4). Un membre `left` n'y a plus accès (404).
 
@@ -92,10 +95,11 @@ doit 75 €). Clara accepte son invitation : elle est couverte **immédiatement*
 - Des règles **dérivées** sont créées (jamais modifiées en place : une ligne de règles sert à plusieurs périodes) :
   copie du mode, de la politique de revenu nul et des parts, plus une **part neutre** pour Clara (`equal` et
   `income_prorata` : une part sans valeur ; `manual` : poids 0).
-- Elles s'appliquent dès le **début de la période ouverte** courante, qui est rebasculée dessus, et aux périodes
-  ouvertes
-  suivantes qui suivaient les mêmes règles (décision 33). Les règles acceptées à venir qu'aucune période n'utilise
-  reçoivent la part neutre **en place**.
+- Elles s'appliquent dès le **début de la période de référence** (la dernière période commencée, en pratique celle
+  qui couvre aujourd'hui), qui est rebasculée dessus, et aux périodes ouvertes suivantes qui suivaient les mêmes
+  règles (décision 33). Les règles acceptées qui commencent **après** la période de référence (seules des périodes
+  futures peuvent les utiliser) reçoivent la part neutre **en place**. Les périodes passées non closes ne changent
+  pas : Clara n'y a pas de part.
 - Les dépenses de septembre sont donc re-réparties à trois : chacun doit 50 €. Alice +70, Bob −20, Clara −50.
 - La proposition de règles en attente est annulée (périmée). La **clôture en cours est annulée** : elle avait été
   décidée
@@ -108,16 +112,16 @@ Tests : [`test_sharing_member_cover.py` (unit)][t-u-cover], [`test_sharing_membe
 
 ### 2.4 Rôles et visibilité ✅
 
-| Qui / quoi                         | Règle                                                                                                           |
-|------------------------------------|-----------------------------------------------------------------------------------------------------------------|
-| Accès au groupe                    | Tout membre non `left`, invités compris. Un non-membre obtient **404**.                                         |
-| Liste des dépenses du groupe       | `GET /api/transactions?sharing_group=<uuid>` : membres `active` seulement ; un invité obtient une liste vide.   |
-| Liste générale des transactions    | Une dépense partagée n'y apparaît **pas** pour un non-titulaire (`can_access_transaction` n'est jamais étendu). |
-| Masquage d'un compte               | `account = null` pour un membre qui ne détient pas le compte ; `paid_by_user_public_id` indique le payeur.      |
-| Virement de règlement              | Chacun ne voit que **son** compte (`account` ou `counterparty_account` à `null` pour celui de l'autre).         |
-| Édition, suppression d'une dépense | Réservées aux titulaires du compte (404 sinon). Un virement de règlement non annulé est **verrouillé** (409).   |
-| Suppression du groupe              | Créateur seul : 403 pour un autre membre actif, 404 pour un non-membre.                                         |
-| Après un départ                    | Un membre `left` obtient 404 sur le groupe (§8).                                                                |
+| Qui / quoi                         | Règle                                                                                                                                                                             |
+|------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Accès au groupe                    | Tout membre non `left`, invités compris. Un non-membre obtient **404**.                                                                                                           |
+| Liste des dépenses du groupe       | `GET /api/transactions?sharing_group=<uuid>` : membres `active` seulement ; un invité obtient une liste vide.                                                                     |
+| Liste générale des transactions    | Une dépense partagée n'y apparaît **pas** pour un non-titulaire (`can_access_transaction` n'est jamais étendu).                                                                   |
+| Masquage d'un compte               | Règle générale : un compte que le spectateur ne détient pas sort à `null`. Dépense partagée : `account = null` pour un non-titulaire, `paid_by_user_public_id` indique le payeur. |
+| Virement de règlement              | Chacun ne voit que **son** compte (`account` ou `counterparty_account` à `null` pour celui de l'autre), y compris après l'annulation de la clôture ou la suppression du groupe.   |
+| Édition, suppression d'une dépense | Réservées aux titulaires du compte (404 sinon) **membres actifs** du groupe de la dépense (409 sinon). Un virement de règlement non annulé est **verrouillé** (409).              |
+| Suppression du groupe              | Créateur seul : 403 pour un autre membre (actif ou invité), 404 pour un non-membre.                                                                                               |
+| Après un départ                    | Un membre `left` obtient 404 sur le groupe (§8).                                                                                                                                  |
 
 Le spectateur est passé à `get_transaction`, `update_transaction` et `search_transactions` pour que le masquage
 s'applique (décision 50).
@@ -144,15 +148,21 @@ Code : [`delete_sharing_group`][svc], [`detach_group_transactions`][repo]. Tests
 - **Pas de fusion** (décision 26) : les périodes passées non closes restent ouvertes jusqu'à leur clôture ; il peut y en
   avoir plusieurs, chacune avec ses soldes en direct et éventuellement ses propres règles.
 
-| Création                       | Comment                                                                                                                                                                                                                                                                                                                                                                                                 |
-|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Automatique**                | Tâche Celery `sharing.dispatch_period_sync` à **00:20 Europe/Paris** (après `recurrences.dispatch_due` à 00:10) : une sous-tâche `sharing.sync_periods` par groupe non archivé dont aucune période ne couvre le jour. Idempotente (rejeu, retry, jour manqué sans danger) ; après une longue panne, toutes les périodes manquantes sont créées d'un coup. Elle ne **clôt** et ne **règle** jamais rien. |
-| **Manuelle**                   | `POST /groups/{id}/periods {count}` : membre actif, 1 à **24** périodes ; rattrape d'abord les périodes manquantes.                                                                                                                                                                                                                                                                                     |
-| **Règles d'une période créée** | Les règles de groupe en vigueur à son premier jour (`pick_current_terms`).                                                                                                                                                                                                                                                                                                                              |
+| Création                       | Comment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|--------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Automatique**                | Tâche Celery `sharing.dispatch_period_sync` à **00:20 Europe/Paris** (après `recurrences.dispatch_due` à 00:10) : une sous-tâche `sharing.sync_periods` par groupe non archivé dont aucune période ne couvre le jour. Elle crée **chaque mois sans période**, du premier mois du groupe jusqu'à aujourd'hui : ceux qui suivent la dernière période et le trou laissé par un mois futur supprimé, une fois ce mois arrivé. Idempotente (rejeu, retry, jour manqué sans danger) ; après une longue panne, toutes les périodes manquantes sont créées d'un coup. Elle ne **clôt** et ne **règle** jamais rien. |
+| **Manuelle**                   | `POST /groups/{id}/periods {count}` : membre actif, 1 à **24** périodes après la dernière (422 au-delà) ; rattrape d'abord les mois manquants jusqu'à aujourd'hui.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Au fil des clôtures**        | Créer ou achever une clôture rattrape aussi les mois manquants (§7.2, §7.6).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Règles d'une période créée** | Les règles de groupe en vigueur à son premier jour (`pick_current_terms`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 **Suppression d'une période future** : `DELETE /groups/{id}/periods/{period_id}`, possible **si et seulement si**
 `starts_on > today`. Ses dépenses et allocations restent dans le groupe, leur période repasse à `NULL` (en base, par
 `ON DELETE SET NULL (colonne)`) et elles se rattachent de nouveau si une période les couvre.
+
+**Exemple.** Le 15 septembre, octobre, novembre et décembre existent ; Alice supprime novembre. Jusqu'au 31 octobre,
+une dépense du 20 novembre attend sa période. Le 1er novembre, la tâche voit qu'aucune période ne couvre le jour et
+recrée novembre, avec les règles en vigueur le 1er novembre ; la dépense lui est rattachée. Les périodes restent
+donc contiguës jusqu'à aujourd'hui : seul le futur peut avoir un trou.
 
 **Rattachement** : à la création d'une période, les dépenses et allocations sans période dont la date est couverte lui
 sont rattachées (une mise à jour par table).
@@ -201,7 +211,8 @@ Code : [`pick_booking_period`][domain], [`_resolve_shared_bookings`][svc-tx]. Te
   close qui la précède. Une période **close** se lit dans son **snapshot** : plus rien n'est recalculé.
 - `closure_public_id` sur chaque période réclamée par une clôture ; `closure` : la clôture en cours ; `GET /closures` :
   l'historique.
-- Le coût d'une lecture est constant en requêtes (23 pour une ou 49 périodes, mesuré hors authentification : indicatif).
+- Le coût d'une lecture est constant en requêtes (23 pour une ou 49 périodes, mesuré hors authentification : indicatif,
+  non remesuré depuis les derniers lots).
 
 Code : [`serialize_sharing_group`, `serialize_sharing_period`][serializers].
 
@@ -214,18 +225,29 @@ ou au remplacement). Alice la voit dans la liste du groupe : le compte de Bob es
 `paid_by_user_public_id` désigne Bob.
 
 - Seule une **dépense** (`EXPENSE`) porte un groupe (CHECK en base, 422 dans le schéma).
-- Le **payeur** est l'utilisateur qui crée la dépense, écrit sur la jambe **compte** (`postings.attributed_to_id`) ;
-  la jambe catégorie n'en porte jamais. À la modification, le payeur est **conservé** si la dépense reste dans son
-  groupe (un co-titulaire qui édite ne devient pas payeur).
+- Le **payeur** est l'utilisateur qui crée la dépense, ou celui qui la **lie** au groupe, écrit sur la jambe **compte**
+  (`postings.attributed_to_id`) ; la jambe catégorie n'en porte jamais. À la modification, le payeur est **conservé** si
+  la dépense reste dans son groupe (un co-titulaire qui édite ne devient pas payeur).
 - **Garde-fous** : membre `active` d'un groupe non archivé, payeur ayant une part dans les règles de la période (409
-  sinon), devise du groupe.
-- **Lier, délier** : `POST /groups/{id}/transactions` et `.../unlink` (100 ids au plus, tout ou rien, idempotent). Une
-  dépense d'un **autre** groupe : 409. Déliage refusé si la période est close. Une dépense n'appartient qu'à un groupe :
-  la déplacer exige de la délier d'abord.
+  sinon), devise du groupe (422).
+- **Compte joint** (décision 66) : chaque titulaire du compte doit être membre `active` du groupe (un invité ne compte
+  pas) et ne pas partir avant la date de la dépense. Sinon 409, avec un message destiné à l'interface :
+  « Every holder of this account must be an active member of the group to share it » ou « A holder of this account
+  leaves the group before the date of this expense ». Le contrôle se fait **à l'écriture** (création, modification,
+  lien) : un titulaire ajouté au compte plus tard ne change rien aux dépenses déjà partagées, mais leur prochaine
+  modification sera refusée tant qu'il n'est pas dans le groupe.
+- **Modifier, supprimer** une dépense partagée : réservé aux membres `active` de son groupe (décision 67). Un
+  co-titulaire hors du groupe obtient 409 « This expense is shared with a group you are not an active member of » :
+  il ne peut ni la supprimer ni la sortir du groupe par un `PUT`.
+- **Lier, délier** : `POST /groups/{id}/transactions` et `.../unlink` (100 ids au plus, tout ou rien, idempotent). Par
+  le lien, une dépense d'un **autre** groupe : 409 (il faut la délier d'abord). Déliage refusé si la période est close.
+  Un `PUT /api/transactions/{id}` avec un autre `sharing_group_public_id` la **déplace directement** (le payeur devient
+  l'éditeur) ; un `PUT` sans `sharing_group_public_id` la sort du groupe.
 - Écrire une dépense dans une période réclamée par une clôture en attente **suspend** la clôture (§7.5).
 
-Code : [`create_transactions`, `update_transaction`, `_resolve_shared_bookings`][svc-tx], [`link_transactions_to_group`,
-`unlink_transactions_from_group`][svc]. Tests : [`test_sharing_transactions.py`][t-tx], [
+Code : [`create_transactions`, `update_transaction`, `_resolve_shared_bookings`, `_ensure_group_member`][svc-tx],
+[`link_transactions_to_group`, `unlink_transactions_from_group`][svc], [`ensure_account_holders_take_part`,
+`ensure_member_of_transaction_group`][domain]. Tests : [`test_sharing_transactions.py`][t-tx], [
 `test_sharing_transaction_links.py`][t-links].
 
 ---
@@ -251,7 +273,9 @@ Tests : [`test_sharing_income_shares.py` (unit)][t-u-income], [`test_sharing_bal
 - Un membre `active` d'un groupe non archivé **propose** ; il vote oui d'office. **Un seul refus rejette** ; tous les
   actifs d'accord acceptent ; les votes d'anciens membres sont ignorés. Un seul `pending` par groupe (décision 29).
 - `POST /groups/{id}/terms` : `target_period_public_id` (**obligatoire**), `split_mode`, `zero_income_policy`
-  (prorata seulement), `shares` (manuel seulement). Cible inconnue ou d'un autre groupe : 404 ; cible **close** : 409.
+  (prorata seulement), `shares` (manuel seulement). Cible inconnue ou d'un autre groupe : 404 ; cible **close** : 409 ;
+  part visant un membre non actif : 422 ; ancien membre ayant payé dans une période que les règles gouverneraient :
+    409.
 - Le type se fixe à la proposition d'après la date du jour :
 
 | Cible                      | Type                          | Valent pour                                              | `effective_from` |
@@ -271,9 +295,10 @@ seul est concerné.
   terminée ; parts qui ne couvrent plus les membres actifs ; membre qui a payé dans une période gouvernée sans part.
 - **Gel pendant un départ** : aucune proposition tant qu'un membre est en départ (§8).
 - **Lecture** : `current_terms` (règles de groupe en vigueur aujourd'hui, jamais `period_only`), `upcoming_terms`,
-  `pending_terms` ; chaque période se lit avec **ses** règles. La période de référence de l'arrivée d'un membre est la
-  période **courante**.
-- Le groupe est verrouillé `FOR UPDATE` pour proposer, voter, répondre à une invitation, supprimer.
+  `pending_terms` ; chaque période se lit avec **ses** règles. La période de référence de l'arrivée et du départ d'un
+  membre est la **dernière période commencée** (`find_current_sharing_period`), jamais une période future.
+- Le groupe est verrouillé `FOR UPDATE` par **toute écriture** du groupe (règles, votes, réponse à une invitation,
+  allocations, liens, périodes, départ, clôtures, dépenses partagées, suppression), sauf l'invitation.
 
 Code : [`propose_sharing_terms`, `vote_on_sharing_terms`, `_settle_terms`][svc], [`pick_current_terms`,
 `is_terms_outdated`, `supersede_accepted_terms`, `rebase_governed_periods`, `cancel_outdated_pending_terms`][domain].
@@ -312,12 +337,15 @@ revenus de la période est > 0). Exemple : Alice alloue 2 000 €, Bob rien ; Al
 | `reimburse` (défaut) | Bob, sans revenu, doit 0 ; ce qu'il paie est remboursé | Alice −40, Bob +40 |
 | `exclude`            | Ce que Bob paie n'est pas compté dans le partage       | Alice 0, Bob 0     |
 
-**Concurrence.** Verrous toujours dans le même ordre : groupe (s) par `group_id` croissant, **puis** la ligne du revenu
-(§9.5). Les remboursements déjà faits entre membres ne sont déduits qu'à la clôture (§7).
+**Concurrence.** Verrous toujours dans le même ordre : groupe (s) par `group_id` croissant, **puis** la ligne de la
+transaction (§9.5). Modifier ou supprimer une transaction verrouille d'un coup son groupe, ceux qu'alimentent ses
+allocations et, pour un `PUT`, le groupe de destination. Si une écriture concurrente l'a liée entre-temps à un groupe
+non verrouillé, la requête répond 409 « The transaction changed meanwhile: try again » (décision 68). Les
+remboursements déjà faits entre membres ne sont déduits qu'à la clôture (§7).
 
 Code : [`update_income_allocation`, `delete_income_allocation`][svc], [`build_split_weights`,
 `build_excluded_member_ids`, `is_prorata_unavailable`, `resolve_zero_income_policy`][domain], [
-`load_income_totals`][repo].
+`load_income_totals`, `lock_sharing_groups`][repo], [`_lock_for_write`][svc-tx].
 Tests : [`test_sharing_income_allocations.py`][t-income] (plafond partagé, période, verrou d'une période close, soldes
 du
 prorata), [`test_sharing_income_shares.py` (unit)][t-u-income].
@@ -367,7 +395,7 @@ ou {juin, juillet, août} sont acceptés. La période en cours et les futures ne
 ```mermaid
 stateDiagram-v2
     [*] --> pending: création (le créateur confirme d'office)
-    pending --> completed: tous ont confirmé, chaque virement a son compte
+    pending --> completed: tous ont confirmé, chaque virement a son compte, départs soldés (carry)
     pending --> suspended: une écriture change le solde du lot
     suspended --> pending: reprise (confirmations à refaire)
     pending --> cancelled: annulation ou nouveau membre
@@ -377,7 +405,8 @@ stateDiagram-v2
 ```
 
 **Création** (`POST /groups/{id}/closures`) : périodes, `remainder_policy` (`carry` par défaut, ou `waive`), et
-éventuellement les virements **du créateur**. Le créateur confirme d'office : un groupe d'un seul membre est clos
+éventuellement les virements **du créateur**. Elle crée d'abord les mois manquants jusqu'à aujourd'hui : un mois
+absent ne peut pas masquer un trou dans le lot. Le créateur confirme d'office : un groupe d'un seul membre est clos
 immédiatement. Un membre non `active` obtient 409, un étranger 404. La politique du reste ne se modifie pas : on annule
 et on
 recrée.
@@ -392,12 +421,12 @@ Son résiduel est **reporté** (`carry`) ou **abandonné** (`waive`), jamais cel
 des
 résiduels est toujours nulle.
 
-| Situation                                             | `carry`                               | `waive`                |
-|-------------------------------------------------------|---------------------------------------|------------------------|
-| Bob doit 50, 120 et 30 sur trois périodes et vire 200 | résiduels 50, 170, puis 200 − 200 = 0 | idem                   |
-| Fraction : Bob doit 100 et vire 50                    | Bob doit encore 50 en septembre       | les 50 sont abandonnés |
-| Trop-versé : Bob doit 49,67 et vire 50                | +0,33 reporté pour Bob                | +0,33 abandonné        |
-| Aucun virement (10 € que personne ne veut virer)      | 10 € reportés                         | 10 € abandonnés        |
+| Situation                                             | `carry`                                         | `waive`                |
+|-------------------------------------------------------|-------------------------------------------------|------------------------|
+| Bob doit 50, 120 et 30 sur trois périodes et vire 200 | résiduels de Bob −50, −170, puis −200 + 200 = 0 | idem                   |
+| Fraction : Bob doit 100 et vire 50                    | Bob doit encore 50 en septembre                 | les 50 sont abandonnés |
+| Trop-versé : Bob doit 49,67 et vire 50                | +0,33 reporté pour Bob                          | +0,33 abandonné        |
+| Aucun virement (10 € que personne ne veut virer)      | 10 € reportés                                   | 10 € abandonnés        |
 
 Les paires se compensent : si Alice doit 30 en juin, Bob 10 en juillet, Alice 20 en août et Bob 30 en septembre, la
 chaîne
@@ -427,22 +456,29 @@ sequenceDiagram
   déclare, vers un membre à qui l'on doit : 409 sinon. `suggested_amount` = le plus petit de ce que le débiteur doit et
   de ce que le créditeur doit recevoir ; le montant déclaré peut s'en écarter. Plusieurs virements par paire sont
   permis.
-- **Acceptation** (`POST …/transfers/{id}/accept`) : seul le destinataire, avec un compte qu'il détient et différent du
-  compte source (409). Elle crée une transaction `TRANSFER` **non partagée** : libellé `Settlement – {nom du groupe}`,
+- **Acceptation** (`POST …/transfers/{id}/accept`) : seul le destinataire (409 sinon), avec un compte qu'il détient (404
+  sinon) et différent du compte source (409). Elle crée une transaction `TRANSFER` **non partagée** : libellé
+  `Settlement – {nom du groupe}`,
   description `Periods 2026-09, 2026-10`, date `transferred_on`, devise du groupe. Elle vaut sa confirmation.
-- **Retrait** (`DELETE …/transfers/{id}`) : le déclarant seul, tant que le compte cible n'est pas choisi.
-- Déclarer ou retirer un virement **efface** les confirmations des autres ; le déclarant confirme.
+- **Retrait** (`DELETE …/transfers/{id}`) : le déclarant seul, tant que le compte cible n'est pas choisi. Le virement
+  est **supprimé** (pas passé à `cancelled`).
+- **Confirmations** (décision 45) : déclarer un virement efface celles des autres, et le déclarant confirme (il
+  connaît l'état qu'il déclare). Retirer un virement efface **toutes** les confirmations, celle du déclarant comprise :
+  retirer veut dire « je n'ai pas fini ». Exemple : Bob retire un virement de 45 € pour en déclarer un de 50 € ; si
+  Alice reconfirmait entre-temps, la clôture ne s'achève pas sans lui.
 - **Un virement couvre tout le lot** : une transaction pour le lot, suivi par la clôture.
 - **Verrou** : un virement dont le règlement n'est pas `cancelled` ne se modifie ni ne se supprime (409), même après la
   clôture. `TransactionOut.sharing_settlement_public_id` l'indique.
 - **Masquage** : dans `closure.transfers`, `from_account` n'est vu que par le débiteur et `to_account` que par le
-  créditeur.
+  créditeur. La transaction du virement suit la règle générale (§2.4) : chacun n'y voit que son compte, même après
+  l'annulation de la clôture ou la suppression du groupe.
 
 **Trois membres.** Septembre : Alice a payé 150 €, Bob 30 €, Clara 0 : chacun doit 60. Alice +90, Bob −30, Clara −60.
 `build_suggested_transfers` apparie le plus gros débiteur au plus gros créditeur (égalités par id de membre) : Clara →
 Alice
-60 €, puis Bob → Alice 30 € (au plus n − 1 virements, résultat stable). La clôture exige que chaque débiteur déclare son
-virement (ou que tous décident de reporter ou d'abandonner) et que tous reconfirment après chaque déclaration.
+60 €, puis Bob → Alice 30 € (au plus n − 1 virements, résultat stable). Rien n'oblige à déclarer les virements
+suggérés : la clôture exige seulement que chaque virement **déclaré** soit accepté et que tous les membres actifs
+aient confirmé, ce qu'ils doivent refaire après chaque déclaration. Ce qui reste dû suit la politique du reste.
 
 Code : [`declare_transfer`, `accept_transfer`, `withdraw_transfer`][svc-closures], [`build_suggested_transfers`,
 `ensure_transfer_direction`, `ensure_transfer_date`][domain]. Tests : [`test_sharing_settlements.py`][t-settlements]
@@ -479,9 +515,11 @@ groupe, **déplacement d'une dépense vers** une période du lot).
 
 Sous le verrou du groupe : (1) crée les périodes manquantes et rattache ce qui attendait ; (2) vérifie que le lot est
 toujours les plus anciennes périodes ouvertes, sans trou, terminées ; (3) écrit un **snapshot** par période et par
-membre ; (4) passe les périodes à `closed` ; (5) passe les règlements acceptés à `confirmed` ; (6) passe la clôture à
-`completed` ; (7) annule les règles en attente dont la cible est close ; (8) fait passer `left` les membres dont le
-départ est atteint (§8). Une dépense oubliée datée d'une période close est ensuite imputée à la première période ouverte
+membre concerné (part, report ou virement dans le lot) ; (4) passe les périodes à `closed` ; (5) passe les règlements
+acceptés à `confirmed` ; (6) fait passer `left` les membres dont le départ est atteint (§8) ; (7) passe la clôture à
+`completed` ; (8) annule les propositions de règles devenues périmées (`cancel_outdated_pending_terms` : cible close,
+etc.), jugées avec les membres **encore actifs** après l'étape 6. Une dépense oubliée datée d'une période close est
+ensuite imputée à la première période ouverte
 et le report s'affiche en direct dans la période suivante.
 Code : [`_complete_if_ready`, `_complete_closure`][svc-closures]. Tests : [`test_sharing_closures.py`][t-closures]
 (création,
@@ -519,12 +557,16 @@ et octobre gardent Clara (parts, clôture, virements). Les règles dérivées sa
 
 1. **Contrôles** : groupe non archivé, membre actif, pas déjà en départ, au moins un autre membre actif qui **reste**
    (hors
-   membres déjà en départ : deux départs successifs ne vident pas le groupe). Le dernier membre supprime le groupe.
+   membres déjà en départ : deux départs successifs ne vident pas le groupe). Le dernier membre ne peut que supprimer
+   le groupe, et seulement s'il en est le créateur et qu'aucune période n'est close ; sinon il reste bloqué tant que
+   l'archivage n'existe pas (§10.2).
 2. **Créatrice** : elle doit nommer un successeur, **même s'il ne reste qu'un autre membre** (422 sinon : « The creator
    must name a successor »). Le successeur est un autre membre actif qui ne part pas. Un autre membre n'en nomme pas
    (422). Le passage de flambeau (`created_by_id`) se fait **à la demande** ; annuler ne rend pas le rôle.
-3. **Bloquants** : 409 `LeaveBlockedError` si le membre a des dépenses payées ou des revenus alloués au groupe **datés
-   après le dernier jour du mois**. La réponse nomme ces transactions pour que le client propose de les délier :
+3. **Bloquants** : 409 `LeaveBlockedError` si le groupe a des dépenses **datées après le dernier jour du mois** que le
+   membre a payées ou qui ont été payées depuis un compte qu'il détient (compte joint, même payé par un autre), ou des
+   revenus qu'il a alloués au groupe datés après ce jour. La réponse nomme ces transactions pour que le client propose
+   de les délier :
    ```json
    {"detail": "Transactions dated after the month of the leave are still shared with the group",
     "expense_public_ids": ["…"], "income_public_ids": []}
@@ -532,9 +574,9 @@ et octobre gardent Clara (parts, clôture, virements). Les règles dérivées sa
    Exemple : Clara a saisi à l'avance une dépense du 5 novembre ; elle la délie (`POST …/transactions/unlink`), puis
    redemande.
 4. La proposition de règles en attente est **annulée**.
-5. **Règles** : les règles acceptées à effet futur que nulle période n'utilise perdent la part de Clara **sur place** ;
-   sinon
-   des règles dérivées sans elle, effectives le lendemain de `leaves_on`, sont créées et les périodes suivantes y sont
+5. **Règles** : les règles acceptées qui commencent après la période de référence (seules des périodes futures
+   peuvent les utiliser) perdent la part de Clara **sur place** ; sinon des règles dérivées sans elle, effectives le
+   lendemain de `leaves_on`, sont créées et les périodes suivantes y sont
    rattachées. En `manual`, son poids est **redistribué au prorata**, au centime, pour garder la somme à 100 : Alice 50,
    Bob 30, Clara 20 → Alice 62,50, Bob 37,50. 409 si les autres n'ont plus aucun poids : il faut d'abord proposer de
    nouvelles règles (ce qui est possible, le gel ne commence qu'à la demande).
@@ -544,7 +586,8 @@ et octobre gardent Clara (parts, clôture, virements). Les règles dérivées sa
 
 Aucune proposition de règles (409 : une ligne de règles sert à plusieurs périodes, elle ne peut pas changer en plein
 milieu d'un départ). Ses dépenses et allocations de revenu datées après le mois sont refusées (409, pas de part dans ces
-périodes). Ce qui touche aux périodes du lot ne change pas. `SharingMemberOut.leaves_on` informe les autres.
+périodes), de même que les dépenses datées après le mois d'un compte joint qu'il détient, même saisies par un autre
+titulaire (§4). Ce qui touche aux périodes du lot ne change pas. `SharingMemberOut.leaves_on` informe les autres.
 
 ### 8.3 Annuler ✅
 
@@ -558,8 +601,9 @@ Passé le mois : 409 « The month of your leave is over », les périodes suivan
 
 - **Avec `carry`**, une clôture entièrement confirmée **attend** tant que Clara a un résiduel non nul après les
   virements (aucune tolérance). Exemple : Clara doit 20 € ; `closure.unsettled_departure_user_public_ids = [Clara]`.
-  Elle déclare un
-  virement de 20 € à Alice, qui l'accepte ; ou la clôture est annulée puis recréée en `waive`. `waive` ne bloque rien.
+  Elle déclare un virement de 20 € à Alice, ce qui efface les confirmations des autres : Alice l'accepte (ce qui vaut
+  sa confirmation) et Bob doit **reconfirmer**. Ou la clôture est annulée puis recréée en `waive`. `waive` ne bloque
+  rien.
 - Un lot qui couvre aussi des mois **après** son départ la fait partir quand même : elle n'a pas de part dans ces mois,
   son résiduel suit la chaîne.
 - **204** : l'opération qui fait partir son appelant (la dernière confirmation, ou l'acceptation du dernier virement)
@@ -611,8 +655,21 @@ acceptation), [`test_leave_blocked_response.py` (unit)][t-leave-api] (corps du 4
 | POST / DELETE | `/groups/{id}/leave`                                  | Demander son départ ; l'annuler                            |
 
 Côté transactions : `sharing_group_public_id` à la création et au remplacement,
-`GET /api/transactions?sharing_group=<uuid>`.
-Tous les endpoints d'écriture renvoient `SharingGroupOut` (relu), sauf `GET /closures` et les deux cas 204.
+`GET /api/transactions?sharing_group=<uuid>` ; `TransactionOut` porte `sharing_group_public_id`,
+`sharing_settlement_public_id`, `paid_by_user_public_id` et `sharing_income_allocations` (groupe, montant).
+
+Les endpoints d'écriture renvoient `SharingGroupOut` (relu), sauf :
+
+| Endpoint                                                  | Réponse                                       |
+|-----------------------------------------------------------|-----------------------------------------------|
+| `DELETE /groups/{id}`, `DELETE …/income-allocations/{id}` | 204 sans corps                                |
+| `PATCH /groups/{id}/members/me`                           | `SharingInvitationOut` (statut, dates)        |
+| `PUT …/income-allocations/{id}`                           | `SharingIncomeAllocationOut`                  |
+| `POST …/transactions`, `POST …/transactions/unlink`       | `SharingTransactionsChangedOut` (ids changés) |
+| `POST …/confirmations`, `POST …/accept`                   | 204 si l'appelant vient de quitter le groupe  |
+
+Statuts : 201 pour la création d'un groupe, l'invitation, le vote, la création de périodes, la création d'une clôture,
+la confirmation et la déclaration d'un virement ; 200 ailleurs.
 
 **Contrats.**
 
@@ -637,22 +694,22 @@ Code : [routes][router], [schémas][schemas], [serializers][serializers].
 
 ### 9.2 Modèle de données ✅
 
-| Table                           | Rôle                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-|---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `sharing_groups`                | `public_id`, nom, devise, `created_by_id` (SET NULL), `archived_at`                                                                                                                                                                                                                                                                                                                                                                               |
-| `sharing_group_members`         | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user). `leaves_on` (date, nullable) : dernier jour du mois de départ ; CHECK `ck_sharing_members_leaves_on_active` (seulement pour un membre `active`) ; vidé au passage à `left`                                                                                                                                                                                         |
-| `sharing_terms`                 | Règles : statut, `split_mode`, `zero_income_policy`, `effective_from`, `period_only`, `target_period_id`, `proposed_by_id`, `decided_at`. FK composite `(group_id, target_period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (target_period_id)`. Index partiels : un seul `pending` par groupe ; un seul `accepted` par (groupe, `effective_from`) parmi les règles de groupe, et autant parmi les `period_only` |
-| `sharing_terms_shares`          | Une ligne par membre : `weight` (manuel seulement). Une part `equal` ou `income_prorata` ne porte aucune valeur                                                                                                                                                                                                                                                                                                                                   |
-| `sharing_terms_votes`           | Un vote par (règles, membre)                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `sharing_periods`               | `starts_on` / `ends_on` inclusifs, statut `open` / `closed`, `terms_id` (RESTRICT), `closure_id` (FK composite `(group_id, closure_id)`, `SET NULL (closure_id)`), exclusion anti-chevauchement (gist), unique (group, starts_on), unique (group, id)                                                                                                                                                                                             |
-| `sharing_period_balances`       | Snapshot, une ligne par membre : `paid`, `due`, `carried_in`, `settled`, `carried_out_amount`, `waived_amount`. CHECK d'identité `paid − due + carried_in − settled = carried_out + waived` ; CHECK `carried_out = 0 OR waived = 0`                                                                                                                                                                                                               |
-| `sharing_closures`              | `public_id`, statut `pending` / `suspended` / `completed` / `cancelled`, `remainder_policy`, `created_by_id` (membre), `decided_at`. Index unique partiel : **une seule clôture en cours** par groupe                                                                                                                                                                                                                                             |
-| `sharing_closure_confirmations` | Une ligne par (clôture, membre)                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `sharing_settlements`           | Un virement déclaré : `closure_id` (CASCADE), membres source et cible, `suggested_amount`, `amount` (libre), `transferred_on`, statuts `requested` / `awaiting_confirmation` / `confirmed` / `cancelled`, comptes source et cible, `transaction_id` (`SET NULL`, unique). Plusieurs virements par paire permis                                                                                                                                    |
-| `sharing_income_allocations`    | (groupe, membre, revenu, montant). Unique (groupe, transaction). `period_id` nullable, FK composite `SET NULL (period_id)`                                                                                                                                                                                                                                                                                                                        |
-| `transactions`                  | `sharing_group_id` + `sharing_period_id` nullable (FK composite `MATCH SIMPLE`, `SET NULL (sharing_period_id)`). CHECK : dépense seulement ; pas de période sans groupe                                                                                                                                                                                                                                                                           |
-| `recurring_transactions`        | `sharing_group_id` (RESTRICT) : sans effet tant que le lot 7 n'est pas fait (§10.1)                                                                                                                                                                                                                                                                                                                                                               |
-| `postings.attributed_to_id`     | **Source unique du payeur**, sur la jambe compte uniquement                                                                                                                                                                                                                                                                                                                                                                                       |
+| Table                           | Rôle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+|---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sharing_groups`                | `public_id`, nom, devise, `created_by_id` (SET NULL), `archived_at`                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `sharing_group_members`         | Jamais supprimés. Statuts `invited` / `active` / `left`. Unique (group, user). `leaves_on` (date, nullable) : dernier jour du mois de départ ; CHECK `ck_sharing_members_leaves_on_active` (seulement pour un membre `active`) ; vidé au passage à `left`                                                                                                                                                                                                                                         |
+| `sharing_terms`                 | Règles : statut, `split_mode`, `zero_income_policy`, `effective_from`, `period_only`, `target_period_id`, `proposed_by_id`, `decided_at`. FK composite `(group_id, target_period_id)` → `sharing_periods(group_id, id)`, `MATCH SIMPLE`, `ON DELETE SET NULL (target_period_id)`. Index partiels : un seul `pending` par groupe ; un seul `accepted` par (groupe, `effective_from`) parmi les règles de groupe, et autant parmi les `period_only`                                                 |
+| `sharing_terms_shares`          | Une ligne par membre : `weight` (manuel seulement, CHECK entre 0 et 100). Une part `equal` ou `income_prorata` ne porte aucune valeur                                                                                                                                                                                                                                                                                                                                                             |
+| `sharing_terms_votes`           | Un vote par (règles, membre)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `sharing_periods`               | `starts_on` / `ends_on` inclusifs (CHECK `ends_on >= starts_on`), statut `open` / `closed`, `closed_at`, `terms_id` (RESTRICT), `closure_id` (FK composite `(group_id, closure_id)`, `SET NULL (closure_id)`), exclusion anti-chevauchement (gist), unique (group, starts_on), unique (group, id)                                                                                                                                                                                                 |
+| `sharing_period_balances`       | Snapshot, une ligne par membre concerné (part, report ou virement) : `paid`, `due`, `carried_in`, `settled`, `carried_out_amount`, `waived_amount`. CHECK d'identité `paid − due + carried_in − settled = carried_out + waived` ; CHECK `carried_out = 0 OR waived = 0`                                                                                                                                                                                                                           |
+| `sharing_closures`              | `public_id`, statut `pending` / `suspended` / `completed` / `cancelled`, `remainder_policy`, `created_by_id` (membre), `decided_at`. Index unique partiel : **une seule clôture en cours** par groupe                                                                                                                                                                                                                                                                                             |
+| `sharing_closure_confirmations` | Une ligne par (clôture, membre)                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `sharing_settlements`           | Un virement déclaré : `closure_id` (CASCADE), membres source et cible, `suggested_amount`, `amount` (libre), `transferred_on`, statuts `requested` / `awaiting_confirmation` / `confirmed` / `cancelled`, comptes source et cible (RESTRICT), `transaction_id` (`SET NULL`, unique), `created_by_id`, `confirmed_at`. CHECK : membres distincts, `amount > 0 AND suggested_amount > 0`, compte cible et transaction présents hors `requested` / `cancelled`. Plusieurs virements par paire permis |
+| `sharing_income_allocations`    | (groupe, membre, revenu, montant). Unique (groupe, transaction). CHECK `amount > 0`. `transaction_id` CASCADE (supprimer le revenu supprime ses allocations), `member_id` RESTRICT (d'où leur suppression avant celle du groupe). `period_id` nullable, FK composite `SET NULL (period_id)`                                                                                                                                                                                                       |
+| `transactions`                  | `sharing_group_id` + `sharing_period_id` nullable (FK composite `MATCH SIMPLE`, `SET NULL (sharing_period_id)`). CHECK : dépense seulement ; pas de période sans groupe                                                                                                                                                                                                                                                                                                                           |
+| `recurring_transactions`        | `sharing_group_id` (RESTRICT), CHECK `ck_recurring_sharing_not_transfer` (autorise un revenu, contrairement aux transactions) : colonne morte tant que le lot 7 n'est pas fait (§10.1)                                                                                                                                                                                                                                                                                                            |
+| `postings.attributed_to_id`     | **Source unique du payeur**, sur la jambe compte uniquement                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **Période nullable.** Une dépense peut porter un groupe **sans** période. `ON DELETE SET NULL (colonne)` (PostgreSQL ≥
 15,
@@ -665,6 +722,9 @@ aussi le groupe. Détacher d'un groupe remet groupe, période et payeur à `NULL
 | Révision                                                                       | Effet                                                                                                                            |
 |--------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
 | [`a8995413d1b1`](../migrations/versions/a8995413d1b1_create_sharing_tables.py) | Tables initiales                                                                                                                 |
+| `f113bfbd958e`                                                                 | `sharing_income_allocations`                                                                                                     |
+| `f66edf122865`                                                                 | `sharing_terms.zero_income_policy`                                                                                               |
+| `3199070cfb5a`                                                                 | CHECK : seule une dépense appartient à un groupe                                                                                 |
 | `a6867d6f0175`                                                                 | Période nullable ; downgrade destructif (détache les dépenses sans période)                                                      |
 | `e816f09e7640`                                                                 | Supprime `sharing_terms_shares.declared_income` ; downgrade destructif                                                           |
 | `9ee8b990725f`                                                                 | `period_only`, `target_period_id`, index unique scindé en deux                                                                   |
@@ -753,9 +813,8 @@ Code : [modèles][models].
 - `EXISTS` non corrélé dans un prédicat d'accès : tout le monde voit tout. Utiliser `Relation.any(...)` ou corréler.
 - FK composite : jamais la période seule, le groupe peut être seul. Pour **détacher**, remettre les deux à `NULL` ;
   un `SET NULL` sans liste de colonnes viderait aussi le groupe.
-- Supprimer une période avec `db.delete(period)` : l'ORM tenterait de mettre `period_id` à `NULL` sur ses règlements.
-  Utiliser
-  `delete_sharing_periods` (Core), puis `db.expunge`.
+- Supprimer une période : passer par `delete_sharing_periods` (Core), puis `db.expunge`. C'est la base qui remet à
+  `NULL` la période de ce qui la référence (`SET NULL (colonne)`) ; l'ORM ne le ferait pas.
 - Une FK **cyclique** (`sharing_terms.target_period_id` ↔ `sharing_periods.terms_id`) se déclare avec `use_alter=True` ;
   deux FK
   entre les mêmes tables rendent `relationship()` ambiguë (`SharingPeriod.terms` porte `foreign_keys=[terms_id]`).
@@ -779,14 +838,22 @@ Code : [modèles][models].
   (règle, membre) : modifier en place, ne supprimer que la ligne du sortant. Même piège pour vider une collection puis y
   rajouter le même membre dans le même flush : vider, `flush`, puis ajouter.
 - Une clôture **libre** casserait `pick_booking_period` : le lot est un préfixe.
+- Les périodes doivent rester contiguës jusqu'à aujourd'hui : `pick_previous_period` (report) cherche la période qui
+  finit la veille. Créer les mois manquants « après la dernière période » ne suffit pas, un mois supprimé au milieu
+  doit être recréé (`build_missing_periods`).
 - Un test qui suppose « la dernière période » comme référence des règles figeait l'ancien comportement : la référence
   est la
   période courante.
 
 **Services**
 
-- Verrous : toujours groupe (s) par `group_id` croissant, **puis** la ligne du revenu, et relire sous verrou ce qui a pu
-  changer (`db.expire(transaction, ["sharing_income_allocations"])`).
+- Verrous : toujours les groupes par `group_id` croissant, en une requête (`lock_sharing_groups`), **puis** la ligne
+  de la transaction ; relire sous verrou ce qui a pu changer (`db.expire(transaction, ["sharing_income_allocations"])`).
+  Un groupe découvert sous le verrou de la ligne n'est jamais verrouillé hors ordre : 409, le client réessaie
+  (`_lock_for_write`). Un groupe de destination se verrouille avec les autres, avant la ligne.
+- Une liste de membres actifs se lit **après** les changements de statut qu'elle doit refléter (départs d'une
+  clôture).
+- Un compte que le spectateur ne détient pas ne sort jamais dans une réponse (`_hides_account`).
 - La suspension d'une clôture se pose **après** le verrou du groupe que le chemin prenait déjà, jamais avant.
 - Un service qui renvoie le groupe après une écriture le relit par `get_sharing_group` (pas d'objets expirés par le
   `commit`).
@@ -813,7 +880,7 @@ Code : [modèles][models].
 | 4  | Périodes futures créables en lot, rattachement automatique, suppression sans perdre les liens                           | 3.1  |
 | 5  | Suppression d'une période si et seulement si `starts_on > today`                                                        | 3.1  |
 | 7  | PostgreSQL **18.4** : `ON DELETE SET NULL (colonne)`                                                                    | 9.2  |
-| 10 | Payeur d'une dépense sans période : non bloquant (risque résiduel levé par le lot 6)                                    | 3.2  |
+| 10 | Payeur d'une dépense sans période : doit avoir une part dans les règles en vigueur à sa date (409)                      | 3.2  |
 | 13 | `sharing_income_allocations.period_id` : FK composite `MATCH SIMPLE`, `SET NULL (period_id)`                            | 9.2  |
 | 14 | Lot manuel de 1 à 24 périodes                                                                                           | 3.1  |
 | 16 | Les règles se proposent contre une **période cible** ; la période courante est la référence de l'arrivée d'un membre    | 5.2  |
@@ -845,7 +912,7 @@ Code : [modèles][models].
 | 42 | La date du virement est celle des comptes bancaires (`transferred_on`)                                                  | 7.4  |
 | 43 | Direction débiteur → créditeur ; montant suggéré = le plus petit des deux ; plan glouton déterministe                   | 7.4  |
 | 44 | Libellé `Settlement – {nom}`, description `Periods 2026-09, 2026-10`                                                    | 7.4  |
-| 45 | Déclarer ou retirer un virement efface les confirmations des autres ; l'acceptation vaut confirmation                   | 7.4  |
+| 45 | Déclarer efface les confirmations des autres (le déclarant confirme) ; retirer les efface toutes ; accepter confirme    | 7.4  |
 | 46 | **Suspension** par toute écriture qui change le solde du lot ; reprise sans valoir confirmation                         | 7.5  |
 | 47 | Un **nouveau membre** qui accepte annule la clôture en cours                                                            | 7.5  |
 | 48 | **Annulation** : virements `cancelled`, périodes libérées ; un virement accepté reste une transaction ordinaire         | 7.5  |
@@ -864,6 +931,11 @@ Code : [modèles][models].
 | 61 | **Annulation** jusqu'au dernier jour du mois (inclus), part neutre                                                      | 8.3  |
 | 62 | **Clôture et départ** : `carry` attend un résiduel nul ; `waive` ne bloque rien ; `unsettled_departure_user_public_ids` | 8.4  |
 | 63 | Après `left` : 404 ; l'opération qui fait partir son appelant répond 204                                                | 8.4  |
+| 64 | Un mois sans période est créé quand il arrive, y compris un mois futur supprimé ; seul le futur peut avoir un trou      | 3.1  |
+| 65 | Masquage général : un compte que le spectateur ne détient pas est toujours `null`                                       | 2.4  |
+| 66 | **Compte joint** : tous ses titulaires sont membres actifs, et aucun ne part avant la date (409), contrôlé à l'écriture | 4    |
+| 67 | Modifier ou supprimer une dépense partagée : réservé aux membres actifs de son groupe (409)                             | 4    |
+| 68 | Verrous : groupes croissants puis ligne ; un groupe découvert sous le verrou de la ligne donne 409 (réessayer)          | 5.3  |
 
 Les décisions 2, 6, 8, 9, 11, 12 et 15 ont été abandonnées ou remplacées (fusion des périodes, index unique par paire de
 règlements, règles « depuis P » au sens initial, remplacement des règles) et ne figurent plus ici.
@@ -880,11 +952,14 @@ Les points 10.1 et 10.2 sont les deux chantiers qui restent ; 10.3 à 10.6 sont 
 **Besoin.** Une transaction récurrente (loyer, abonnement) peut être partagée avec un groupe : chaque occurrence se
 comporte comme une dépense partagée saisie à la main (§4).
 
-**État du code (vérifié dans le fichier fourni).** `recurring_transactions.sharing_group_id` existe (RESTRICT), et la
-suppression d'un groupe détache déjà les modèles. Mais [`scheduling.py::_instantiate_transaction`][scheduling] copie
-`attributed_to_id` des `RecurringPosting` **sans** copier `sharing_group_id` ni `sharing_period_id` : une occurrence
-générée
-n'est pas partagée. La tâche `generate_recurring` ([`tasks.py`][tasks]) appelle `reschedule(..., backfill=True)`.
+**État du code.** `recurring_transactions.sharing_group_id` (RESTRICT) et `RecurringPosting.attributed_to_id` existent,
+et la suppression d'un groupe détache déjà les modèles. Mais **aucun schéma ni service** ne les écrit : ce sont des
+colonnes mortes. [`scheduling.py::_instantiate_transaction`][scheduling] copie `attributed_to_id` des
+`RecurringPosting` **sans** copier `sharing_group_id` ni `sharing_period_id` : une occurrence générée n'est pas
+partagée. La CHECK `ck_recurring_sharing_not_transfer` autorise un revenu récurrent dans un groupe, alors qu'une
+transaction partagée est forcément une dépense : à aligner. La tâche `generate_recurring` ([`tasks.py`][tasks]) appelle
+`reschedule(..., backfill=True, since=next_run_on)`. Les règles de compte joint (§4) devront s'appliquer aux
+occurrences.
 
 **À spécifier avant le code** (🔶, à trancher avec des exemples) :
 
@@ -917,22 +992,23 @@ n'est pas partagée. La tâche `generate_recurring` ([`tasks.py`][tasks]) appell
 3. **Tolérance** sur les virements suggérés (décision 53) : elle servirait aussi à la condition « résiduel nul » d'un
    départ
    avec `carry`, aujourd'hui exacte au centime (décision 62).
-4. **Comptes d'un virement** : vérifier qu'ils sont actifs et de la devise du groupe ? Aujourd'hui non, comme pour
-   toutes
-   les transactions.
+4. **Devises** (reporté, sujet transverse au projet) : les comptes d'un virement ne sont vérifiés ni actifs ni dans la
+   devise du groupe ; un revenu alloué peut changer de devise (seules sa nature et son montant sont contrôlés).
 5. **Confirmations à trois membres ou plus** : déclarer un virement efface celles de **tous** les autres ; les limiter
    aux
    membres concernés serait plus léger (décision 45).
 6. **Fusion** : la décision 26 pourrait être revue si les périodes passées non closes s'accumulent.
-7. **Ordre des verrous** : une allocation de revenu découverte sous verrou vers un groupe que l'édition du revenu
-   n'avait
-   pas verrouillé (fenêtre minuscule).
+7. **Compte joint** : faut-il, à terme, refuser l'ajout d'un titulaire à un compte dont des dépenses sont partagées
+   dans un groupe dont il n'est pas membre ? Aujourd'hui rien n'est rétroactif (décision 66).
 
 ### 10.4 Tests manquants ⛔
 
 - **Tests d'API** (contrat HTTP de `sharing_group_public_id`, codes d'erreur des endpoints sharing, 204 des deux routes
-  de
-  clôture) : à écrire. Seul le corps du 409 de départ a un test HTTP.
+  de clôture, messages 409 des comptes joints) : à écrire. Seul le corps du 409 de départ a un test HTTP (`TestClient`,
+  rangé dans `tests/unit`).
+- **Concurrence** : chaque test tourne dans une transaction annulée, deux sessions ne se voient pas. L'ordre des verrous
+  et le 409 « changed meanwhile » sont testés en interceptant `lock_sharing_groups` ; un vrai test à deux connexions
+  reste à écrire.
 - Départ : la redistribution `manual` n'est testée qu'en unitaire ; pas de test d'intégration en `income_prorata`, ni
   d'un
   lot de clôture qui dépasse le mois de départ, ni du départ à trois membres dont un autre part aussi.
@@ -941,16 +1017,14 @@ n'est pas partagée. La tâche `generate_recurring` ([`tasks.py`][tasks]) appell
 
 ### 10.5 Dette et nettoyages
 
-- `find_latest_sharing_period` (plus grand `ends_on`) ne sert plus qu'à la création des périodes suivantes ;
-  `find_current_sharing_period` est la référence des règles. `load_current_periods` ne filtre pas le statut.
-- Vérifier par `git grep` que l'option `periods` n'est plus utilisée dans `SHARING_GROUPS_DISPLAY_OPTIONS`.
-- `_complete_closure` reçoit `active_ids` sans le lire : paramètre à retirer.
-- Un commentaire de `SharingPeriodBalance` s'affiche mal dans l'export du bundle (probablement l'encodage PowerShell) :
-  à
-  confirmer sur le fichier source.
-- `update_transaction` est le seul chemin qui ne reçoit pas toujours le spectateur côté appelant : vérifier les
-  appelants
-  hors sharing.
+- `find_latest_sharing_period` (plus grand `ends_on`) ne sert plus qu'à `create_future_periods`.
+  `find_current_sharing_period` renvoie la dernière période **commencée** (pas forcément celle qui couvre aujourd'hui
+  si la tâche Celery a du retard) : le nom et la docstring sont à préciser.
+- `pick_unused_accepted_terms` : malgré son nom, elle renvoie les règles qui commencent après la période de référence,
+  même si des périodes futures les utilisent ; ses appelants ne modifient en place que des règles de périodes futures.
+  Renommer.
+- `create_transactions` sérialise sans spectateur : sans effet (le créateur détient tous les comptes du lot), mais à
+  aligner sur les autres chemins.
 
 ### 10.6 Frontend
 
@@ -960,7 +1034,10 @@ Contrat à lire : `current_period_public_id` et `periods` à la place de `curren
 `sharing_settlement_public_id` et comptes masqués dans les transactions ; `leaves_on` des membres ; `POST` et
 `DELETE /groups/{id}/leave` (409 avec les ids bloquants) ; **204** sur `…/confirmations` et `…/accept` quand l'appelant
 a
-quitté le groupe ; plus de `settled_at` ni de statut `settled` ; ne plus lire `declared_income`, `period_unit`,
+quitté le groupe ; messages 409 des comptes joints (titulaire hors du groupe, titulaire qui part avant la date,
+modification par un non-membre) et 409 « The transaction changed meanwhile: try again » (réessayer) ; comptes à `null`
+dans tout virement entre membres, même après annulation ; plus de `settled_at` ni de statut `settled` ; ne plus lire
+`declared_income`, `period_unit`,
 `period_count`, `merged_count`, `merge_planned_on` ; `POST /terms` avec `target_period_public_id` ; afficher l'état « en
 attente de période » d'une dépense ou d'un revenu, et avertir qu'un changement de date d'un revenu peut changer le
 calcul.
@@ -975,6 +1052,7 @@ calcul.
 | 3   | Règles par période, durée fixe, fusion abandonnée                                                    | ✅   | Lot 1      |
 | 4+5 | Clôture avec snapshot et report, virements déclarés, trois membres, masquage, suspension             | ✅   | Lots 1-3   |
 | 6   | Départ d'un groupe                                                                                   | ✅   | Lots 4+5   |
+| 6b  | Audit et corrections : mois supprimé recréé, masquage, ordre des verrous, comptes joints             | ✅   | Lot 6      |
 | 7   | **Récurrences partagées** (§10.1)                                                                    | ⛔   | Lot 1      |
 | 8   | **Archivage, anonymisation** (§10.2)                                                                 | ⛔   | —          |
 | 9   | Tests d'API, nettoyage des fixtures (§10.4)                                                          | ⛔   | En continu |
