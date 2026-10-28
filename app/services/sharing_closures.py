@@ -46,7 +46,11 @@ def create_closure(
     if sharing_repo.find_active_closure(db, group.id) is not None:
         raise ConflictError("A closure is already in progress")
 
-    periods = sharing_repo.list_periods(db, [group.id]).get(group.id, [])
+    # A month still missing would hide a gap from the "oldest first, without a gap" rule: create it first.
+    sharing_service._create_missing_periods(db, group, today)
+    sharing_service._attach_waiting_transactions(db, group)
+
+    periods =sharing_repo.list_periods(db, [group.id]).get(group.id, [])
     period_by_public_id = {period.public_id: period for period in periods}
     if any(public_id not in period_by_public_id for public_id in payload.period_public_ids):
         raise NotFoundError("Sharing period not found")

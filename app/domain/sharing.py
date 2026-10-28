@@ -195,13 +195,21 @@ def _following_periods(last_ends_on: date) -> Iterator[PeriodBounds]:
         starts_on = bounds.ends_on + timedelta(days=1)
 
 
-def build_missing_periods(last_ends_on: date, today: date) -> list[PeriodBounds]:
-    """Periods to create after the last one so that one of them covers `today` (none if it already is)."""
+def build_missing_periods(period_starts: Collection[date], today: date) -> list[PeriodBounds]:
+    """
+    Every month from the first period up to the one covering `today` that has no period yet: the months after the
+    last period, and the gap a deleted future period left once its month has come.
+    """
+    if not period_starts:
+        raise ValueError("A sharing group always has a period")
+
+    existing = set(period_starts)
     missing: list[PeriodBounds] = []
-    for bounds in _following_periods(last_ends_on):
-        if bounds.starts_on > today:
-            break
-        missing.append(bounds)
+    bounds = build_period_bounds(min(existing))
+    while bounds.starts_on <= today:
+        if bounds.starts_on not in existing:
+            missing.append(bounds)
+        bounds = build_period_bounds(bounds.ends_on + timedelta(days=1))
     return missing
 
 

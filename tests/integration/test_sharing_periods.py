@@ -96,6 +96,26 @@ def test_deleting_a_future_period_keeps_the_expense_in_the_group(db, alice, grou
     assert db.get(Transaction, expense.id).sharing_period_id is None
 
 
+def test_a_deleted_future_month_is_created_again_when_it_comes(db, alice, group, category):
+    account = make_account(db, alice)
+    _create(db, alice, group, 3)  # October, November, December
+    november = _periods(db, group)[2]
+    sharing_service.delete_future_period(
+        db=db, user_id=alice.id, group_public_id=group.public_id, period_public_id=november.public_id, today=TODAY,
+    )
+    expense = _book(db, alice, account, category, group, date(2026, 11, 20))
+    assert expense.sharing_period_id is None  # waits: November is a gap
+
+    assert group.id in _to_sync(db, date(2026, 11, 5))
+    result = _sync(db, group, date(2026, 11, 5))
+
+    starts = [period.starts_on for period in _periods(db, group)]
+    assert result.created == 1
+    assert starts == [date(2026, 9, 1), date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1)]
+    db.expire_all()
+    assert db.get(Transaction, expense.id).sharing_period_id == _periods(db, group)[2].id
+
+
 def test_a_period_that_has_started_cannot_be_deleted(db, alice, group):
     september = _periods(db, group)[0]
 

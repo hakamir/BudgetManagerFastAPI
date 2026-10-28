@@ -575,12 +575,11 @@ def _terms_for_period_start(group: SharingGroup, starts_on: date) -> SharingTerm
 
 
 def _create_missing_periods(db: Session, group: SharingGroup, today: date) -> list[SharingPeriod]:
-    """Periods missing after the latest one so that one covers today, each with the rules in force on its first day."""
-    latest = sharing_repo.find_latest_sharing_period(db, group.id)
-    if latest is None:
-        raise RuntimeError("A sharing group always has a period")
-
-    bounds = sharing_domain.build_missing_periods(latest.ends_on, today)
+    """
+    The months up to today without a period (after the latest one, or left by a deleted period), each with the rules
+    in force on its first day.
+    """
+    bounds = sharing_domain.build_missing_periods(sharing_repo.list_period_starts(db, group.id), today)
     return [
         sharing_repo.add_sharing_period(
             db, group_id=group.id, terms_id=_terms_for_period_start(group, period.starts_on).id,

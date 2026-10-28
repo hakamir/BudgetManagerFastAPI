@@ -29,7 +29,7 @@ def test_a_period_is_a_calendar_month(starts_on, ends_on):
 
 
 def test_missing_periods_cover_today():
-    missing = sharing_domain.build_missing_periods(date(2026, 8, 31), TODAY)
+    missing = sharing_domain.build_missing_periods([date(2026, 8, 1)], TODAY)
 
     assert [(b.starts_on, b.ends_on) for b in missing] == [
         (date(2026, 9, 1), date(2026, 9, 30)),
@@ -38,7 +38,14 @@ def test_missing_periods_cover_today():
 
 
 def test_no_missing_period_when_today_is_covered():
-    assert sharing_domain.build_missing_periods(date(2026, 10, 31), TODAY) == []
+    assert sharing_domain.build_missing_periods([date(2026, 9, 1), date(2026, 10, 1)], TODAY) == []
+
+
+def test_a_deleted_month_is_missing_once_it_has_come():
+    starts = [date(2026, 8, 1), date(2026, 9, 1), date(2026, 11, 1)]  # October was deleted while in the future
+
+    assert [b.starts_on for b in sharing_domain.build_missing_periods(starts, TODAY)] == [date(2026, 10, 1)]
+    assert sharing_domain.build_missing_periods(starts, date(2026, 9, 30)) == []
 
 
 def test_future_periods_are_contiguous():

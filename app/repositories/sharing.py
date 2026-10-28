@@ -488,6 +488,10 @@ def detach_group_transactions(db: Session, group_id: int) -> None:
     )
 
 
+def list_period_starts(db: Session, group_id: int) -> list[date]:
+    return list(db.scalars(select(SharingPeriod.starts_on).where(SharingPeriod.group_id == group_id)))
+
+
 def find_current_sharing_period(db: Session, group_id: int, today: date) -> SharingPeriod | None:
     """The latest period that has started whether it is over: future periods are never the reference."""
     return db.scalar(
@@ -557,9 +561,11 @@ def delete_sharing_periods(db: Session, period_ids: Collection[int]) -> None:
 
 def list_group_ids_to_sync(db: Session, today: date) -> Sequence[int]:
     """
-    Groups the period job has something to do for: no period covers today anymore. Archived groups are left alone.
+    Groups the period job has something to do for: no period covers today, whether the last one is over or the
+    month of today was deleted while it was still in the future. Archived groups are left alone.
     """
-    uncovered = ~exists().where(SharingPeriod.group_id == SharingGroup.id, SharingPeriod.ends_on >= today)
+    uncovered = ~exists().where(
+        SharingPeriod.group_id == SharingGroup.id, SharingPeriod.starts_on <= today, SharingPeriod.ends_on >= today)
     return db.scalars(
         select(SharingGroup.id)
         .where(SharingGroup.archived_at.is_(None), uncovered)
