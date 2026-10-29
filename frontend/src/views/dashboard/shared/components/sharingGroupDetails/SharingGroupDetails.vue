@@ -17,6 +17,8 @@ import SharingGroupIncomeAllocations
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupIncomeAllocations.vue";
 import SharingGroupExpenses
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupExpenses.vue";
+import SharingGroupIncomeAllocationsModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupIncomeAllocationsModal.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -220,6 +222,33 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
   await sharingStore.fetchSharingGroups();
   await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
 }
+
+const isLinkAllocationModalOpen = ref(false);
+
+const onLinkAllocations = () => {
+  isLinkAllocationModalOpen.value = true;
+}
+
+// The allocation moves the incomes of its period, hence the balances of the group.
+const refreshAllocations = async () => {
+  if (!group.value) return;
+  await sharingStore.fetchSharingGroups();
+  if (selectedPeriod.value) {
+    await sharingStore.listIncomeAllocations(group.value.public_id, selectedPeriod.value, 15, true)
+  }
+}
+
+const handleSaveAllocation = async (transactionPublicId: string, amount: string) => {
+  if (!group.value) return;
+  await sharingStore.updateIncomeAllocation(group.value.public_id, transactionPublicId, {amount})
+  await refreshAllocations()
+}
+
+const handleRemoveAllocation = async (transactionPublicId: string) => {
+  if (!group.value) return;
+  await sharingStore.removeIncomeAllocation(group.value.public_id, transactionPublicId)
+  await refreshAllocations()
+}
 </script>
 
 <template>
@@ -364,7 +393,8 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
                                          :period="selectedPeriod"
                                          :get-member="getMember"
                                          :get-member-name="getMemberName"
-                                         :get-initials="getInitials"/>
+                                         :get-initials="getInitials"
+                                         @link="onLinkAllocations"/>
 
           <!-- Expenses -->
           <SharingGroupExpenses :group="group"
@@ -380,6 +410,10 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
     <p v-else class="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
       Loading group...
     </p>
+    <SharingGroupIncomeAllocationsModal v-model="isLinkAllocationModalOpen"
+                                        :group="group"
+                                        @save="handleSaveAllocation"
+                                        @remove="handleRemoveAllocation"/>
     <SharingGroupLinkTransactionModal v-model="isLinkTransactionsModalOpen"
                                       :group="group"
                                       @link="handleLinkTransactions"

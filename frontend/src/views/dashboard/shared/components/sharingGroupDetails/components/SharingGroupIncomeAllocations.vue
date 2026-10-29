@@ -14,6 +14,10 @@ const props = defineProps<{
   getInitials: (member: SharingMemberOut) => string
 }>()
 
+const emit = defineEmits<{
+  link: []
+}>()
+
 const sharingStore = useSharingStore();
 
 const error = ref('')
@@ -77,14 +81,24 @@ const money = (value: number | string) => formatMoney(Number(value), {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col gap-3">
-    <div class="flex min-h-9 items-center gap-3">
-      <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-        Incomes
-      </h2>
-      <span v-if="allocations?.loaded" class="text-xs tabular-nums text-zinc-500">
-        {{ allocations.total }}
-        {{ allocations.total > 1 ? "incomes" : "income" }}
-      </span>
+    <div class="flex min-h-9 items-center justify-between gap-3">
+      <div class="flex gap-3 items-center">
+        <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+          Incomes
+        </h2>
+        <span v-if="allocations?.loaded" class="text-xs tabular-nums text-zinc-500">
+          {{ allocations.total }}
+          {{ allocations.total > 1 ? "incomes" : "income" }}
+        </span>
+      </div>
+      <button
+          @click="emit('link')"
+          class="relative overflow-hidden rounded-full px-5 py-2 text-sm font-medium text-white
+             bg-linear-to-r bg-royalblue-500 shadow-sm transition duration-200
+             hover:brightness-110"
+      >
+        <span class="relative z-10">Link incomes</span>
+      </button>
     </div>
 
     <div ref="scrollContainer"

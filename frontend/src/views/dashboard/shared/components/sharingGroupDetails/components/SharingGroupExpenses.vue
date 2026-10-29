@@ -97,12 +97,10 @@ const transactionSign = (transaction: TransactionOut): "+" | "-" | "" => {
       <button
           @click="emit('link')"
           class="relative overflow-hidden rounded-full px-5 py-2 text-sm font-medium text-white
-             bg-linear-to-r from-royalblue-600 to-red-600 shadow-sm transition duration-200
+             bg-linear-to-r bg-orange-600 dark:bg-orange-800 shadow-sm transition duration-200
              hover:brightness-110"
       >
-        <span class="relative z-10">Link</span>
-        <span class="mx-2 inline-block h-3.5 w-px translate-y-0.5 bg-white/40"></span>
-        <span class="relative z-10">Unlink</span>
+        <span class="relative z-10">Link expenses</span>
       </button>
     </div>
 
