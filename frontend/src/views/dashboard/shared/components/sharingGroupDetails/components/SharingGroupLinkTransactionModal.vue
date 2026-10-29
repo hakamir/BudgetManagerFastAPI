@@ -164,10 +164,8 @@ const groupedTransactions = computed(() => {
   const txs = mode.value === 'link' ? transactions.value : unlinkTransactions.value
 
   for (const transaction of txs) {
-    if (
-        (transaction.sharing_group_public_id === props.group?.public_id ||
-            transaction.kind !== 'expense') && mode.value === 'link'
-    ) {
+    // An expense belongs to one group at most: only the ones not linked to any group can be linked.
+    if ((transaction.sharing_group_public_id !== null || transaction.kind !== 'expense') && mode.value === 'link') {
       continue
     }
 
