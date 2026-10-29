@@ -19,6 +19,8 @@ import SharingGroupExpenses
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupExpenses.vue";
 import SharingGroupIncomeAllocationsModal
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupIncomeAllocationsModal.vue";
+import SharingGroupTerms
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupTerms.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -387,6 +389,12 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
           </div>
         </section>
 
+        <!-- Rules: current, upcoming and pending, with the votes -->
+        <SharingGroupTerms :group="group"
+                           :selected-period-id="selectedPeriodId"
+                           :get-member="getMember"
+                           :get-member-name="getMemberName"
+                           :get-initials="getInitials"/>
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
           <!-- Incomes allocated to the period -->
           <SharingGroupIncomeAllocations :group="group"

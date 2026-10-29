@@ -246,7 +246,7 @@ export const userSharingGroupProposeTermsRequest = (publicId: string, payload: S
 
 // Vote user sharing terms
 export const userSharingGroupVoteTermsRequest = (publicId: string, termsPublicId: string, payload: SharingTermsVoteWrite): Promise<AxiosResponse<SharingGroupOut>> => {
-  return api.patch<SharingGroupOut>(`/api/sharing/groups/${publicId}/terms/${termsPublicId}/votes`, payload)
+  return api.post<SharingGroupOut>(`/api/sharing/groups/${publicId}/terms/${termsPublicId}/votes`, payload)
 }
 
 // List user income allocations
