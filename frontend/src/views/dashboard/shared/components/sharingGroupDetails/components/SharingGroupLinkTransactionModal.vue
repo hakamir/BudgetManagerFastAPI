@@ -234,10 +234,12 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
   >
     <template v-if="group">
       <div class="flex flex-col gap-3">
-        <SlidingTabs :items="[{id: 'link', label: 'Link'}, {id: 'unlink', label: 'Unlink'}]"
-                     v-model="mode"
-                     @update:model-value="switchMode"
-                     emptyLabel="No matching mode"/>
+        <div class="flex">
+          <SlidingTabs :items="[{id: 'link', label: 'Link'}, {id: 'unlink', label: 'Unlink'}]"
+                       v-model="mode"
+                       @update:model-value="switchMode"
+                       emptyLabel="No matching mode"/>
+        </div>
         <div class="flex flex-col gap-2">
           <p class="text-sm text-zinc-500 dark:text-zinc-400">
             {{
