@@ -16,6 +16,15 @@ export interface TokenResponse {
     token_type: string;
 }
 
+export interface ResetPasswordPayload {
+    token: string;
+    new_password: string;
+}
+
+export interface ForgotPasswordPayload {
+    email: string;
+}
+
 export const registerRequest = (payload: RegisterPayload) => {
     return api.post<MessageResponse>("/api/auth/register", payload)
 }
@@ -30,4 +39,12 @@ export const refreshRequest = () => {
 
 export const logoutRequest = () => {
     return api.post<MessageResponse>("/api/auth/logout")
+}
+
+export const resetPasswordRequest = (payload: ResetPasswordPayload) => {
+    return api.post<MessageResponse>("/api/auth/reset-password", payload)
+}
+
+export const forgotPasswordRequest = (payload: ForgotPasswordPayload) => {
+    return api.post<MessageResponse>("/api/auth/forgot-password", payload)
 }

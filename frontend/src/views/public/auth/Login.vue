@@ -78,7 +78,12 @@ async function handleSubmit() {
                 class="px-4 py-2.5 bg-white dark:bg-zinc-950/50 text-zinc-900 dark:text-white border border-zinc-300 dark:border-white/10 rounded-full focus:outline-none focus:ring-2 focus:ring-royalblue-500 focus:border-transparent transition duration-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
             />
           </div>
-
+          <RouterLink
+              :to="{ name: 'forgot-password', state: { email: email.trim() } }"
+              class="self-end px-4 text-sm text-royalblue-600 dark:text-royalblue-400 hover:underline font-medium"
+          >
+            Forgot password?
+          </RouterLink>
           <p v-if="authStore.error" class="text-sm text-rose-500 dark:text-rose-400 text-center">
             {{ authStore.error }}
           </p>
