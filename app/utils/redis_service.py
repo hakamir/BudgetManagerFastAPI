@@ -3,6 +3,22 @@ from typing import TypedDict, Literal
 
 from redis import Redis
 from app.config import settings
+import hashlib, secrets
+
+USER_SESSIONS_PREFIX = "user_sessions:"
+RESET_PREFIX = "pwd_reset:"
+RESET_USER_PREFIX = "pwd_reset_user:"
+RESET_TTL_SECONDS = 20 * 60
+RESET_EMAIL_COOLDOWN_SECONDS = 60
+
+
+def _h(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _rt_key(token: str) -> str:
+    return f"{REFRESH_TOKEN_PREFIX}{_h(token)}"
+
 
 REFRESH_TOKEN_PREFIX = "refresh:"
 BLACKLIST_PREFIX = "blacklist:"
@@ -46,9 +62,11 @@ class SessionData(TypedDict):
     user_id: int
     revoked: bool
 
+
 class RefreshTokenData(TypedDict):
     session_id: str
     status: Literal["active", "revoked"]
+
 
 def store_session(
         r: Redis,
@@ -56,9 +74,14 @@ def store_session(
         user_id: int
 ) -> None:
     key = f"{SESSION_PREFIX}{session_id}"
-
-    r.hset(key, mapping={"user_id": user_id, "revoked": 0})
-    r.expire(key, timedelta(days=settings.refresh_token_expires_days))
+    idx = f"{USER_SESSIONS_PREFIX}{user_id}"
+    ttl = timedelta(days=settings.refresh_token_expires_days)
+    pipe = r.pipeline()
+    pipe.hset(key, mapping={"user_id": user_id, "revoked": 0})
+    pipe.expire(key, ttl)
+    pipe.sadd(idx, session_id)
+    pipe.expire(idx, ttl)
+    pipe.execute()
 
 
 def get_session(
@@ -75,22 +98,20 @@ def get_session(
     )
 
 
-def revoke_session(
-        r: Redis,
-        session_id: str
-) -> None:
+def revoke_session(r: Redis, session_id: str) -> None:
     key = f"{SESSION_PREFIX}{session_id}"
-    r.hset(key, "revoked", 1)
+    if r.exists(key):
+        r.hset(key, "revoked", 1)
 
 
 def store_refresh_token(r: Redis, token: str, session_id: str) -> None:
-    key = f"{REFRESH_TOKEN_PREFIX}{token}"
+    key = _rt_key(token)
     r.hset(key, mapping={"session_id": session_id, "status": ACTIVE})
     r.expire(key, timedelta(days=settings.refresh_token_expires_days))
 
 
 def get_refresh_token(r: Redis, token: str) -> RefreshTokenData | None:
-    key = f"{REFRESH_TOKEN_PREFIX}{token}"
+    key = _rt_key(token)
     refresh = r.hgetall(key)
     if not refresh:
         return None
@@ -104,7 +125,7 @@ def mark_refresh_token_revoked(
         r: Redis,
         token: str,
 ) -> None:
-    key = f"{REFRESH_TOKEN_PREFIX}{token}"
+    key = _rt_key(token)
     if r.exists(key):
         r.hset(key, "status", REVOKED)
 
@@ -118,8 +139,8 @@ def rotate_refresh_token(
     result = r.eval(
         ROTATE_REFRESH_TOKEN_SCRIPT,
         2,
-        f"{REFRESH_TOKEN_PREFIX}{old_token}",
-        f"{REFRESH_TOKEN_PREFIX}{new_token}",
+        _rt_key(old_token),
+        _rt_key(new_token),
         fallback_ttl,
     )
 
@@ -141,3 +162,42 @@ def blacklist_access_token(r: Redis, jti_or_token: str, ttl_seconds: int) -> Non
 def is_access_token_blacklisted(r: Redis, jti_or_token: str) -> bool:
     """Check if an access token is blacklisted."""
     return r.exists(f"{BLACKLIST_PREFIX}{jti_or_token}") == 1
+
+
+def acquire_cooldown(r: Redis, key: str, seconds: int) -> bool:
+    """True si le cooldown vient d'être posé (action autorisée), False s'il est déjà actif."""
+    return bool(r.set(key, 1, nx=True, ex=seconds))
+
+
+def revoke_all_user_sessions(r: Redis, user_id: int, except_sid: str | None = None) -> None:
+    for sid in r.smembers(f"{USER_SESSIONS_PREFIX}{user_id}"):
+        if sid != except_sid:
+            revoke_session(r, sid)
+
+
+def create_reset_token(r: Redis, user_id: int) -> str:
+    raw = secrets.token_urlsafe(32)
+    h = _h(raw)
+    old = r.getdel(f"{RESET_USER_PREFIX}{user_id}")
+    pipe = r.pipeline()
+    if old:
+        pipe.delete(f"{RESET_PREFIX}{old}")
+    pipe.set(f"{RESET_PREFIX}{h}", user_id, ex=RESET_TTL_SECONDS)
+    pipe.set(f"{RESET_USER_PREFIX}{user_id}", h, ex=RESET_TTL_SECONDS)
+    pipe.execute()
+    return raw
+
+
+def consume_reset_token(r: Redis, raw: str) -> int | None:
+    uid = r.getdel(f"{RESET_PREFIX}{_h(raw)}")
+    if uid is None:
+        return None
+    r.delete(f"{RESET_USER_PREFIX}{uid}")
+    return int(uid)
+
+
+def allow(r: Redis, key: str, limit: int, window: int) -> bool:
+    pipe = r.pipeline()
+    pipe.incr(key)
+    pipe.expire(key, window, nx=True)
+    return pipe.execute()[0] <= limit

@@ -31,7 +31,7 @@ def dummy_verify() -> None:
     verify_password(_DUMMY_HASH, "dummy")
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, session_id: str) -> str:
     """Create an access token with the user id and expiration time."""
     jti = str(uuid4())
     now = datetime.now(UTC)
@@ -40,10 +40,18 @@ def create_access_token(user_id: int) -> str:
         "exp": int((now + timedelta(minutes=settings.access_token_expires_minutes)).timestamp()),
         "iat": int(now.timestamp()),
         "jti": jti,
-        "type": "access"
+        "sid": session_id,
+        "type": "access",
     }
     token = jwt.encode(payload, settings.private_key, algorithm=settings.jwt_algorithm)
     return token
+
+
+def needs_rehash(hashed: str) -> bool:
+    try:
+        return ph.check_needs_rehash(hashed)
+    except InvalidHashError:
+        return False
 
 
 def decode_access_token(token: str) -> AccessTokenPayload:
@@ -52,7 +60,7 @@ def decode_access_token(token: str) -> AccessTokenPayload:
         payload = jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
         return AccessTokenPayload.model_validate(payload)
     except jwt.exceptions.PyJWTError:
-        raise ValueError(f"Invalid token: {token}")
+        raise ValueError(f"Invalid token") from None
 
 
 def create_refresh_token() -> str:

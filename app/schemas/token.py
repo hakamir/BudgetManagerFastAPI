@@ -11,3 +11,4 @@ class AccessTokenPayload(BaseModel):
     exp: datetime
     iat: datetime
     jti: UUID
+    sid: str

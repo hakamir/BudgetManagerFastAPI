@@ -12,7 +12,7 @@ from app.schemas.user import UpdateProfile
 
 from app.serializers.users import serialize_user_me
 
-from app.utils.security import dummy_verify, hash_password, verify_password
+from app.utils.security import dummy_verify, hash_password, verify_password, needs_rehash
 
 
 def register_user(db: Session, email: str, password: str) -> User:
@@ -26,17 +26,29 @@ def register_user(db: Session, email: str, password: str) -> User:
 
 
 def authenticate(db: Session, email: str, password: str) -> User | None:
-    """
-    The user matching the credentials, or None. A password is verified even for
-    an unknown email, so the response time does not reveal which emails exist.
-    """
     user = user_repo.find_user_by_email(db, email)
-
     if user is None:
         dummy_verify()
         return None
+    if not verify_password(user.password_hash, password):
+        return None
+    if needs_rehash(user.password_hash):       # monte les paramètres Argon2 au fil des logins
+        user.password_hash = hash_password(password)
+        db.commit()
+    return user
 
-    return user if verify_password(user.password_hash, password) else None
+
+def get_user_by_email(db: Session, email: str) -> User | None:
+    return user_repo.find_user_by_email(db, email)
+
+
+def get_user_by_id(db: Session, user_id: int) -> User | None:
+    return db.get(User, user_id)
+
+
+def set_password(db: Session, user: User, new_password: str) -> None:
+    user.password_hash = hash_password(new_password)
+    db.commit()
 
 
 def get_user_me(user: User) -> UserMeResponse:
