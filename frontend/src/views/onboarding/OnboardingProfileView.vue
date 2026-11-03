@@ -5,31 +5,10 @@ import {useUserStore} from "@stores/user.ts";
 import {useRouter} from "vue-router";
 import {CircleX} from "@lucide/vue";
 import {useOnboardingStore} from "@stores/onboarding.ts";
+import {currencies, locales, timezones} from "@utils/profileOptions.ts";
 
 const router = useRouter()
 const profile = computed(() => userStore.user?.profile)
-
-const timezones = [
-  {value: "Europe/Paris", label: "Europe/Paris"},
-  {value: "Europe/London", label: "Europe/London"},
-  {value: "America/New_York", label: "America/New York"},
-  {value: "America/Los_Angeles", label: "America/Los Angeles"},
-  {value: "America/Chicago", label: "America/Chicago"},
-  {value: "America/Anchorage", label: "America/Anchorage"},
-]
-
-const currencies = [
-  {value: "EUR", label: "Euro (€)"},
-  {value: "USD", label: "US Dollar ($)"},
-  {value: "GBP", label: "British Pound (£)"},
-  {value: "CHF", label: "Swiss Franc (CHF)"},
-]
-
-const locales = [
-  {value: "fr-FR", label: "French"},
-  {value: "en-US", label: "English"},
-]
-
 
 const isValid = computed(() => {
   return !!profile.value?.firstname && !!profile.value?.lastname

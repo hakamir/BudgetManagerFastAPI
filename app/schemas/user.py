@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr
+from app.schemas.auth import Password
 
 
 class UserOut(BaseModel):
@@ -28,3 +29,8 @@ class UpdateProfile(BaseModel):
     currency: str
     locale: str
     timezone: str
+
+
+class ChangePassword(BaseModel):
+    old_password: Password
+    new_password: Password

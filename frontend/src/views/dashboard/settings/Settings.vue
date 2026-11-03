@@ -1,11 +1,64 @@
 <script setup lang="ts">
-import {computed} from 'vue'
+import {computed, ref} from 'vue'
 import TextInput from "@components/inputs/TextInput.vue";
 import {useUserStore} from "@stores/user.ts";
+import AppSelect from "@components/inputs/AppSelect.vue";
+import {currencies, locales, timezones} from "@utils/profileOptions.ts";
+import type {Profile} from "@api/user.ts";
+import {useAuthStore} from "@stores/auth.ts";
+import {useRouter} from "vue-router";
 
+const router = useRouter()
 const userStore = useUserStore()
+const authStore = useAuthStore()
 
 const user = computed(() => userStore.user)
+
+const isValidProfile = computed(() => {
+  return !!profile.value.firstname && !!profile.value.lastname
+})
+
+const profile = ref<Profile>({
+  firstname: user.value?.profile.firstname ?? '',
+  lastname: user.value?.profile.lastname ?? '',
+  locale: user.value?.profile.locale ?? '',
+  currency: user.value?.profile.currency ?? '',
+  timezone: user.value?.profile.timezone ?? '',
+  is_completed: false
+})
+
+const onUpdateProfile = async () => {
+  if (!user.value || !isValidProfile.value) return
+
+  const success = await userStore.updateUserProfile(profile.value)
+  if (success) {
+    console.log('Profile updated successfully')
+  }
+}
+
+const currentPassword = ref('')
+const newPassword = ref('')
+const confirmPassword = ref('')
+
+const isValidPassword = computed(() => {
+  passwordChangeError.value = ''
+  return !!currentPassword.value && !!newPassword.value && !!confirmPassword.value && newPassword.value === confirmPassword.value
+})
+
+const passwordChangeError = ref('')
+
+const onUpdatePassword = async () => {
+  try {
+    passwordChangeError.value = ''
+    await userStore.changeUserPassword({old_password: currentPassword.value, new_password: newPassword.value})
+    await authStore.logout()
+    router.push('/login')
+  } catch (e: any) {
+    const status = e.response?.status
+    if (status == 422) passwordChangeError.value = 'Wrong password, or the new password must be 12 characters long.'
+    if (status == 429) passwordChangeError.value = 'Too many requests, please try again later.'
+  }
+}
 </script>
 
 <template>
@@ -13,7 +66,7 @@ const user = computed(() => userStore.user)
     <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">Settings</h1>
 
     <div v-if="user"
-         class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-5">
+         class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-5 z-10">
       <span class="text-sm text-zinc-500 dark:text-zinc-400">Profile</span>
       <div class="flex flex-col gap-2">
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Email</label>
@@ -21,31 +74,67 @@ const user = computed(() => userStore.user)
       </div>
       <div class="flex flex-col gap-2">
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Firstname</label>
-        <TextInput label="Firstname" v-model="user.profile.firstname"/>
+        <TextInput label="Firstname" v-model="profile.firstname"/>
       </div>
       <div class="flex flex-col gap-2">
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Lastname</label>
-        <TextInput label="Lastname" v-model="user.profile.lastname"/>
+        <TextInput label="Lastname" v-model="profile.lastname"/>
       </div>
-      <button
-          class="text-sm font-medium text-white bg-royalblue-500 hover:bg-royalblue-600 px-4 py-2.5 rounded-full transition-colors duration-200 self-start">
+      <div class="grid lg:grid-cols-2 gap-5">
+        <div class="flex flex-col gap-1.5">
+          <AppSelect
+              v-model="profile.currency"
+              label="Currency"
+              :options="currencies"
+          />
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <AppSelect
+              v-model="profile.timezone"
+              label="Timezone"
+              searchable
+              :options="timezones"
+          />
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <AppSelect v-model="profile.locale"
+                     label="Language"
+                     :options="locales"
+          />
+        </div>
+      </div>
+      <button @click="onUpdateProfile"
+              :disabled="!isValidProfile"
+              class="text-sm font-medium text-white bg-royalblue-500 hover:enabled:bg-royalblue-600 px-4 py-2.5
+              rounded-full transition-colors duration-200 self-start disabled:opacity-50 disabled:cursor-not-allowed!
+              disabled:bg-zinc-700">
         Save changes
       </button>
     </div>
 
-    <div class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-4">
+    <div
+        class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-4">
       <span class="text-sm text-zinc-500 dark:text-zinc-400">Password</span>
       <div class="flex flex-col gap-4">
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Current password</label>
-        <TextInput label="Current password" type="password"/>
+        <TextInput label="Current password" type="password" v-model="currentPassword"/>
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">New password</label>
-        <TextInput label="New password" type="password"/>
+        <TextInput label="New password" type="password" v-model="newPassword"/>
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Confirm new password</label>
-        <TextInput label="Confirm new password" type="password"/>
+        <TextInput label="Confirm new password" type="password" v-model="confirmPassword"/>
       </div>
+      <button @click="onUpdatePassword"
+              :disabled="!isValidPassword"
+              class="text-sm font-medium text-white bg-royalblue-500 hover:enabled:bg-royalblue-600 px-4 py-2.5
+              rounded-full transition-colors duration-200 self-start disabled:opacity-50 disabled:cursor-not-allowed!
+              disabled:bg-zinc-700">
+        Change password
+      </button>
+      <span class="text-sm font-medium text-rose-700 dark:text-rose-400">{{ passwordChangeError }}</span>
     </div>
 
-    <div class="rounded-2xl border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/5 p-6 flex items-center justify-between">
+    <div
+        class="rounded-2xl border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/5 p-6 flex items-center justify-between">
       <div class="flex flex-col">
         <span class="text-sm font-medium text-rose-700 dark:text-rose-400">Delete account</span>
         <span class="text-xs text-rose-600 dark:text-rose-400/70">This will permanently remove your data.</span>

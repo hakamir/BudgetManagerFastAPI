@@ -1,5 +1,8 @@
 import {ref} from "vue";
-import {type Profile, updateUserProfileRequest, type User, userProfileRequest} from "@api/user.ts";
+import {
+    type ChangePassword,
+    changeUserPasswordRequest, type Profile, updateUserProfileRequest, type User, userProfileRequest
+} from "@api/user.ts";
 import {defineStore} from "pinia";
 
 
@@ -31,10 +34,14 @@ export const useUserStore = defineStore('user', () => {
         }
     }
 
+    const changeUserPassword = async (payload: ChangePassword) => {
+        await changeUserPasswordRequest(payload)
+    }
+
     const reset = () => {
         user.value = null
         error.value = null
     }
 
-    return {user, error, fetchUserProfile, updateUserProfile, reset}
+    return {user, error, fetchUserProfile, updateUserProfile, changeUserPassword, reset}
 })

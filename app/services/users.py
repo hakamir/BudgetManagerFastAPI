@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from app.domain.errors import ConflictError, NotFoundError
+from app.domain.errors import ConflictError, NotFoundError, InvalidInputError
 from app.domain.onboarding import is_profile_complete
 
 from app.models import User
@@ -8,7 +8,7 @@ from app.models import User
 import app.repositories.users as user_repo
 
 from app.schemas.responses.users import UserMeResponse
-from app.schemas.user import UpdateProfile
+from app.schemas.user import UpdateProfile, ChangePassword
 
 from app.serializers.users import serialize_user_me
 
@@ -50,6 +50,14 @@ def set_password(db: Session, user: User, new_password: str) -> None:
     user.password_hash = hash_password(new_password)
     db.commit()
 
+def change_password(db: Session, user: User, payload: ChangePassword):
+    if not verify_password(user.password_hash, payload.old_password):
+        raise InvalidInputError("Current password is incorrect")
+
+    if payload.old_password == payload.new_password:
+        raise InvalidInputError("New password must be different")
+
+    set_password(db, user, payload.new_password)
 
 def get_user_me(user: User) -> UserMeResponse:
     """Every user gets a profile at sign-up (add_user); a missing one is reported as not found."""
