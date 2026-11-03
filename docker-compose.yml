@@ -4,6 +4,7 @@ x-backend: &backend
     - .env
   environment:
     TZ: Europe/Paris
+    FORWARDED_ALLOW_IPS: '*'
   volumes:
     - .:/app
 

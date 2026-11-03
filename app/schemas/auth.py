@@ -2,17 +2,29 @@ from typing import Annotated
 
 from pydantic import BaseModel, EmailStr, Field, AfterValidator
 
+def _normalize_email(v: str) -> str:
+    return v.lower()
+
+def _check_password_policy(v: str) -> str:
+    if len(v) < 12:
+        raise ValueError("Password must be at least 12 characters long")
+    if len(v) > 128:
+        raise ValueError("Password is too long")
+    return v
+
+Email = Annotated[EmailStr, AfterValidator(_normalize_email)]
+Password = Annotated[str, AfterValidator(_check_password_policy)]
 
 class Register(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8)
+    email: Email
+    password: Password
 
     model_config = {"extra": "forbid"}
 
 
 class Login(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
+    email: Email
+    password: str = Field(min_length=1, max_length=128)
 
     model_config = {"extra": "forbid"}
 
@@ -25,19 +37,9 @@ class TokenResponse(BaseModel):
 class MessageResponse(BaseModel):
     message: str
 
-def _check_password_policy(v: str) -> str:
-    if len(v) < 12:
-        raise ValueError("Password must be at least 12 characters long")
-    if len(v) > 128:                       # évite de hasher des entrées géantes (DoS)
-        raise ValueError("Password is too long")
-    return v
-
-
-Password = Annotated[str, AfterValidator(_check_password_policy)]  # à réutiliser dans Register / ChangePassword
-
 
 class ForgotPassword(BaseModel):
-    email: EmailStr
+    email: Email
 
 
 class ResetPassword(BaseModel):

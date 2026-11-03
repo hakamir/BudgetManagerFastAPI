@@ -60,7 +60,7 @@ def decode_access_token(token: str) -> AccessTokenPayload:
         payload = jwt.decode(token, settings.public_key, algorithms=[settings.jwt_algorithm])
         return AccessTokenPayload.model_validate(payload)
     except jwt.exceptions.PyJWTError:
-        raise ValueError(f"Invalid token") from None
+        raise ValueError("Invalid token") from None
 
 
 def create_refresh_token() -> str:

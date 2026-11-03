@@ -1,23 +1,17 @@
 <script setup lang="ts">
-import {computed, onMounted, ref} from 'vue'
-import {useRoute, useRouter} from 'vue-router'
+import {computed, ref} from 'vue'
 import axios from 'axios'
 import {resetPasswordRequest} from '@api/auth.ts'
 import {useAuthStore} from '@/stores/auth'
+import {resetAllStores} from "@utils/resetAllStores.ts";
+import {takeResetToken} from "@utils/resetToken.ts";
 
 const MIN_LENGTH = 12
 const MAX_LENGTH = 128
 
-const route = useRoute()
-const router = useRouter()
 const authStore = useAuthStore()
 
-function readTokenFromHash(hash: string): string | null {
-  const token = new URLSearchParams(hash.replace(/^#/, '')).get('token')
-  return token && token.length > 0 ? token : null
-}
-
-const token = readTokenFromHash(route.hash)
+const token = takeResetToken()
 
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -37,11 +31,6 @@ const isFormValid = computed(
         newPassword.value === confirmPassword.value
 )
 
-onMounted(() => {
-  // Remove token from URL and history
-  router.replace({path: route.path, hash: ''})
-})
-
 async function handleSubmit() {
   if (!isFormValid.value || !token || isLoading.value) return
 
@@ -51,6 +40,7 @@ async function handleSubmit() {
   try {
     await resetPasswordRequest({token, new_password: newPassword.value})
     authStore.handleSessionExpired() // All sessions are revoked on the server
+    resetAllStores()
     newPassword.value = ''
     confirmPassword.value = ''
     isSuccess.value = true

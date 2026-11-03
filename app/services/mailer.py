@@ -116,7 +116,7 @@ def _render_html(
             f'<a href="{u}" style="background:#2563eb;color:#ffffff;padding:12px 20px;'
             f'border-radius:6px;text-decoration:none;display:inline-block">{escape(label)}</a></p>'
             '<p style="margin:0 0 16px;font-size:13px;color:#555">'
-            'If the button does not work, copy this link into your <br>'
+            'If the button does not work, copy this link into your browser:<br>'
             f'<a href="{u}" style="color:#2563eb;word-break:break-all">{u}</a></p>'
         )
 

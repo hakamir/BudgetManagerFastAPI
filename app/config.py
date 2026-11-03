@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,5 +51,11 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self):
         return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    @model_validator(mode="after")
+    def _check_smtp(self):
+        if self.smtp_security == "none" and self.smtp_username:
+            raise ValueError("SMTP credentials require starttls or ssl")
+        return self
 
 settings = Settings()

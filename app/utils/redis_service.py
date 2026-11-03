@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from typing import TypedDict, Literal
 
@@ -9,7 +10,7 @@ USER_SESSIONS_PREFIX = "user_sessions:"
 RESET_PREFIX = "pwd_reset:"
 RESET_USER_PREFIX = "pwd_reset_user:"
 RESET_TTL_SECONDS = 20 * 60
-RESET_EMAIL_COOLDOWN_SECONDS = 60
+RESET_EMAIL_COOLDOWN_SECONDS = 45
 
 
 def _h(value: str) -> str:
@@ -76,10 +77,12 @@ def store_session(
     key = f"{SESSION_PREFIX}{session_id}"
     idx = f"{USER_SESSIONS_PREFIX}{user_id}"
     ttl = timedelta(days=settings.refresh_token_expires_days)
+    now = int(time.time())
     pipe = r.pipeline()
     pipe.hset(key, mapping={"user_id": user_id, "revoked": 0})
     pipe.expire(key, ttl)
-    pipe.sadd(idx, session_id)
+    pipe.zremrangebyscore(idx, 0, now)                              # purge expired session
+    pipe.zadd(idx, {session_id: now + int(ttl.total_seconds())})    # score = expiration date
     pipe.expire(idx, ttl)
     pipe.execute()
 
@@ -170,7 +173,8 @@ def acquire_cooldown(r: Redis, key: str, seconds: int) -> bool:
 
 
 def revoke_all_user_sessions(r: Redis, user_id: int, except_sid: str | None = None) -> None:
-    for sid in r.smembers(f"{USER_SESSIONS_PREFIX}{user_id}"):
+    now = int(time.time())
+    for sid in r.zrangebyscore(f"{USER_SESSIONS_PREFIX}{user_id}", now, "+inf"):
         if sid != except_sid:
             revoke_session(r, sid)
 
