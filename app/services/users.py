@@ -1,3 +1,4 @@
+from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from app.domain.errors import ConflictError, NotFoundError, InvalidInputError
@@ -11,6 +12,7 @@ from app.schemas.responses.users import UserMeResponse
 from app.schemas.user import UpdateProfile, ChangePassword
 
 from app.serializers.users import serialize_user_me
+from app.services import avatars
 
 from app.utils.security import dummy_verify, hash_password, verify_password, needs_rehash
 
@@ -80,3 +82,33 @@ def update_user_profile(db: Session, user: User, payload: UpdateProfile) -> User
     db.commit()
     db.refresh(user)
     return serialize_user_me(user)
+
+
+def set_user_avatar(db: Session, user: User, upload: UploadFile) -> UserMeResponse:
+    webp = avatars.process_avatar(avatars.read_limited(upload.file))
+
+    profile = user.profile
+    old_url = profile.avatar_url
+
+    filename = avatars.store_avatar(webp)
+    profile.avatar_url = avatars.url_for(filename)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        avatars.delete_avatar_file(filename)
+        raise
+
+    avatars.delete_avatar_file(old_url)
+    db.refresh(user)
+    return serialize_user_me(user)
+
+
+def remove_user_avatar(db: Session, user: User) -> None:
+    profile = user.profile
+    old_url = profile.avatar_url
+    if not old_url:
+        return
+    profile.avatar_url = None
+    db.commit()
+    avatars.delete_avatar_file(old_url)

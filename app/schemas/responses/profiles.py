@@ -6,6 +6,7 @@ class ProfileResponse(BaseModel):
 
     firstname: str | None
     lastname: str | None
+    avatar_url: str | None = None
     currency: str
     locale: str
     timezone: str

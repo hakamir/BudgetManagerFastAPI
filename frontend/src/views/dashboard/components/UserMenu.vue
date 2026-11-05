@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {ref, onMounted, onUnmounted, computed} from 'vue'
-import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
-import { useUserStore } from '@/stores/user'
+import {useRouter} from 'vue-router'
+import {useAuthStore} from '@/stores/auth'
+import {useUserStore} from '@/stores/user'
+import UserAvatar from "@views/dashboard/settings/components/UserAvatar.vue";
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -27,6 +28,10 @@ function handleClickOutside(event: MouseEvent) {
   }
 }
 
+const displayName = computed(() => {
+  return [profile.value?.firstname, profile.value?.lastname].filter(Boolean).join(' ') || '?'
+})
+
 async function handleLogout() {
   close()
   await authStore.logout()
@@ -40,53 +45,52 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 <template>
   <div ref="menuRef" class="relative">
     <button
-      @click="toggle"
-      class="w-9 h-9 shrink-0 rounded-full bg-royalblue-500/20 border border-royalblue-500/40 flex items-center justify-center text-sm font-medium text-royalblue-600 dark:text-royalblue-400 hover:bg-royalblue-500/30 transition-colors duration-150"
+        @click="toggle"
+        aria-label="Open user menu"
+        class="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2
+               focus-visible:outline-royalblue-500"
     >
-      <span>{{ profile?.firstname[0] }}</span>
+      <UserAvatar :src="profile?.avatar_url"
+                  :name="displayName"
+                  class="size-10 ring-1 ring-zinc-200 dark:ring-white/10 transition group-hover:brightness-90"
+      />
     </button>
 
     <Transition name="menu">
       <div
-        v-if="open"
-        class="absolute right-0 mt-2 w-56 rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl shadow-xl p-1.5 flex flex-col gap-0.5"
+          v-if="open"
+          class="absolute right-0 mt-2 w-56 rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl shadow-xl p-1.5 flex flex-col gap-0.5"
       >
         <div class="px-3 py-2 flex flex-col">
-          <span class="text-sm font-medium text-zinc-900 dark:text-white">{{ profile?.firstname }} {{ profile?.lastname }}</span>
+          <span class="text-sm font-medium text-zinc-900 dark:text-white">
+            {{ profile?.firstname }} {{ profile?.lastname }}
+          </span>
           <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ userStore.user?.email }}</span>
         </div>
 
-        <div class="h-px bg-zinc-100 dark:bg-white/5 my-1" />
+        <div class="h-px bg-zinc-100 dark:bg-white/5 my-1"/>
 
         <RouterLink
-          to="/dashboard/settings"
-          @click="close"
-          class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
+            to="/dashboard/settings"
+            @click="close"
+            class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
         >
           Account settings
         </RouterLink>
 
         <RouterLink
-          to="/dashboard/shared"
-          @click="close"
-          class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
+            to="/dashboard/shared"
+            @click="close"
+            class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
         >
           Shared budgets
         </RouterLink>
 
-        <a
-          href="mailto:support@budgetmanager.app"
-          @click="close"
-          class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
-        >
-          Help & feedback
-        </a>
-
-        <div class="h-px bg-zinc-100 dark:bg-white/5 my-1" />
+        <div class="h-px bg-zinc-100 dark:bg-white/5 my-1"/>
 
         <button
-          @click="handleLogout"
-          class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors duration-150 text-left"
+            @click="handleLogout"
+            class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors duration-150 text-left"
         >
           Log out
         </button>

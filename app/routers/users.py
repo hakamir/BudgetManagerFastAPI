@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, UploadFile, File
 from redis import Redis
 from sqlalchemy.orm import Session
 from starlette import status
@@ -51,3 +51,23 @@ def change_password(
     user_service.change_password(db, current_user, payload)
     revoke_all_user_sessions(r, user_id)
     background_tasks.add_task(mailer.send_password_changed, current_user.email)
+
+
+@router.put("/me/avatar", response_model=UserMeResponse)
+def upload_avatar(
+        file: UploadFile = File(...),
+        db: Session = Depends(get_db),
+        r: Redis = Depends(get_redis),
+        current_user: User = Depends(get_current_user),
+):
+    if not allow(r, f"rl:avatar:user:{current_user.id}", limit=10, window=600):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests")
+    return user_service.set_user_avatar(db, current_user, file)
+
+
+@router.delete("/me/avatar", status_code=status.HTTP_204_NO_CONTENT)
+def delete_avatar(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+):
+    user_service.remove_user_avatar(db, current_user)

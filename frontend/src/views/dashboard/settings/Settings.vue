@@ -7,12 +7,21 @@ import {currencies, locales, timezones} from "@utils/profileOptions.ts";
 import type {Profile} from "@api/user.ts";
 import {useAuthStore} from "@stores/auth.ts";
 import {useRouter} from "vue-router";
+import {Camera} from '@lucide/vue'
+import AvatarModal from "@views/dashboard/settings/components/AvatarModal.vue";
+import UserAvatar from "@views/dashboard/settings/components/UserAvatar.vue";
 
 const router = useRouter()
 const userStore = useUserStore()
 const authStore = useAuthStore()
 
 const user = computed(() => userStore.user)
+
+const showAvatarModal = ref(false)
+const displayName = computed(() => {
+  const p = user.value?.profile
+  return [p?.firstname, p?.lastname].filter(Boolean).join(' ') || user.value?.email || ''
+})
 
 const isValidProfile = computed(() => {
   return !!profile.value.firstname && !!profile.value.lastname
@@ -21,6 +30,7 @@ const isValidProfile = computed(() => {
 const profile = ref<Profile>({
   firstname: user.value?.profile.firstname ?? '',
   lastname: user.value?.profile.lastname ?? '',
+  avatar_url: user.value?.profile.avatar_url ?? null,
   locale: user.value?.profile.locale ?? '',
   currency: user.value?.profile.currency ?? '',
   timezone: user.value?.profile.timezone ?? '',
@@ -68,6 +78,32 @@ const onUpdatePassword = async () => {
     <div v-if="user"
          class="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-5 z-10">
       <span class="text-sm text-zinc-500 dark:text-zinc-400">Profile</span>
+
+      <div class="flex items-center gap-4">
+        <button
+            type="button"
+            @click="showAvatarModal = true"
+            aria-label="Change profile photo"
+            class="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2
+                   focus-visible:outline-royalblue-500"
+        >
+          <UserAvatar
+              :src="user.profile.avatar_url"
+              :name="displayName"
+              class="size-20 text-2xl ring-1 ring-zinc-200 dark:ring-white/10 transition group-hover:brightness-90"
+          />
+          <span class="absolute -bottom-0.5 -right-0.5 flex size-7 items-center justify-center rounded-full
+                       bg-royalblue-500 text-white border-2 border-white dark:border-zinc-900
+                       group-hover:bg-royalblue-600 transition-colors">
+            <Camera :size="14"/>
+          </span>
+        </button>
+        <div class="flex flex-col min-w-0">
+          <span class="font-medium text-zinc-900 dark:text-white truncate">{{ displayName }}</span>
+          <span class="text-sm text-zinc-500 dark:text-zinc-400">Click the photo to change it.</span>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-2">
         <label class="ps-1 text-sm text-zinc-800 dark:text-zinc-300">Email</label>
         <TextInput label="Email" v-model="user.email" disabled/>
@@ -145,6 +181,8 @@ const onUpdatePassword = async () => {
         Delete
       </button>
     </div>
+
+    <AvatarModal v-model="showAvatarModal"/>
   </div>
 </template>
 
