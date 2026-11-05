@@ -38,6 +38,7 @@ services:
       - db
       - redis
     volumes:
+      - ./certs:/app/certs:ro
       - ./data/avatars:/app/data/avatars
 
   frontend:
