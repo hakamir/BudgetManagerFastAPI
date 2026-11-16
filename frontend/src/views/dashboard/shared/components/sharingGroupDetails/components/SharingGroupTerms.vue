@@ -156,6 +156,7 @@ const vote = async (approved: boolean) => {
   try {
     await sharingStore.voteSharingTerms(props.group.public_id, pending.public_id, {approved})
     await sharingStore.fetchSharingGroups()
+    await sharingStore.fetchClosures(props.group.public_id)
   } catch (error) {
     voteError.value = errorMessage(error, 'Unable to record your vote.')
   } finally {

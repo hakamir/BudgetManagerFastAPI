@@ -102,10 +102,10 @@ const getAmountClass = (transaction: TransactionOut) =>
     </div>
 
     <div v-else
-         class="flex min-h-32 items-center justify-center rounded-lg border border-dashed
+         class="flex min-h-12 md:min-h-32 items-center justify-center rounded-lg border border-dashed
                 border-zinc-200 dark:border-zinc-800">
       <p class="text-xs text-zinc-400 dark:text-zinc-500">
-        No transactions for this period.
+        No transactions for the current period.
       </p>
     </div>
   </div>

@@ -49,17 +49,15 @@ const onDelete = () => {
         <div class="text-xs text-zinc-500 dark:text-zinc-400">
         </div>
         <div class="flex items-center gap-2">
-          <button
-              type="button"
-              @click="close"
-              class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
+          <button type="button"
+                  @click="close"
+                  class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
           >
             Cancel
           </button>
-          <button
-              type="button"
-              @click="onDelete"
-              class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
+          <button type="button"
+                  @click="onDelete"
+                  class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                    disabled:opacity-30 disabled:cursor-not-allowed! hover:opacity-90 transition"
           >
             Delete

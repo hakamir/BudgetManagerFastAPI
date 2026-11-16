@@ -6,7 +6,7 @@ export type SharingMemberStatus = 'invited' | 'active' | 'left';
 export type SharingTermsStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled';
 export type SharingPeriodStatus = 'open' | 'closed';
 export type InvitationResponse = 'accept' | 'decline';
-export type SharingSettlementStatus = 'pending' | 'awaiting_confirmation' | 'confirmed' | 'cancelled';
+export type SharingSettlementStatus = 'requested' | 'awaiting_confirmation' | 'confirmed' | 'cancelled';
 export type SharingClosureStatus = 'pending' | 'suspended' | 'completed' | 'cancelled';
 export type SharingRemainderPolicy = 'carry' | 'waive';
 export type SharingZeroIncomePolicy = 'reimburse' | 'exclude';
@@ -155,6 +155,10 @@ export interface SharingTransferWrite {
   from_account_public_id: string
   amount: number
   transferred_on: string // Date of transfer
+}
+
+export interface SharingTransferAcceptWrite {
+  to_account_public_id: string
 }
 
 export interface SharingClosureWrite {
@@ -325,8 +329,8 @@ export const userSharingGroupDeclareTransferRequest = (publicId: string, closure
 }
 
 // Accept user transfer
-export const userSharingGroupAcceptTransferRequest = (publicId: string, closurePublicId: string, transferPublicId: string): Promise<AxiosResponse<SharingGroupOut | void>> => {
-  return api.post<SharingGroupOut | void>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/transfers/${transferPublicId}/accept`)
+export const userSharingGroupAcceptTransferRequest = (publicId: string, closurePublicId: string, transferPublicId: string, payload: SharingTransferAcceptWrite): Promise<AxiosResponse<SharingGroupOut | void>> => {
+  return api.post<SharingGroupOut | void>(`/api/sharing/groups/${publicId}/closures/${closurePublicId}/transfers/${transferPublicId}/accept`, payload)
 }
 
 // Withdraw user transfer

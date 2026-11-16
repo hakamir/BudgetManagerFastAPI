@@ -2,7 +2,12 @@
 import {computed, nextTick, onMounted, ref, watch, watchEffect} from "vue";
 import {ArrowLeft, ChevronLeft, ChevronRight} from "@lucide/vue";
 import {useSharingStore} from "@stores/sharing.ts";
-import type {SharingGroupOut, SharingPeriodOut} from "@api/sharing.ts";
+import type {
+  SharingClosureOut,
+  SharingClosureWrite,
+  SharingGroupOut,
+  SharingPeriodOut, SharingSuggestedTransferOut, SharingTransferOut, SharingTransferWrite,
+} from "@api/sharing.ts";
 import type {SharingMemberOut} from "@api/sharing.ts";
 import {useRouter} from "vue-router";
 import {getLocale} from "@utils/locale.ts";
@@ -21,6 +26,17 @@ import SharingGroupIncomeAllocationsModal
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupIncomeAllocationsModal.vue";
 import SharingGroupTerms
   from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupTerms.vue";
+import SharingGroupCreateClosureModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupCreateClosureModal.vue";
+import SharingGroupClosureSection
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupClosureSection.vue";
+import SlidingTabs, {type SlidingTabItem} from "@components/inputs/SlidingTabs.vue";
+import SharingGroupDeclareTransferModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupDeclareTransferModal.vue";
+import SharingGroupAcceptTransferModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupAcceptTransferModal.vue";
+import SharingGroupConfirmClosureModal
+  from "@views/dashboard/shared/components/sharingGroupDetails/components/SharingGroupConfirmClosureModal.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -29,10 +45,10 @@ const sharingStore = useSharingStore();
 const router = useRouter();
 
 onMounted(async () => {
-  if (!sharingStore.sharingGroups.some(g => g.public_id === props.id)) {
-    await sharingStore.fetchSharingGroups();
-  }
-});
+  if (!sharingStore.sharingGroups.some(g => g.public_id === props.id))
+    await sharingStore.fetchSharingGroups()
+  await sharingStore.fetchClosures(props.id)
+})
 
 // Extract group info from id
 const group = computed(
@@ -166,8 +182,6 @@ const statusLabel = (status: string) => {
       return "Open";
     case "closed":
       return "Closed";
-    case "settled":
-      return "Settled";
     default:
       return status;
   }
@@ -179,8 +193,6 @@ const statusClass = (status: string) => {
       return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
     case "closed":
       return "bg-amber-500/10 text-amber-400 border-amber-500/20";
-    case "settled":
-      return "bg-zinc-500/10 text-zinc-400 border-zinc-500/20";
     default:
       return "bg-white/5 text-zinc-400 border-white/10";
   }
@@ -216,6 +228,7 @@ const handleLinkTransactions = async (publicIds: string[]) => {
   await sharingStore.linkTransactions(group.value.public_id, publicIds)
   await sharingStore.fetchSharingGroups();
   await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+  await sharingStore.fetchClosures(group.value.public_id)
 }
 
 const handleUnlinkTransactions = async (publicIds: string[]) => {
@@ -223,6 +236,7 @@ const handleUnlinkTransactions = async (publicIds: string[]) => {
   await sharingStore.unlinkTransactions(group.value.public_id, publicIds)
   await sharingStore.fetchSharingGroups();
   await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value!, 15, true)
+  await sharingStore.fetchClosures(group.value.public_id)
 }
 
 const isLinkAllocationModalOpen = ref(false);
@@ -244,13 +258,166 @@ const handleSaveAllocation = async (transactionPublicId: string, amount: string)
   if (!group.value) return;
   await sharingStore.updateIncomeAllocation(group.value.public_id, transactionPublicId, {amount})
   await refreshAllocations()
+  await sharingStore.fetchClosures(group.value.public_id)
 }
 
 const handleRemoveAllocation = async (transactionPublicId: string) => {
   if (!group.value) return;
   await sharingStore.removeIncomeAllocation(group.value.public_id, transactionPublicId)
   await refreshAllocations()
+  await sharingStore.fetchClosures(group.value.public_id)
 }
+
+
+const handleCreateClosureOpenModal = () => {
+  isCreateClosureModalOpen.value = true
+}
+
+const isCreateClosureModalOpen = ref(false)
+const isCreatingClosure = ref(false)
+
+const onCreateClosure = async (payload: SharingClosureWrite) => {
+  if (!group.value || isCreatingClosure.value) return
+
+  isCreatingClosure.value = true
+
+  try {
+    await sharingStore.createClosure(group.value.public_id, payload)
+    await sharingStore.fetchSharingGroups()
+    await sharingStore.fetchClosures(group.value.public_id)
+
+    if (selectedPeriod.value)
+      await sharingStore.fetchTransactionsFromPeriod(group.value.public_id, selectedPeriod.value, 15, true)
+
+    isCreateClosureModalOpen.value = false
+  } finally {
+    isCreatingClosure.value = false
+  }
+}
+
+const isResumingClosure = ref(false)
+
+const handleResumeClosure = async (closureId: string) => {
+  if (!group.value || isResumingClosure.value) return
+  isResumingClosure.value = true
+  try {
+    await sharingStore.resumeClosure(group.value.public_id, closureId)
+    await sharingStore.fetchClosures(group.value.public_id)
+  } finally {
+    isResumingClosure.value = false
+  }
+}
+
+const isCancelingClosure = ref(false)
+
+const handleCancelClosure = async (closureId: string) => {
+  if (!group.value || isCancelingClosure.value) return
+  isCancelingClosure.value = true
+  try {
+    await sharingStore.cancelClosure(group.value.public_id, closureId)
+    await sharingStore.fetchClosures(group.value.public_id)
+  } finally {
+    isCancelingClosure.value = false
+  }
+}
+
+const isOpenTransferCreateModalOpen = ref(false)
+const currentTransferCreate = ref<SharingSuggestedTransferOut | null>(null)
+const isCreatingTransfer = ref(false)
+
+const onOpenTransferCreateModal = (transfer: SharingSuggestedTransferOut) => {
+  isOpenTransferCreateModalOpen.value = true
+  currentTransferCreate.value = transfer
+}
+
+const handleTransferCreate = async (payload: SharingTransferWrite) => {
+  if (!selectedPeriod.value || !group.value) return
+  isCreatingTransfer.value = true
+  try {
+    await sharingStore.declareTransfer(
+        group.value.public_id,
+        sharingStore.closures[selectedPeriod.value.public_id].public_id,
+        payload
+    )
+    await sharingStore.fetchClosures(group.value.public_id)
+
+    isOpenTransferCreateModalOpen.value = false
+  } finally {
+    isCreatingTransfer.value = false
+  }
+}
+
+const isOpenTransferAcceptModalOpen = ref(false)
+const currentTransferAccept = ref<SharingTransferOut | null>(null)
+const isAcceptingTransfer = ref(false)
+
+const onOpenAcceptTransferModal = (transfer: SharingTransferOut) => {
+  isOpenTransferAcceptModalOpen.value = true
+  currentTransferAccept.value = transfer
+}
+
+const handleAcceptTransfer = async (accountId: string) => {
+  if (!selectedPeriod.value || !group.value || !currentTransferAccept.value) return
+
+  isAcceptingTransfer.value = true
+  try {
+    await sharingStore.acceptTransfer(
+        group.value.public_id,
+        sharingStore.closures[selectedPeriod.value.public_id].public_id,
+        currentTransferAccept.value.public_id,
+        {to_account_public_id: accountId}
+    )
+    await sharingStore.fetchClosures(group.value.public_id)
+    await sharingStore.fetchSharingGroups()
+
+    isOpenTransferAcceptModalOpen.value = false
+  } finally {
+    isAcceptingTransfer.value = false
+  }
+}
+
+const handleWithdrawTransfer = async (transferId: string) => {
+  if (!selectedPeriod.value || !group.value) return
+  await sharingStore.withdrawTransfer(
+      group.value.public_id,
+      sharingStore.closures[selectedPeriod.value.public_id].public_id,
+      transferId
+  )
+  await sharingStore.fetchClosures(group.value.public_id)
+  isOpenTransferCreateModalOpen.value = false
+}
+
+const isConfirmClosureModalOpen = ref(false)
+const isConfirmingClosure = ref(false)
+const currentClosure = ref<SharingClosureOut | null>(null)
+
+const onOpenConfirmClosureModal = () => {
+  if (!selectedPeriod.value || !group.value) return
+  currentClosure.value = sharingStore.closures[selectedPeriod.value.public_id]
+  isConfirmClosureModalOpen.value = true
+}
+
+const handleConfirmClosure = async () => {
+  if (!group.value || !currentClosure.value) return
+  try {
+    isConfirmingClosure.value = true
+    await sharingStore.confirmClosure(group.value.public_id, currentClosure.value.public_id)
+    await sharingStore.fetchSharingGroups()
+    await sharingStore.fetchClosures(group.value.public_id)
+    currentClosure.value = null
+  } finally {
+    isConfirmingClosure.value = false
+  }
+}
+
+type SharingContentTab = 'incomes' | 'expenses'
+
+const activeContentTab = ref<SharingContentTab>('expenses')
+
+const contentTabs: SlidingTabItem<SharingContentTab>[] = [
+  {id: 'incomes', label: 'Incomes'},
+  {id: 'expenses', label: 'Expenses'}
+]
 </script>
 
 <template>
@@ -282,7 +449,7 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
       <section class="flex min-w-0 flex-col gap-3">
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-            Périodes
+            Periods
           </h2>
 
           <div class="flex items-center gap-1">
@@ -331,6 +498,20 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
           No period available.
         </p>
       </section>
+
+      <SharingGroupClosureSection :group="group"
+                                  :periods="periods"
+                                  :selected-period="selectedPeriod"
+                                  :get-member="getMember"
+                                  :get-member-name="getMemberName"
+                                  :get-initials="getInitials"
+                                  @create="handleCreateClosureOpenModal"
+                                  @resume="handleResumeClosure"
+                                  @cancel="handleCancelClosure"
+                                  @withdrawTransfer="handleWithdrawTransfer"
+                                  @openTransferModal="onOpenTransferCreateModal"
+                                  @openTransferAcceptModal="onOpenAcceptTransferModal"
+                                  @openConfirmClosureModal="onOpenConfirmClosureModal"/>
 
       <template v-if="selectedPeriod">
         <!-- Selected period heading -->
@@ -395,22 +576,37 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
                            :get-member="getMember"
                            :get-member-name="getMemberName"
                            :get-initials="getInitials"/>
-        <div class="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
+
+        <!-- Mobile tabs -->
+        <div class="flex justify-center lg:hidden">
+          <SlidingTabs
+              v-model="activeContentTab"
+              :items="contentTabs"
+          />
+        </div>
+        <div class="flex min-h-0 flex-1 flex-col gap-4 lg:grid lg:grid-cols-2 lg:gap-6">
+
           <!-- Incomes allocated to the period -->
-          <SharingGroupIncomeAllocations :group="group"
-                                         :period="selectedPeriod"
-                                         :get-member="getMember"
-                                         :get-member-name="getMemberName"
-                                         :get-initials="getInitials"
-                                         @link="onLinkAllocations"/>
+          <SharingGroupIncomeAllocations
+              :group="group"
+              :period="selectedPeriod"
+              :get-member="getMember"
+              :get-member-name="getMemberName"
+              :get-initials="getInitials"
+              @link="onLinkAllocations"
+              :class="{ 'hidden lg:flex': activeContentTab !== 'incomes' }"
+          />
 
           <!-- Expenses -->
-          <SharingGroupExpenses :group="group"
-                                :period="selectedPeriod"
-                                :get-member="getMember"
-                                :get-member-name="getMemberName"
-                                :get-initials="getInitials"
-                                @link="onLinkTransactions"/>
+          <SharingGroupExpenses
+              :group="group"
+              :period="selectedPeriod"
+              :get-member="getMember"
+              :get-member-name="getMemberName"
+              :get-initials="getInitials"
+              @link="onLinkTransactions"
+              :class="{ 'hidden lg:flex': activeContentTab !== 'expenses' }"
+          />
         </div>
       </template>
     </template>
@@ -418,6 +614,7 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
     <p v-else class="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
       Loading group...
     </p>
+    <!-- Modals -->
     <SharingGroupIncomeAllocationsModal v-model="isLinkAllocationModalOpen"
                                         :group="group"
                                         @save="handleSaveAllocation"
@@ -431,6 +628,35 @@ const handleRemoveAllocation = async (transactionPublicId: string) => {
                                    v-model="isDeletePeriodModalOpen"
                                    :period="selectedPeriodToDelete"
                                    @delete="onDeletePeriod"/>
-
+    <SharingGroupCreateClosureModal v-if="isCreateClosureModalOpen && group"
+                                    v-model="isCreateClosureModalOpen"
+                                    :submitting="isCreatingClosure"
+                                    :group="group"
+                                    :periods="periods"
+                                    :format-period="formatPeriod"
+                                    @create="onCreateClosure"/>
+    <SharingGroupDeclareTransferModal v-if="isOpenTransferCreateModalOpen && group"
+                                      v-model="isOpenTransferCreateModalOpen"
+                                      :submitting="isCreatingTransfer"
+                                      :group="group"
+                                      :currentTransfer="currentTransferCreate"
+                                      @create="handleTransferCreate"/>
+    <SharingGroupAcceptTransferModal v-if="isOpenTransferAcceptModalOpen"
+                                     v-model="isOpenTransferAcceptModalOpen"
+                                     :submitting="isAcceptingTransfer"
+                                     :get-member="getMember"
+                                     :get-member-name="getMemberName"
+                                     :get-initials="getInitials"
+                                     :transfer="currentTransferAccept"
+                                     @accept="handleAcceptTransfer"/>
+    <SharingGroupConfirmClosureModal v-if="isConfirmClosureModalOpen && currentClosure && group"
+                                     v-model="isConfirmClosureModalOpen"
+                                     :submitting="isConfirmingClosure"
+                                     :group="group"
+                                     :closure="currentClosure"
+                                     :get-member="getMember"
+                                     :get-member-name="getMemberName"
+                                     :get-initials="getInitials"
+                                     @confirm="handleConfirmClosure"/>
   </div>
 </template>

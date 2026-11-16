@@ -1,6 +1,7 @@
 import {defineStore} from "pinia";
 import {ref} from "vue";
 import {
+  type SharingClosureOut,
   type SharingClosureWrite,
   type SharingGroupOut,
   type SharingGroupWrite, type SharingIncomeAllocationOut,
@@ -9,7 +10,8 @@ import {
   type SharingInviteWrite,
   type SharingPeriodOut,
   type SharingTermsVoteWrite,
-  type SharingTermsWrite, type SharingTransferWrite, userSharingGroupAcceptTransferRequest,
+  type SharingTermsWrite,
+  type SharingTransferAcceptWrite, type SharingTransferWrite, userSharingGroupAcceptTransferRequest,
   userSharingGroupCancelClosureRequest,
   userSharingGroupCancelLeaveRequest, userSharingGroupConfirmClosureRequest, userSharingGroupCreateClosureRequest,
   userSharingGroupCreateFuturePeriodsRequest,
@@ -51,6 +53,7 @@ export const useSharingStore = defineStore("sharing", () => {
   const sharingGroups = ref<SharingGroupOut[]>([]);
   const periodTransactions = ref<Record<string, PeriodTransactions>>({});
   const periodAllocations = ref<Record<string, PeriodAllocations>>({});
+  const closures = ref<Record<string, SharingClosureOut>>({});
 
   const loading = ref(false)
 
@@ -280,9 +283,18 @@ export const useSharingStore = defineStore("sharing", () => {
     await userSharingGroupCreateClosureRequest(groupPublicId, payload)
   }
 
-  const listClosures = async (groupPublicId: string) => {
-    return await userSharingGroupListClosuresRequest(groupPublicId);
-  }
+  const fetchClosures = async (groupPublicId: string) => {
+    const res = await userSharingGroupListClosuresRequest(groupPublicId);
+
+    closures.value = Object.fromEntries(
+      res.data.flatMap((closure) =>
+        closure.period_public_ids.map((periodPublicId) => [
+          periodPublicId,
+          closure,
+        ]),
+      ),
+    );
+  };
 
   const confirmClosure = async (groupPublicId: string, closurePublicId: string) => {
     await userSharingGroupConfirmClosureRequest(groupPublicId, closurePublicId);
@@ -296,8 +308,8 @@ export const useSharingStore = defineStore("sharing", () => {
     await userSharingGroupDeclareTransferRequest(groupPublicId, closurePublicId, payload);
   }
 
-  const acceptTransfer = async (groupPublicId: string, closurePublicId: string, transferPublicId: string) => {
-    await userSharingGroupAcceptTransferRequest(groupPublicId, closurePublicId, transferPublicId);
+  const acceptTransfer = async (groupPublicId: string, closurePublicId: string, transferPublicId: string, payload: SharingTransferAcceptWrite) => {
+    await userSharingGroupAcceptTransferRequest(groupPublicId, closurePublicId, transferPublicId, payload);
   }
 
   const withdrawTransfer = async (groupPublicId: string, closurePublicId: string, transferPublicId: string) => {
@@ -320,38 +332,55 @@ export const useSharingStore = defineStore("sharing", () => {
     sharingGroups,
     periodTransactions,
     periodAllocations,
+    closures,
     isOwner,
+
+    // Groups
     fetchSharingGroups,
     fetchSharingGroup,
     createSharingGroups,
     deleteSharingGroup,
+
+    // Invitation
     inviteNewMemberToGroup,
     respondToInvitation,
     isInvited,
+
+    // Terms
     proposeSharingTerms,
+    voteSharingTerms,
+
+    // Income allocations
     removeIncomeAllocation,
     updateIncomeAllocation,
-    voteSharingTerms,
     listIncomeAllocations,
-    fetchTransactionsFromPeriod,
+
+    // Transactions (expenses)
     fetchCurrentPeriodTransactions,
-    getCurrentPeriod,
+    fetchTransactionsFromPeriod,
+    getPeriodTransactions,
     isPeriodTransactionLoading,
     hasPeriodTransactions,
-    getPeriodTransactions,
     linkTransactions,
     unlinkTransactions,
     linkedTransactions,
+
+    // Periods
+    getCurrentPeriod,
     addNewPeriod,
     deletePeriod,
+
+    // Closures
     createClosure,
-    listClosures,
+    fetchClosures,
     confirmClosure,
     cancelClosure,
     declareTransfer,
     acceptTransfer,
     withdrawTransfer,
     resumeClosure,
+
+    // Leave group
     requestLeaveGroup,
     cancelLeaveGroup,
   };
