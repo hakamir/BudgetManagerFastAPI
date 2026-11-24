@@ -10,6 +10,7 @@ import {
   userProfileRequest
 } from "@api/user.ts";
 import {defineStore} from "pinia";
+import {setLocale} from "@/i18n";
 
 
 export const useUserStore = defineStore('user', () => {
@@ -22,6 +23,7 @@ export const useUserStore = defineStore('user', () => {
       isLoadingUser.value = true
       const res = await userProfileRequest()
       user.value = res.data
+      setLocale(res.data.profile.locale)
     } finally {
       isLoadingUser.value = false
     }
@@ -32,7 +34,7 @@ export const useUserStore = defineStore('user', () => {
       error.value = null
       const res = await updateUserProfileRequest(profile)
       user.value = res.data
-
+      setLocale(res.data.profile.locale)
       return true
     } catch {
       error.value = "Unable to update profile"
