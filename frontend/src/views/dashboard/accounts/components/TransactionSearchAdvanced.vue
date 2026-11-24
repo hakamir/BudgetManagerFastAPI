@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from "vue"
+import {useI18n} from 'vue-i18n'
 import { ChevronDown } from "@lucide/vue"
 import type { SearchPrefix } from "@composables/useTokenSearchInput.ts"
 
@@ -7,17 +8,38 @@ const emit = defineEmits<{
   apply: [field: SearchPrefix, value: string]
 }>()
 
+const { t } = useI18n()
+
 const values = reactive<Record<SearchPrefix, string>>({
   label: "", description: "", category: "", group: "", amount: "", date: "",
 })
 
 const fields: { field: SearchPrefix; label: string; placeholder: string }[] = [
-  { field: "label", label: "Label", placeholder: "e.g. Courses" },
-  { field: "category", label: "Category", placeholder: "e.g. Groceries" },
-  { field: "group", label: "Category group", placeholder: "e.g. Food" },
-  { field: "description", label: "Description", placeholder: "e.g. Weekly shop" },
-  { field: "amount", label: "Amount", placeholder: "e.g. 42.50" },
-  { field: "date", label: "Date", placeholder: "e.g. 2026, 2026-08, 2026-08-15" },
+  {
+    field: "label",
+    label: t('dashboard.layout.topbar.searchbar.advanced.label.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.label.placeholder')
+  },
+  { field: "category",
+    label: t('dashboard.layout.topbar.searchbar.advanced.category.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.category.placeholder')
+  },
+  { field: "group",
+    label: t('dashboard.layout.topbar.searchbar.advanced.categorygroup.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.categorygroup.placeholder')
+  },
+  { field: "description",
+    label: t('dashboard.layout.topbar.searchbar.advanced.description.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.description.placeholder')
+  },
+  { field: "amount",
+    label: t('dashboard.layout.topbar.searchbar.advanced.amount.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.amount.placeholder')
+  },
+  { field: "date",
+    label: t('dashboard.layout.topbar.searchbar.advanced.date.title'),
+    placeholder: t('dashboard.layout.topbar.searchbar.advanced.date.placeholder')
+  },
 ]
 
 const advancedOpen = ref(false)
@@ -34,7 +56,7 @@ const apply = (field: SearchPrefix) => {
   <div class="space-y-3">
     <!-- Desktop title -->
     <p class="hidden lg:block px-1 text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
-      Advanced search
+      {{ t('dashboard.layout.topbar.searchbar.advanced.title') }}
     </p>
 
     <!-- Mobile toggle -->
@@ -45,7 +67,7 @@ const apply = (field: SearchPrefix) => {
                text-xs font-medium text-zinc-500 dark:text-zinc-400
                uppercase tracking-wide"
     >
-      <span>Advanced search</span>
+      <span>{{ t('dashboard.layout.topbar.searchbar.advanced.title') }}</span>
 
       <ChevronDown
           :size="15"
@@ -91,7 +113,7 @@ const apply = (field: SearchPrefix) => {
                      disabled:opacity-30 disabled:hover:bg-transparent
                      transition-colors duration-150"
           >
-            Add
+            {{ t('dashboard.layout.topbar.searchbar.advanced.addButton') }}
           </button>
         </div>
       </div>

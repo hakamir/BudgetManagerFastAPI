@@ -1,7 +1,7 @@
 <script setup lang="ts">
-
 import UserMenu from "@views/dashboard/components/UserMenu.vue";
 import {onMounted, ref} from "vue";
+import {useI18n} from 'vue-i18n'
 import type {TransactionCreate} from "@api/transaction.ts";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
 import TransactionCreateModal from "@views/dashboard/accounts/components/TransactionCreateModal.vue";
@@ -10,6 +10,8 @@ import {useTransactionStore} from "@stores/transaction.ts";
 import TransactionSearchBar from "@views/dashboard/accounts/components/TransactionSearchBar.vue";
 
 defineEmits<{ 'toggle-sidebar': [] }>()
+
+const { t } = useI18n()
 
 const showTransactionCreateModal = ref(false);
 const categories = ref<CategoryGroupsWithCategoriesByTransactionType>();
@@ -56,7 +58,7 @@ const createTransactions = (transactions: TransactionCreate[]) => {
     <div class="flex items-center gap-4">
       <button @click="openTransactionCreateModal()"
               class="hidden sm:block text-sm font-medium text-white bg-royalblue-500 hover:bg-royalblue-600 px-4 py-2 rounded-full transition-colors duration-200">
-        + Add transaction
+        {{ t('dashboard.layout.topbar.addButton') }}
       </button>
       <UserMenu/>
     </div>

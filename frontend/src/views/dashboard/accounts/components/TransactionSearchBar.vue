@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {onBeforeUnmount, ref, watch} from "vue"
+import {useI18n} from 'vue-i18n'
 import {useTransactionSearchStore} from "@stores/transactionSearch.ts"
 import {useTokenSearchInput, type SearchPrefix} from "@composables/useTokenSearchInput.ts"
 import type {TransactionSearchItem} from "@api/transaction.ts"
@@ -9,6 +10,8 @@ import TransactionSearchAdvanced from "@views/dashboard/accounts/components/Tran
 const emit = defineEmits<{
   select: [item: TransactionSearchItem]
 }>()
+
+const { t } = useI18n()
 
 const searchStore = useTransactionSearchStore()
 const {editorRef, rawValue, isEmpty, onInput, onKeydown, onPaste, insertToken, clear, focusEditor} =
@@ -81,7 +84,7 @@ onBeforeUnmount(() => {
       </svg>
 
       <div ref="editorRef" contenteditable="true" role="searchbox" aria-label="Search transactions"
-           data-placeholder="Search transactions..."
+           :data-placeholder="t('dashboard.layout.topbar.searchbar.placeholder')"
            @input="onInput" @keydown="onKeydownGlobal" @paste="onPaste" @focus="onFocus"
            class="w-full pl-9 pr-8 py-2.5 bg-zinc-100 dark:bg-white/5 text-zinc-900 dark:text-white
                   border border-transparent rounded-xl focus:outline-none focus:ring-2

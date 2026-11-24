@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import {useI18n} from 'vue-i18n'
 import type { TransactionSearchItem } from "@api/transaction.ts"
 import { SEARCH_MATCH_BADGE } from "@utils/searchMatchBadges.ts"
 import { getLocale } from "@utils/locale.ts"
@@ -17,6 +18,8 @@ const emit = defineEmits<{
   select: [item: TransactionSearchItem]
   loadMore: []
 }>()
+
+const { t } = useI18n()
 
 const isInitial = computed(() => !props.query.trim())
 const isNoResults = computed(() => props.hasSearched && props.results.length === 0 && !props.isSearching)
@@ -52,7 +55,7 @@ const formatAmount = (amount: number, currency: string) =>
 <template>
   <div class="flex flex-col min-h-0 sm:h-full">
     <p class="px-1 pb-2 text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
-      Results
+      {{ t('dashboard.layout.topbar.searchbar.results.title') }}
       <span v-if="hasSearched && total > 0" class="normal-case font-normal text-zinc-400 dark:text-zinc-500">
         · {{ total }}
       </span>
@@ -66,9 +69,9 @@ const formatAmount = (amount: number, currency: string) =>
           <circle cx="11" cy="11" r="7"/>
           <line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
-        <p class="text-sm text-zinc-500 dark:text-zinc-400">Start typing to search your transactions.</p>
+        <p class="text-sm text-zinc-500 dark:text-zinc-400">{{t('dashboard.layout.topbar.searchbar.results.tip')}}</p>
         <p class="text-xs text-zinc-400 dark:text-zinc-500 max-w-55">
-          Separate multiple criteria with commas, e.g. <span class="font-medium">Courses, 2026-08</span>.
+          {{t('dashboard.layout.topbar.searchbar.results.tip2')}}
         </p>
       </div>
 

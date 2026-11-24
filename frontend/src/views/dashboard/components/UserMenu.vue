@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import {ref, onMounted, onUnmounted, computed} from 'vue'
+import {useI18n} from 'vue-i18n'
 import {useRouter} from 'vue-router'
 import {useAuthStore} from '@/stores/auth'
 import {useUserStore} from '@/stores/user'
 import UserAvatar from "@views/dashboard/settings/components/UserAvatar.vue";
+
+const { t } = useI18n()
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -75,7 +78,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             @click="close"
             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
         >
-          Account settings
+          {{ t('dashboard.layout.userMenu.settings') }}
         </RouterLink>
 
         <RouterLink
@@ -83,7 +86,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             @click="close"
             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors duration-150"
         >
-          Shared budgets
+          {{ t('dashboard.layout.userMenu.shared') }}
         </RouterLink>
 
         <div class="h-px bg-zinc-100 dark:bg-white/5 my-1"/>
@@ -92,7 +95,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             @click="handleLogout"
             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors duration-150 text-left"
         >
-          Log out
+          {{ t('dashboard.layout.userMenu.logout') }}
         </button>
       </div>
     </Transition>

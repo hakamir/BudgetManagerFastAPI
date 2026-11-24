@@ -1,13 +1,17 @@
 <script setup lang="ts">
+import {useI18n} from 'vue-i18n'
+
 defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
+const { t } = useI18n()
+
 const navItems = [
-  { label: 'Overview', to: '/dashboard/overview', color: 'bg-royalblue-500' },
-  { label: 'Accounts', to: '/dashboard/accounts', color: 'bg-mediumpurple-400' },
-  { label: 'Recurring', to: '/dashboard/recurring', color: 'bg-emerald-400' },
-  { label: 'Shared budgets', to: '/dashboard/shared', color: 'bg-dodgerblue-400' },
-  { label: 'Settings', to: '/dashboard/settings', color: 'bg-rose-400' },
+  { label: 'dashboard.layout.sidebar.overview', to: '/dashboard/overview', color: 'bg-royalblue-500' },
+  { label: 'dashboard.layout.sidebar.accounts', to: '/dashboard/accounts', color: 'bg-mediumpurple-400' },
+  { label: 'dashboard.layout.sidebar.recurring', to: '/dashboard/recurring', color: 'bg-emerald-400' },
+  { label: 'dashboard.layout.sidebar.shared', to: '/dashboard/shared', color: 'bg-dodgerblue-400' },
+  { label: 'dashboard.layout.sidebar.settings', to: '/dashboard/settings', color: 'bg-rose-400' },
 ]
 </script>
 
@@ -27,8 +31,8 @@ const navItems = [
   >
     <div class="flex items-center justify-between px-3 pb-6">
       <div class="flex items-center gap-2">
-        <img src="@/assets/logo.min.svg" alt="logo" class="w-8 h-8" />
-        <span class="font-display font-medium text-zinc-900 dark:text-white">Budget Manager</span>
+        <img src="@/assets/logo.min.svg" :alt="t('common.app.altLogo')" class="w-8 h-8" />
+        <span class="font-display font-medium text-zinc-900 dark:text-white">{{ t('common.app.title') }}</span>
       </div>
       <button class="lg:hidden text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white p-1" @click="emit('close')">
         ✕
@@ -44,7 +48,7 @@ const navItems = [
       @click="emit('close')"
     >
       <span class="w-1.5 h-1.5 rounded-full" :class="item.color" />
-      {{ item.label }}
+      {{ t(item.label) }}
     </RouterLink>
   </aside>
 </template>
