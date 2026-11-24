@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed} from "vue";
+import {useI18n} from "vue-i18n";
 import {ArrowDownRight, ArrowUpRight, Wallet} from "@lucide/vue";
 import type {AnalyticsPeriod, DashboardOverview} from "@api/analytics.ts";
 import {formatMoney, formatPercentage} from "@utils/format.ts";
@@ -9,6 +10,8 @@ const props = defineProps<{
     period: AnalyticsPeriod;
 }>();
 
+const { t } = useI18n();
+
 const balanceClass = computed(() => {
     if (props.overview.balance > 0) return "text-emerald-500 dark:text-emerald-400";
     if (props.overview.balance < 0) return "text-rose-500 dark:text-rose-400";
@@ -16,9 +19,9 @@ const balanceClass = computed(() => {
 });
 
 const balanceLabel = computed(() => {
-    if (props.overview.balance > 0) return "Positive balance";
-    if (props.overview.balance < 0) return "Negative balance";
-    return "Balanced";
+    if (props.overview.balance > 0) return t("dashboard.overview.balanceCard.balance.positive");
+    if (props.overview.balance < 0) return t("dashboard.overview.balanceCard.balance.negative");
+    return t("dashboard.overview.balanceCard.balance.equal");
 });
 
 const formatPeriod = (date: string) =>
@@ -31,7 +34,7 @@ const formatPeriod = (date: string) =>
 // Petite ligne "Avg X • Median Y" sous chaque bloc, uniquement si
 // les données existent (median_transaction peut être null).
 const formatStatLine = (summary: DashboardOverview["income"]) => {
-    const parts = [`Avg ${formatMoney(summary.average_transaction)}`];
+    const parts = [`${t('common.financial.average', 2)} ${formatMoney(summary.average_transaction)}`];
 
     if (summary.median_transaction !== null) {
         parts.push(`Median ${formatMoney(summary.median_transaction)}`);
@@ -59,7 +62,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
 
                 <div class="flex flex-col">
                     <span class="text-sm text-zinc-500 dark:text-zinc-400">
-                        Financial overview
+                        {{ t("dashboard.overview.balanceCard.title") }}
                     </span>
 
                     <span class="text-xs text-zinc-400 dark:text-zinc-500">
@@ -84,7 +87,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
 
         <div class="flex flex-col gap-1">
             <span class="text-xs uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                Balance
+                {{ t("common.financial.balance") }}
             </span>
 
             <span
@@ -102,7 +105,9 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
                        bg-zinc-50/70 dark:bg-white/2.5 p-4"
             >
                 <div class="flex items-center justify-between mb-3">
-                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Income</span>
+                    <span class="text-xs text-zinc-500 dark:text-zinc-400">
+                      {{ t("common.financial.income", 2) }}
+                    </span>
                     <ArrowUpRight :size="16" class="text-emerald-500 dark:text-emerald-400"/>
                 </div>
 
@@ -126,8 +131,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
                 </div>
 
                 <span class="mt-1 block text-xs text-zinc-400 dark:text-zinc-500">
-                    {{ overview.income.transaction_count }}
-                    transaction{{ overview.income.transaction_count > 1 ? "s" : "" }}
+                    {{ t("dashboard.overview.balanceCard.transactionCount", {count: overview.income.transaction_count}) }}
                     <template v-if="overview.income.transaction_count > 0">
                         · {{ formatStatLine(overview.income) }}
                     </template>
@@ -140,7 +144,9 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
                        bg-zinc-50/70 dark:bg-white/2.5 p-4"
             >
                 <div class="flex items-center justify-between mb-3">
-                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Expenses</span>
+                    <span class="text-xs text-zinc-500 dark:text-zinc-400">
+                      {{ t("common.financial.expense", 2) }}
+                    </span>
                     <ArrowDownRight :size="16" class="text-rose-500 dark:text-rose-400"/>
                 </div>
 
@@ -164,8 +170,9 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
                 </div>
 
                 <span class="mt-1 block text-xs text-zinc-400 dark:text-zinc-500">
-                    {{ overview.expenses.transaction_count }}
-                    transaction{{ overview.expenses.transaction_count > 1 ? "s" : "" }}
+                  {{
+                    t("dashboard.overview.balanceCard.transactionCount", {count: overview.expenses.transaction_count})
+                  }}
                     <template v-if="overview.expenses.transaction_count > 0">
                         · {{ formatStatLine(overview.expenses) }}
                     </template>

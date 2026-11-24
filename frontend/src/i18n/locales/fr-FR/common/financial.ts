@@ -1,0 +1,15 @@
+export default {
+  income: "Revenu | Revenus",
+  expense: "Dépense | Dépenses",
+  spending: "Dépenses",
+  balance: "Solde",
+  transfer: "Virement",
+  transaction: "Transaction",
+  amount: "Montant",
+  currency: "Devise",
+  debit: "Débit",
+  credit: "Crédit",
+  total: "Total",
+  net: "Net",
+  average: "Moyenne | moy",
+}

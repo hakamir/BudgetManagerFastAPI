@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from "vue";
+import {useI18n} from "vue-i18n";
 import {CalendarDays, ChevronDown, ChevronRight, ChevronUp} from "@lucide/vue";
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition";
 import {getMonthLabels, formatDisplayMonth} from "@composables/calendar/calendarLocale";
@@ -26,6 +27,8 @@ const emit = defineEmits<{
   "update:bookedTo": [value: string | null];
   "change": [payload: { bookedFrom: string; bookedTo: string }];
 }>();
+
+const {t} = useI18n();
 
 const locale = computed(() => props.locale ?? getLocale());
 
@@ -101,7 +104,7 @@ type Preset = {
 const presets: Preset[] = [
   {
     id: "this-month",
-    label: "This month",
+    label: t("common.date.period.month.current"),
     range: () => {
       const now = new Date();
       return {
@@ -112,7 +115,7 @@ const presets: Preset[] = [
   },
   {
     id: "last-month",
-    label: "Last month",
+    label: t("common.date.period.month.previous"),
     range: () => {
       const date = addMonths(new Date(), -1);
       return {
@@ -123,7 +126,7 @@ const presets: Preset[] = [
   },
   {
     id: "last-3",
-    label: "Last 3 months",
+    label: t("common.date.period.month.lastThree"),
     range: () => {
       const now = new Date();
       return {
@@ -134,7 +137,7 @@ const presets: Preset[] = [
   },
   {
     id: "last-6",
-    label: "Last 6 months",
+    label: t("common.date.period.month.lastSix"),
     range: () => {
       const now = new Date();
       return {
@@ -145,7 +148,7 @@ const presets: Preset[] = [
   },
   {
     id: "this-quarter",
-    label: "This quarter",
+    label: t("common.date.period.quarter.current"),
     range: () => {
       const now = new Date();
       return {
@@ -156,7 +159,7 @@ const presets: Preset[] = [
   },
   {
     id: "this-year",
-    label: "This year",
+    label: t("common.date.period.year.current"),
     range: () => {
       const now = new Date();
       return {from: startOfYear(now), to: endOfYear(now)};
@@ -164,7 +167,7 @@ const presets: Preset[] = [
   },
   {
     id: "last-year",
-    label: "Last year",
+    label: t("common.date.period.year.previous"),
     range: () => {
       const year = new Date().getFullYear() - 1;
       return {from: new Date(year, 0, 1), to: new Date(year, 11, 31)};
@@ -396,7 +399,7 @@ defineExpose({close});
                 !activePresetId && bookedFrom
                   ? 'bg-orange-100 dark:bg-orange-500/15 text-zinc-900 dark:text-white font-medium'
                   : 'text-zinc-700 dark:text-zinc-300 hover:bg-orange-100 dark:hover:bg-orange-500/15'">
-            Custom…
+            {{ t('common.date.period.custom') }}
             <ChevronRight :size="14" class="text-zinc-400"/>
           </button>
         </div>

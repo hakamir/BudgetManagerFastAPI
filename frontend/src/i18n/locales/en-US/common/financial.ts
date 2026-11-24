@@ -1,0 +1,15 @@
+export default {
+  income: "Income | Incomes",
+  expense: "Expense | Expenses",
+  spending: "Spending",
+  balance: "Balance",
+  transfer: "Transfer",
+  transaction: "Transaction",
+  amount: "Amount",
+  currency: "Currency",
+  debit: "Debit",
+  credit: "Credit",
+  total: "Total",
+  net: "Net",
+  average: "Average | avg",
+}

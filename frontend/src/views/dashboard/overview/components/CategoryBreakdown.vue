@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from "vue";
+import {useI18n} from "vue-i18n";
 import {ArrowDown, ArrowUp, ReceiptText, TrendingUp} from "@lucide/vue";
 import type {DashboardCategoryBreakdown} from "@api/analytics.ts";
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
@@ -15,6 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "select-category-group", categoryGroupPublicId: string): void;
 }>();
+
+const {t} = useI18n();
 
 type Tab = "expenses" | "income";
 type ViewMode = "list" | "pie";
@@ -39,7 +42,7 @@ const barColor = computed(() =>
         : "bg-emerald-500 dark:bg-emerald-400"
 );
 
-const centerCaption = computed(() => activeTab.value === "expenses" ? "Dépenses" : "Revenus");
+const centerCaption = computed(() => activeTab.value === "expenses" ? t("common.financial.expense", 2) : t("common.financial.income", 2));
 
 const toggleShowAll = () => showAll.value = !showAll.value;
 
@@ -65,10 +68,10 @@ const selectTab = (tab: Tab) => {
 
         <div class="flex flex-col">
           <span class="text-sm text-zinc-700 dark:text-zinc-200">
-            {{ activeTab === "expenses" ? "Spending" : "Income" }}
+            {{ activeTab === "expenses" ? t("common.financial.spending") : t("common.financial.income", 2) }}
           </span>
           <span class="text-xs text-zinc-400 dark:text-zinc-500">
-            By category group
+            {{ t("dashboard.overview.categoryBreakdown.subtitle") }}
           </span>
         </div>
       </div>
@@ -87,7 +90,7 @@ const selectTab = (tab: Tab) => {
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'"
             @click="selectTab('expenses')"
         >
-          Expenses
+          {{ t("common.financial.expense", 2) }}
         </button>
 
         <button
@@ -97,7 +100,7 @@ const selectTab = (tab: Tab) => {
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'"
             @click="selectTab('income')"
         >
-          Income
+          {{ t("common.financial.income", 2) }}
         </button>
       </div>
 
@@ -165,14 +168,16 @@ const selectTab = (tab: Tab) => {
                :class="trendClass(item.comparison.percentage_change, context)"
           >
             {{ formatPercentage(item.comparison.percentage_change) }}
-            <span class="text-zinc-400 dark:text-zinc-500 font-sans">vs previous period</span>
+            <span class="text-zinc-400 dark:text-zinc-500 font-sans">
+              {{ t("dashboard.overview.categoryBreakdown.previousPeriodCompare") }}
+            </span>
           </div>
         </div>
       </div>
 
       <div v-else class="flex flex-1 items-center justify-center py-8">
               <span class="text-sm text-zinc-400 dark:text-zinc-500">
-                  No {{ activeTab === "expenses" ? "expenses" : "income" }} for this period.
+                  {{ t("dashboard.overview.categoryBreakdown.noTransaction") }}
               </span>
       </div>
 
