@@ -1,4 +1,9 @@
 export default {
+  day: "Jour",
+  week: "Semaine",
+  month: "Mois",
+  year: "Année",
+
   period: {
     month: {
       current: "Ce mois",

@@ -4,7 +4,8 @@ export default {
   spending: "Spending",
   balance: "Balance",
   transfer: "Transfer",
-  transaction: "Transaction",
+  transaction: "Transaction | Transactions",
+  transactionCount: "1 transaction | {count} transactions",
   amount: "Amount",
   currency: "Currency",
   debit: "Debit",
@@ -12,4 +13,6 @@ export default {
   total: "Total",
   net: "Net",
   average: "Average | avg",
+  median: "Median",
+  category: "Category | Categories",
 }

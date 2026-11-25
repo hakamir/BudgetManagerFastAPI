@@ -13,7 +13,7 @@ defineProps<{
         class="rounded-xl border border-zinc-200/80 dark:border-white/10
                bg-zinc-50/70 dark:bg-white/2.5 p-4 flex flex-col gap-1.5"
     >
-        <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ label }}</span>
+        <span class="text-xs text-zinc-500 dark:text-zinc-400 lowercase">{{ label }}</span>
 
         <div class="flex items-baseline gap-2">
             <span class="font-mono text-lg font-medium tabular-nums text-zinc-900 dark:text-white">

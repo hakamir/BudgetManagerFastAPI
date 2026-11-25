@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, watch} from "vue";
+import {useI18n} from "vue-i18n";
 import {useRoute, useRouter} from "vue-router";
 import {ArrowLeft} from "@lucide/vue";
-
 import {useCategoryGroupAnalyticsStore} from "@stores/categoryGroupAnalytics.ts";
 import type {Granularity} from "@api/analytics.ts";
 import GranularityCalendar from "@components/calendar/GranularityCalendar.vue";
@@ -12,6 +12,9 @@ import CategoryDetailList from "@views/dashboard/overview/category-group/compone
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
 import type {CalendarRangeChangePayload} from "@composables/calendar/useCalendarRange.ts";
 import SlidingTabs, {type SlidingTabItem} from "@components/inputs/SlidingTabs.vue";
+import {getLocale} from "@utils/locale.ts";
+
+const {t} = useI18n();
 
 const route = useRoute();
 const router = useRouter();
@@ -34,10 +37,10 @@ const toggleCategory = (id: string) => {
 };
 
 const granularityOptions: SlidingTabItem<Granularity>[] = [
-  {id: "day", label: "Day"},
-  {id: "week", label: "Week"},
-  {id: "month", label: "Month"},
-  {id: "year", label: "Year"},
+  {id: "day", label: t("common.date.day")},
+  {id: "week", label: t("common.date.week")},
+  {id: "month", label: t("common.date.month")},
+  {id: "year", label: t("common.date.year")},
 ];
 
 const handleGranularityChange = async (value: Granularity) => {
@@ -69,7 +72,7 @@ watch(publicId, () => {
 const goBack = () => router.push({name: "dashboard-overview"});
 
 const formatPeriod = (date: string) =>
-    new Date(`${date}T00:00:00`).toLocaleDateString("en-US", {
+    new Date(`${date}T00:00:00`).toLocaleDateString(getLocale(), {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -78,13 +81,13 @@ const formatPeriod = (date: string) =>
 const periodStatsLabel = computed(() => {
   switch (store.granularity) {
     case "week":
-      return "per week";
+      return t("common.date.week");
     case "month":
-      return "per month";
+      return t("common.date.month");
     case "year":
-      return "per year";
+      return t("common.date.year");
     default:
-      return "per day";
+      return t("common.date.day");
   }
 });
 
@@ -105,12 +108,11 @@ watch(() => store.bookedTo, (v) => {
     <!-- Header -->
     <div class="flex flex-col lg:flex-row gap-12 sm:flex-row sm:items-center sm:justify-start">
       <div class="flex items-center gap-3">
-        <button
-            type="button"
-            class="flex size-9 items-center justify-center rounded-xl border border-zinc-200
-                           dark:border-white/10 text-zinc-500 dark:text-zinc-400
-                           hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
-            @click="goBack"
+        <button type="button"
+                class="flex size-9 items-center justify-center rounded-xl border border-zinc-200
+                       dark:border-white/10 text-zinc-500 dark:text-zinc-400
+                       hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                @click="goBack"
         >
           <ArrowLeft :size="16"/>
         </button>
@@ -145,36 +147,35 @@ watch(() => store.bookedTo, (v) => {
       <!-- KPIs -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiStat
-            label="Total"
+            :label="`${t('common.financial.total')}`"
             :value="formatMoney(store.data.summary.total)"
-            :hint="`${store.data.summary.transaction_count} transaction${store.data.summary.transaction_count > 1 ? 's' : ''}`"
+            :hint="`${t('common.financial.transactionCount', { count: store.data.summary.transaction_count })}`"
             :trend="store.data.comparison ? formatPercentage(store.data.comparison.percentage_change) : undefined"
             :trend-class="store.data.comparison ? trendClass(store.data.comparison.percentage_change, context === 'expenses' ? 'negative_is_good' : 'positive_is_good') : undefined"
         />
 
         <KpiStat
-            label="Avg / transaction"
+            :label="`${t('dashboard.overview.categoryGroups.kpi.avgTransaction')}`"
             :value="formatMoney(store.data.summary.average_transaction)"
-            :hint="store.data.summary.median_transaction !== null ? `Median ${formatMoney(store.data.summary.median_transaction)}` : undefined"
+            :hint="store.data.summary.median_transaction !== null ? `${t('common.financial.median')} ${formatMoney(store.data.summary.median_transaction)}` : undefined"
         />
 
         <KpiStat
-            :label="`Avg ${periodStatsLabel}`"
+            :label="`${t('dashboard.overview.categoryGroups.kpi.averagePer')} ${periodStatsLabel}`"
             :value="formatMoney(store.data.summary.period_stats.average_period)"
-            :hint="store.data.summary.period_stats.median_period !== null ? `Median ${formatMoney(store.data.summary.period_stats.median_period)}` : undefined"
+            :hint="store.data.summary.period_stats.median_period !== null ? `${t('common.financial.median')} ${formatMoney(store.data.summary.period_stats.median_period)}` : undefined"
         />
 
         <KpiStat
-            :label="`Range ${periodStatsLabel}`"
+            :label="`${t('dashboard.overview.categoryGroups.kpi.rangePer')} ${periodStatsLabel}`"
             :value="`${formatMoney(store.data.summary.period_stats.minimum_period)} – ${formatMoney(store.data.summary.period_stats.maximum_period)}`"
         />
       </div>
 
       <!-- Chart + breakdown -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div
-            class="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-white/10
-                           bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6"
+        <div class="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-white/10
+                   bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6"
         >
           <CategoryGroupChart
               :data="store.data"
@@ -182,15 +183,14 @@ watch(() => store.bookedTo, (v) => {
           />
         </div>
 
-        <div
-            class="lg:col-span-1 rounded-2xl border border-zinc-200 dark:border-white/10
-                           bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-4"
+        <div class="lg:col-span-1 rounded-2xl border border-zinc-200 dark:border-white/10
+                   bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xl shadow-xl p-6 flex flex-col gap-4"
         >
           <div class="flex flex-col">
-            <span class="text-sm text-zinc-700 dark:text-zinc-200">Categories</span>
+            <span class="text-sm text-zinc-700 dark:text-zinc-200">{{ t('common.financial.category', 2) }}</span>
             <span class="text-xs text-zinc-400 dark:text-zinc-500">
-                            Tap a category to overlay its trend
-                        </span>
+              {{ t('dashboard.overview.categoryGroups.detailList.tip') }}
+            </span>
           </div>
 
           <CategoryDetailList
@@ -204,7 +204,7 @@ watch(() => store.bookedTo, (v) => {
     </template>
 
     <div v-else-if="store.loading" class="py-16 text-center text-sm text-zinc-400 dark:text-zinc-500">
-      Loading…
+      {{ t('common.app.loading') }}
     </div>
 
     <div v-else-if="store.error" class="py-16 text-center text-sm text-rose-500 dark:text-rose-400">

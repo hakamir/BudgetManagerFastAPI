@@ -131,7 +131,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
                 </div>
 
                 <span class="mt-1 block text-xs text-zinc-400 dark:text-zinc-500">
-                    {{ t("dashboard.overview.balanceCard.transactionCount", {count: overview.income.transaction_count}) }}
+                    {{ t("common.financial.transactionCount", {count: overview.income.transaction_count}) }}
                     <template v-if="overview.income.transaction_count > 0">
                         · {{ formatStatLine(overview.income) }}
                     </template>
@@ -171,7 +171,7 @@ const formatStatLine = (summary: DashboardOverview["income"]) => {
 
                 <span class="mt-1 block text-xs text-zinc-400 dark:text-zinc-500">
                   {{
-                    t("dashboard.overview.balanceCard.transactionCount", {count: overview.expenses.transaction_count})
+                    t("common.financial.transactionCount", {count: overview.expenses.transaction_count})
                   }}
                     <template v-if="overview.expenses.transaction_count > 0">
                         · {{ formatStatLine(overview.expenses) }}

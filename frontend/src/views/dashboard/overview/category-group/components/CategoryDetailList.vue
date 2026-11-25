@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed} from "vue";
+import {useI18n} from "vue-i18n";
 import type {CategoryDetail} from "@api/analytics.ts";
 import {colorForIndex} from "@utils/charts/palette.ts";
 import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
@@ -7,13 +8,14 @@ import {formatMoney, formatPercentage, trendClass} from "@utils/format.ts";
 const props = defineProps<{
   categories: CategoryDetail[];
   selectedCategoryIds: Set<string>;
-  // "expenses" -> une hausse est négative (rouge). "income" -> une hausse est positive (vert).
   context: "expenses" | "income";
 }>();
 
 const emit = defineEmits<{
   (e: "toggle", categoryPublicId: string): void;
 }>();
+
+const {t} = useI18n();
 
 const sorted = computed(() =>
     [...props.categories].map((cat, i) => ({cat, index: i})).sort((a, b) => b.cat.total - a.cat.total)
@@ -39,44 +41,41 @@ const trendContext = computed(() =>
     >
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-2">
-                    <span
-                        class="size-2.5 shrink-0 rounded-full"
-                        :style="{ backgroundColor: colorForIndex(index) }"
-                    />
+          <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: colorForIndex(index) }"/>
           <span class="min-w-0 truncate text-sm text-zinc-700 dark:text-zinc-300">
-                        {{ cat.category.name }}
-                    </span>
+            {{ cat.category.name }}
+          </span>
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-                    <span class="font-mono text-xs tabular-nums text-zinc-900 dark:text-white">
-                        {{ formatMoney(cat.total) }}
-                    </span>
+          <span class="font-mono text-xs tabular-nums text-zinc-900 dark:text-white">
+            {{ formatMoney(cat.total) }}
+          </span>
           <span class="font-mono text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
-                        {{ cat.percentage.toFixed(1) }} %
-                    </span>
+            {{ cat.percentage.toFixed(1) }} %
+          </span>
         </div>
       </div>
 
       <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/5">
-        <div
-            class="h-full rounded-full transition-all duration-500"
-            :style="{ width: `${Math.min(100, cat.percentage)}%`, backgroundColor: colorForIndex(index) }"
+        <div class="h-full rounded-full transition-all duration-500"
+             :style="{ width: `${Math.min(100, cat.percentage)}%`, backgroundColor: colorForIndex(index) }"
         />
       </div>
 
       <div
           class="mt-2 flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500">
-                <span>
-                    {{ cat.transaction_count }} tx · avg {{ formatMoney(cat.average_transaction) }}
-                </span>
+        <span>
+          {{ cat.transaction_count }} tx · {{
+            t("common.financial.average", 2)
+          }} {{ formatMoney(cat.average_transaction) }}
+        </span>
 
-        <span
-            v-if="cat.comparison && cat.comparison.percentage_change !== null"
-            :class="trendClass(cat.comparison.percentage_change, trendContext)"
+        <span v-if="cat.comparison && cat.comparison.percentage_change !== null"
+              :class="trendClass(cat.comparison.percentage_change, trendContext)"
         >
-                    {{ formatPercentage(cat.comparison.percentage_change) }} vs previous
-                </span>
+          {{ formatPercentage(cat.comparison.percentage_change) }} vs previous
+        </span>
       </div>
     </div>
   </div>

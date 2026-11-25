@@ -14,6 +14,7 @@ import MoneyInput from "@components/inputs/MoneyInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
 import useRecurringStore from "@stores/recurring.ts";
 import {Trash, TriangleAlert, CircleX} from "@lucide/vue"
+import {getLocale} from "@utils/locale.ts";
 
 type TransactionType = 'expense' | 'income' | 'transfer'
 type ViewMode = 'view' | 'edit' | 'confirm-delete' | 'link-recurring'
@@ -251,7 +252,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
                 : 'text-zinc-900 dark:text-white'"
           >
             {{ transaction.kind === 'income' ? '+' : '-' }}{{
-              Math.abs(transaction.amount).toLocaleString('en-US', {
+              Math.abs(transaction.amount).toLocaleString(getLocale(), {
                 style: 'currency',
                 currency: transaction.currency,
               })
@@ -264,7 +265,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             <span class="text-zinc-400">Date</span>
             <span class="text-zinc-700 dark:text-zinc-300">
               {{
-                new Date(transaction.booked_on).toLocaleDateString('fr-FR', {
+                new Date(transaction.booked_on).toLocaleDateString(getLocale(), {
                   day: 'numeric', month: 'long', year: 'numeric',
                 })
               }}

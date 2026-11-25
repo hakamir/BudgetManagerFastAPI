@@ -6,7 +6,6 @@ export default {
       negative: "Negative balance",
       equal: "Balanced",
     },
-    transactionCount: "1 transaction | {count} transactions",
   },
   addTransactionButton: "Add a Transaction",
   categoryBreakdown: {
@@ -22,6 +21,15 @@ export default {
       increase: "Largest increase",
       decrease: "Largest decrease",
     },
-
   },
+  categoryGroups: {
+    kpi: {
+      avgTransaction: "avg / transaction",
+      averagePer: "avg per",
+      rangePer: "range per",
+    },
+    detailList: {
+      tip: "Tap a category to overlay its trend",
+    }
+  }
 }
