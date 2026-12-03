@@ -3,6 +3,9 @@ export default {
   week: "Week",
   month: "Month",
   year: "Year",
+  date: "Date | Dates",
+  today: "Today",
+  yesterday: "Yesterday",
 
   period: {
     month: {

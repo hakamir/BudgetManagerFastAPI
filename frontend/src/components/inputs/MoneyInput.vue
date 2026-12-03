@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue'
+import {useI18n} from 'vue-i18n'
 import InputBase from './InputBase.vue'
+
+const {locale} = useI18n()
 
 const props = withDefaults(defineProps<{
   modelValue?: number | null
@@ -30,7 +33,7 @@ const emit = defineEmits<{
 
 const currencyMeta = computed(() => {
   try {
-    const parts = new Intl.NumberFormat(navigator.language, {
+    const parts = new Intl.NumberFormat(locale.value, {
       style: 'currency',
       currency: props.currency,
       currencyDisplay: 'symbol',
@@ -41,9 +44,9 @@ const currencyMeta = computed(() => {
     const firstValueIndex = parts.findIndex((part) => part.type === 'integer')
 
     const position: 'prefix' | 'suffix' =
-        symbolIndex < firstValueIndex ? 'prefix' : 'suffix'
+      symbolIndex < firstValueIndex ? 'prefix' : 'suffix'
 
-    return {symbol, position}
+    return { symbol, position }
   } catch {
     return {
       symbol: props.currency,

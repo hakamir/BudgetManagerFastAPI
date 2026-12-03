@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, onMounted, ref} from "vue";
 import {useRouter} from "vue-router";
+import {useI18n} from "vue-i18n";
 import {useAnalyticsStore} from "@stores/analytics.ts";
 
 import BalanceCard from "@views/dashboard/overview/components/BalanceCard.vue";
@@ -8,7 +9,6 @@ import QuickAddCard from "@views/dashboard/overview/components/QuickAddCard.vue"
 import CategoryBreakdown from "@views/dashboard/overview/components/CategoryBreakdown.vue";
 import HighlightsCard from "@views/dashboard/overview/components/HighlightsCard.vue";
 import PeriodSelector from "@components/calendar/PeriodSelector.vue";
-import {getLocale} from "@utils/locale.ts";
 import TransactionCreateModal from "@views/dashboard/accounts/components/TransactionCreateModal.vue";
 import type {TransactionCreate} from "@api/transaction.ts";
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
@@ -24,6 +24,8 @@ const categoryStore = useCategoryStore();
 const transactionStore = useTransactionStore();
 
 const analytics = computed(() => analyticsStore.dashboardAnalytics);
+
+const {locale} = useI18n();
 
 onMounted(() => {
   analyticsStore.fetchDashboardAnalytics();
@@ -71,7 +73,7 @@ const createTransactions = (transactions: TransactionCreate[]) => {
       <PeriodSelector
           :bookedFrom="analyticsStore.bookedFrom"
           :bookedTo="analyticsStore.bookedTo"
-          :locale="getLocale()"
+          :locale="locale"
           @change="handlePeriodChange"
           width="16rem"
       />

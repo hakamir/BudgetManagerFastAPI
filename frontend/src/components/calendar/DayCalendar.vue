@@ -1,13 +1,13 @@
 <script setup lang="ts">
-/**
- * DayCalendar component.
- */
 import {computed, ref} from 'vue'
+import {useI18n} from "vue-i18n";
 import BaseCalendar from "./BaseCalendar.vue"
 import {useCalendarRange, type CalendarRangeChangePayload} from "@composables/calendar/useCalendarRange"
 import {getFirstWeekday, getWeekdayLabels, formatDisplayDate, formatDisplayMonth} from "@composables/calendar/calendarLocale"
 import {toDayKey, parseDayKey} from "@composables/calendar/calendarKeys"
 import {getLocale} from "@utils/locale.ts"
+
+const { t } = useI18n()
 
 const props = withDefaults(
     defineProps<{
@@ -29,11 +29,14 @@ const props = withDefaults(
       range: false,
       bookedFrom: null,
       bookedTo: null,
-      placeholder: 'Select a date',
       disabled: false,
       closeOnSelect: true,
       width: '9.5rem'
     }
+)
+
+const placeholder = computed(
+  () => props.placeholder ?? t('dashboard.calendar.placeholder')
 )
 
 const emit = defineEmits<{

@@ -27,6 +27,43 @@ const formatDate = (date: Date): string => {
     return `${year}-${month}-${day}`
 }
 
+/**
+ * Formats a transaction date for the date group header.
+ *
+ * Uses the date portion directly to avoid timezone-related shifts.
+ */
+export const formatTransactionGroupDate = (
+  date: string,
+  locale: string,
+  todayLabel: string,
+  yesterdayLabel: string
+): string => {
+  const [year, month, day] = date.split('-').map(Number)
+
+  const value = new Date(year, month - 1, day)
+  const today = new Date()
+  const yesterday = new Date()
+
+  today.setHours(0, 0, 0, 0)
+  yesterday.setDate(yesterday.getDate() - 1)
+  yesterday.setHours(0, 0, 0, 0)
+  value.setHours(0, 0, 0, 0)
+
+  if (value.getTime() === today.getTime()) {
+    return todayLabel
+  }
+
+  if (value.getTime() === yesterday.getTime()) {
+    return yesterdayLabel
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  }).format(value)
+}
+
 export const convertDateForGranularity = (value: string | null, target: Granularity, bound: DateBound): string | null => {
     if (!value) return null
     const isEnd = bound === "to"

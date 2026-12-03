@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import {ref, computed, nextTick, onMounted, watch} from 'vue'
+import {useI18n} from 'vue-i18n'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
-import {TransactionKind, type TransactionEntryWrite, type TransactionTransferWrite, type TransactionCreate} from '@api/transaction.ts'
+import {
+  TransactionKind,
+  type TransactionEntryWrite,
+  type TransactionTransferWrite,
+  type TransactionCreate
+} from '@api/transaction.ts'
 import {useAccountStore} from '@stores/account.ts'
 import BaseModal from '@components/modal/BaseModal.vue'
 import CategoryPicker from '@components/CategoryPicker.vue'
@@ -38,6 +44,8 @@ interface TransferEntry {
   from_account_public_id: string | null
   to_account_public_id: string | null
 }
+
+const {t} = useI18n()
 
 const props = defineProps<{
   modelValue: boolean
@@ -304,7 +312,9 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
   <BaseModal
       :model-value="modelValue"
       @update:model-value="(v) => emit('update:modelValue', v)"
-      :title="totalCount > 1 ? `${totalCount} transactions` : 'New transaction'"
+      :title="totalCount > 1
+        ? `${t('common.financial.transactionCount', {count: totalCount})}`
+        : t('dashboard.transactions.modalBaseTitle')"
       max-width="max-w-2xl"
   >
     <div class="flex flex-col gap-3" @keydown.ctrl.enter.prevent="submit" @keydown.meta.enter.prevent="submit">
@@ -347,7 +357,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                         : 'text-zinc-500 dark:text-zinc-400'
                     "
                   >
-                    Expense
+                    {{t('common.financial.expense')}}
                   </button>
                   <button
                       type="button"
@@ -359,7 +369,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                         : 'text-zinc-500 dark:text-zinc-400'
                     "
                   >
-                    Income
+                    {{t('common.financial.income')}}
                   </button>
                 </div>
 
@@ -367,7 +377,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                     v-model="block.category_public_id"
                     :groups="groupsFor(block.type)"
                     :accent="block.type"
-                    placeholder="Choose category"
+                    :placeholder="t('dashboard.transactions.categoryPickerPlaceholder')"
                 />
               </div>
 
@@ -400,7 +410,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                         :ref="(el) => setLabelRef(entry.id, el as Element | null)"
                         v-model="entry.label"
                         type="text"
-                        placeholder="Label"
+                        :placeholder="t('dashboard.accounts.details.editModal.labelPlaceholder')"
                         @keydown.enter.prevent="onEntryEnter(block, entryIndex)"
                         class="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
                            dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
@@ -426,7 +436,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                   <input
                       v-model="entry.description"
                       type="text"
-                      placeholder="Description"
+                      :placeholder="t('dashboard.transactions.descriptionPlaceholder')"
                       @keydown.enter.prevent="onEntryEnter(block, entryIndex)"
                       class="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
                            dark:bg-white/5 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
@@ -444,9 +454,9 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                      hover:border-zinc-300 dark:hover:text-zinc-300 transition"
             >
               <Plus :size="13"/>
-              Add transaction
+              {{ t('dashboard.transactions.addTransaction') }}
               <span class="text-zinc-300 dark:text-zinc-600">·</span>
-              <span class="text-zinc-300 dark:text-zinc-600">Enter ↵</span>
+              <span class="text-zinc-300 dark:text-zinc-600">{{ t('dashboard.transactions.enterKey') }} ↵</span>
             </button>
           </div>
         </TransitionGroup>
@@ -459,7 +469,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
                  hover:border-zinc-400 dark:hover:text-zinc-200 transition"
         >
           <FolderPlus :size="14"/>
-          Add new category
+          {{ t('dashboard.transactions.addCategory') }}
         </button>
       </template>
 
@@ -560,7 +570,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
         <div class="text-xs text-zinc-500 dark:text-zinc-400">
           <span v-if="totalCount > 1">{{ totalCount }} transactions · </span>
           <template v-if="selectedTransactionType === 'expense/income'">
-            Balance
+            {{t('common.financial.balance')}}
             <span
                 class="font-mono font-medium"
                 :class="netTotal >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-700 dark:text-zinc-200'"
@@ -569,7 +579,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
             </span>
           </template>
           <template v-else>
-            Total transferred
+            {{t('dashboard.transactions.totalTransferred')}}
             <span class="font-mono font-medium text-zinc-700 dark:text-zinc-200">
               {{ transferTotal.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'}) }}
             </span>
@@ -581,7 +591,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
               @click="close"
               class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
           >
-            Cancel
+            {{t('common.ui.cancel')}}
           </button>
           <button
               type="button"
@@ -590,7 +600,7 @@ const selectedTransactionType = ref<TransactionSelector>('expense/income')
               class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                    disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 transition"
           >
-            {{ totalCount > 1 ? `Create ${totalCount} transactions` : 'Create' }}
+            {{ totalCount > 1 ? t('common.ui.createMultiple', totalCount) : t('common.ui.create') }}
           </button>
         </div>
       </div>

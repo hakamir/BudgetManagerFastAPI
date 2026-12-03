@@ -6,7 +6,7 @@ import {
     userTransactionCreateRequest, userTransactionDeleteRequest,
     userTransactionRequest, userTransactionUpdateRequest
 } from "@api/transaction.ts";
-import {getLocale} from "@utils/locale.ts";
+import { getCurrentLocale } from "@/i18n";
 import {useAccountStore} from "@stores/account.ts";
 
 export const useTransactionStore = defineStore("transaction", () => {
@@ -42,7 +42,7 @@ export const useTransactionStore = defineStore("transaction", () => {
                 limit: transactionLimit,
                 offset: transactionOffset.value,
                 categoryGroupPublicIds: categoryGroupPublicIds.value,
-                locale: getLocale(),
+                locale: getCurrentLocale(),
                 accountPublicId: accountPublicId.value,
                 bookedFrom: bookedFrom.value,
                 bookedTo: bookedTo.value,

@@ -34,4 +34,8 @@ export const setLocale = (locale: string): void => {
     : "en-US"
 }
 
+export const getCurrentLocale = (): AppLocale => {
+  return i18n.global.locale.value
+}
+
 export default i18n

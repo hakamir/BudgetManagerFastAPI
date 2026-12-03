@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, onUnmounted, ref, watch} from 'vue'
+import {useI18n} from "vue-i18n";
 import {useTransactionStore} from "@stores/transaction.ts"
 import {useCategoryStore} from "@stores/category.ts"
 import type {CategoryGroupsWithCategoriesByTransactionType} from "@api/category.ts";
@@ -11,12 +12,13 @@ import DayCalendar from "@components/calendar/DayCalendar.vue";
 import {useAccountStore} from "@stores/account.ts";
 import SlidingTabs from "@components/inputs/SlidingTabs.vue";
 import MobileCategoryFilter from "@components/inputs/MobileCategoryFilter.vue";
-import {getLocale} from "@utils/locale.ts";
+import {formatTransactionGroupDate} from "@utils/dateConversion.ts";
 
 const transactionStore = useTransactionStore()
 const categoryStore = useCategoryStore()
 const accountStore = useAccountStore()
 
+const { t, locale } = useI18n()
 
 // --- INFINITE SCROLL ----------------------------------------------------------------- //
 
@@ -302,38 +304,6 @@ const groupedTransactions = computed(() => {
   }))
 })
 
-/**
- * Formats a transaction date for the date group header.
- *
- * Uses the date portion directly to avoid timezone-related shifts.
- */
-const formatTransactionGroupDate = (date: string) => {
-  const [year, month, day] = date.split('-').map(Number)
-
-  const value = new Date(year, month - 1, day)
-  const today = new Date()
-  const yesterday = new Date()
-
-  today.setHours(0, 0, 0, 0)
-  yesterday.setDate(yesterday.getDate() - 1)
-  yesterday.setHours(0, 0, 0, 0)
-  value.setHours(0, 0, 0, 0)
-
-  if (value.getTime() === today.getTime()) {
-    return "Today"
-  }
-
-  if (value.getTime() === yesterday.getTime()) {
-    return "Yesterday"
-  }
-
-  return value.toLocaleDateString('en-US', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  })
-}
-
 const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
   if (tx.kind === 'income') return '+'
   if (tx.kind === 'expense') return '-'
@@ -355,7 +325,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
 
       <div class="flex flex-col sm:flex-row items-center gap-2">
         <h1 class="font-display text-2xl font-semibold text-zinc-900 dark:text-white">
-          Accounts
+          {{ t('dashboard.accounts.title') }}
         </h1>
 
         <!-- Account tabs -->
@@ -408,7 +378,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
             @click="toggleCategoryFilter('expense')"
             class="block text-sm uppercase text-zinc-400/70 select-none px-2 py-1 rounded-3xl
             hover:text-zinc-200 transition hover:bg-zinc-800">
-          Expense
+          {{ t('common.financial.expense') }}
         </button>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
@@ -439,7 +409,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
             @click="toggleCategoryFilter('income')"
             class="block text-sm uppercase text-zinc-400/70 select-none px-2 py-1 rounded-3xl
             hover:text-zinc-200 transition hover:bg-zinc-800">
-          Income
+          {{ t('common.financial.income') }}
         </button>
         <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
         <button
@@ -466,7 +436,9 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
       </div>
     </div>
     <div class="group relative flex items-center gap-2 flex-wrap">
-      <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Dates</span>
+      <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">
+        {{ t('common.date.date', 2) }}
+      </span>
       <span class="w-px h-4 bg-zinc-200 dark:bg-white/10 mx-1"/>
       <DayCalendar :range="true"
                    v-model:booked-from="transactionStore.bookedFrom"
@@ -481,14 +453,14 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
       <span class="block text-sm uppercase text-zinc-400/70 select-none w-14">Balance</span>
       <span class="text-lg font-semibold tabular-nums text-zinc-900 dark:text-white"
             :class="selectedAccount.balance < 0 ? 'text-red-500' : 'text-emerald-700'">
-        {{ selectedAccount.balance.toLocaleString('fr-FR', {style: 'currency', currency: selectedAccount.currency}) }}
+        {{ selectedAccount.balance.toLocaleString(locale, {style: 'currency', currency: selectedAccount.currency}) }}
       </span>
     </div>
 
     <div class="flex items-center mt-4">
         <span v-if="transactionStore.transactionTotal > 0"
               class="text-md uppercase text-zinc-400 select-none">
-          {{ transactionStore.transactionTotal }} transactions
+          {{ t('common.financial.transactionCount', {count: transactionStore.transactionTotal}) }}
         </span>
     </div>
 
@@ -503,7 +475,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
         <div class="flex items-center gap-4 px-2 pt-4 pb-2 first:pt-0">
           <span
               class="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
-            {{ formatTransactionGroupDate(group.date) }}
+            {{ formatTransactionGroupDate(group.date, locale, t('common.date.today'), t('common.date.yesterday')) }}
           </span>
           <div class="h-px flex-1 bg-zinc-100 dark:bg-white/5"/>
         </div>
@@ -550,7 +522,7 @@ const getTransactionSign = (tx: TransactionOut): '+' | '-' | '' => {
                   :class="tx.kind === 'income' ? 'text-emerald-500 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'"
             >
               {{ getTransactionSign(tx) }}{{
-                Math.abs(tx.amount).toLocaleString(getLocale(), {style: 'currency', currency: tx.currency})
+                Math.abs(tx.amount).toLocaleString(locale, {style: 'currency', currency: tx.currency})
               }}
             </span>
           </div>

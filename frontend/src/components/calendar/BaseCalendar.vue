@@ -14,8 +14,12 @@
  * The parent component provides the content of the grid (days, months, or years) via the default slot.
  */
 import {ref} from 'vue'
+import {useI18n} from "vue-i18n";
+
 import {CalendarDays, ChevronLeft, ChevronRight} from '@lucide/vue'
 import {useCalendarPosition} from "@composables/calendar/useCalendarPosition"
+
+const { t } = useI18n()
 
 const props = withDefaults(
     defineProps<{
@@ -171,7 +175,7 @@ defineExpose({close})
               class="text-xs font-medium text-orange-600 dark:text-orange-400
                      hover:text-orange-700 dark:hover:text-orange-300 transition"
           >
-            <slot name="today-label">Today</slot>
+            <slot name="today-label">{{ t('common.date.today') }}</slot>
           </button>
 
           <button
@@ -181,7 +185,7 @@ defineExpose({close})
               class="text-xs font-medium text-zinc-400 dark:text-zinc-500
                      hover:text-zinc-700 dark:hover:text-zinc-300 transition"
           >
-            <slot name="clear-label">Clear</slot>
+            <slot name="clear-label">{{ t('common.ui.clear') }}</slot>
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {ref, computed, watch, onMounted} from 'vue'
+import {useI18n} from 'vue-i18n'
 import type {CategoryGroupsWithCategoriesByTransactionType} from '@api/category.ts'
 import type {TransactionOut, TransactionUpdate} from '@api/transaction.ts'
 import {TransactionKind} from '@api/transaction.ts'
@@ -14,7 +15,6 @@ import MoneyInput from "@components/inputs/MoneyInput.vue";
 import TextInput from "@components/inputs/TextInput.vue";
 import useRecurringStore from "@stores/recurring.ts";
 import {Trash, TriangleAlert, CircleX} from "@lucide/vue"
-import {getLocale} from "@utils/locale.ts";
 
 type TransactionType = 'expense' | 'income' | 'transfer'
 type ViewMode = 'view' | 'edit' | 'confirm-delete' | 'link-recurring'
@@ -31,6 +31,8 @@ const emit = defineEmits<{
   delete: [publicId: string]
   linkRecurring: [publicId: string]
 }>()
+
+const {t, locale} = useI18n()
 
 const mode = ref<ViewMode>('view')
 
@@ -197,10 +199,10 @@ const close = () => {
 }
 
 const title = computed(() => {
-  if (mode.value === 'edit') return 'Modify transaction'
-  if (mode.value === 'confirm-delete') return 'Delete transaction'
-  if (mode.value === 'link-recurring') return 'Link to existing recurring'
-  return 'Transaction details'
+  if (mode.value === 'edit') return t("dashboard.accounts.details.title.edit")
+  if (mode.value === 'confirm-delete') return t("dashboard.accounts.details.title.delete")
+  if (mode.value === 'link-recurring') return t("dashboard.accounts.details.title.link")
+  return t("dashboard.accounts.details.title.view")
 })
 
 const categoryPickerType = computed<'expense' | 'income'>(() =>
@@ -252,7 +254,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
                 : 'text-zinc-900 dark:text-white'"
           >
             {{ transaction.kind === 'income' ? '+' : '-' }}{{
-              Math.abs(transaction.amount).toLocaleString(getLocale(), {
+              Math.abs(transaction.amount).toLocaleString(locale, {
                 style: 'currency',
                 currency: transaction.currency,
               })
@@ -265,7 +267,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             <span class="text-zinc-400">Date</span>
             <span class="text-zinc-700 dark:text-zinc-300">
               {{
-                new Date(transaction.booked_on).toLocaleDateString(getLocale(), {
+                new Date(transaction.booked_on).toLocaleDateString(locale, {
                   day: 'numeric', month: 'long', year: 'numeric',
                 })
               }}
@@ -315,19 +317,19 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
               v-model="form.category_public_id"
               :groups="groupsFor(form.type)"
               :accent="categoryPickerType"
-              placeholder="Choose the category"
+              :placeholder="t('dashboard.account.editModal.categoryPickerPlaceholder')"
           />
 
           <AppSelect
               v-model="selectedAccountId as string"
               :options="accountOptions"
-              placeholder="Choose account"
+              :placeholder="t('dashboard.account.editModal.AccountSelectorPlaceholder')"
           />
         </div>
 
         <div class="flex items-center gap-2">
           <DayCalendar v-model:booked-from="form.booked_on" v-model:booked-to="form.booked_on"/>
-          <TextInput v-model="form.label" placeholder="Label"/>
+          <TextInput v-model="form.label" :placeholder="t('dashboard.accounts.details.editModal.labelPlaceholder')"/>
           <MoneyInput
               v-model.number="form.amount"
               :min="0"
@@ -348,7 +350,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
                   class="flex min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white
                  dark:bg-white/10 px-2.5 py-1.5 text-sm text-zinc-900 dark:text-white
                  placeholder:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5 transition">
-            Link to existing recurring
+            {{t('dashboard.accounts.details.linkButton')}}
           </button>
         </div>
       </div>
@@ -359,8 +361,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
                     bg-red-50 dark:bg-red-900/10 p-4">
           <TriangleAlert :size="18" class-name="text-red-500 shrink-0 mt-0.5"/>
           <p class="text-sm text-red-700 dark:text-red-300">
-            This action cannot be reversed. The transaction <strong>« {{ transaction.label }} »</strong> will be
-            permanently deleted.
+            {{ t('dashboard.accounts.details.deleteModal.warning', {label: transaction.label}) }}
           </p>
         </div>
       </div>
@@ -370,7 +371,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
         <AppSelect
             v-model="selectedRecurringId as string"
             :options="recurringOptions"
-            placeholder="Choose recurring"
+            :placeholder="t('dashboard.accounts.details.recurringModal.selectPlaceholder')"
         />
         <div v-if="selectedRecurringId != undefined" class="flex flex-col gap-3">
           <div class="flex items-center gap-2 flex-wrap">
@@ -422,10 +423,12 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
                     bg-orange-50 dark:bg-orange-900/10 p-4">
           <CircleX :size="24" class-name="text-orange-500 shrink-0 mt-0.5"/>
           <span class="text-sm text-orange-700 dark:text-orange-300">
-            Something went wrong.
+            {{ t('dashboard.accounts.details.error.wentWrong') }}
           </span>
         </div>
-        <p class="text-sm text-orange-700 dark:text-orange-300 ps-4">Unable to find the transaction.</p>
+        <p class="text-sm text-orange-700 dark:text-orange-300 ps-4">
+          {{ t('dashboard.accounts.details.error.transactionNotFound') }}
+        </p>
       </div>
     </template>
     <template #footer>
@@ -437,8 +440,8 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             class="flex items-center gap-1.5 text-sm px-4 py-2 rounded-full text-red-500
                  hover:bg-red-50 dark:hover:bg-red-900/10 transition"
         >
-          <Trash :size="14" />
-          Delete
+          <Trash :size="14"/>
+          {{ t('common.ui.delete') }}
         </button>
         <button
             type="button"
@@ -446,7 +449,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                  hover:opacity-90 transition"
         >
-          Update
+          {{ t('common.ui.update') }}
         </button>
       </div>
 
@@ -457,7 +460,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             @click="mode = 'view'"
             class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
         >
-          Cancel
+          {{ t('common.ui.cancel') }}
         </button>
         <button
             type="button"
@@ -466,7 +469,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                  disabled:opacity-30 disabled:cursor-not-allowed! hover:opacity-90 transition"
         >
-          Save
+          {{ t('common.ui.save') }}
         </button>
       </div>
 
@@ -477,21 +480,22 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
             @click="mode = 'view'"
             class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
         >
-          Cancel
+          {{ t('common.ui.cancel') }}
         </button>
         <button
             type="button"
             @click="confirmDelete"
             class="text-sm font-medium px-4 py-2 rounded-full bg-red-500 text-white hover:opacity-90 transition"
         >
-          Confirm deletion
+          {{ t('dashboard.accounts.details.deleteModal.confirm') }}
         </button>
       </div>
 
-      <div v-else class="flex items-center gap-2" :class="differRecurringAmount && selectedRecurring ? 'justify-between' : 'justify-end'">
+      <div v-else class="flex items-center gap-2"
+           :class="differRecurringAmount && selectedRecurring ? 'justify-between' : 'justify-end'">
         <div v-if="differRecurringAmount && selectedRecurring" class="flex flex-col gap-1">
-          <span class="text-sm text-orange-500">Amount differs from recurring transaction.</span>
-          <span class="text-xs text-zinc-500">If it is intentional, please disregard this message.</span>
+          <span class="text-sm text-orange-500">{{t('dashboard.accounts.details.linkModal.warningDiffer')}}</span>
+          <span class="text-xs text-zinc-500">{{t('dashboard.accounts.details.linkModal.warningDifferNote')}}</span>
         </div>
         <div class="flex items-center gap-2">
           <button
@@ -499,7 +503,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
               @click="mode = 'edit'"
               class="text-sm px-4 py-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/5 transition"
           >
-            Cancel
+            {{ t('common.ui.cancel')}}
           </button>
           <button
               type="button"
@@ -508,7 +512,7 @@ const differRecurringAmount = computed(() => form.value.amount !== Number(select
               class="text-sm font-medium px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900
                  disabled:opacity-30 disabled:cursor-not-allowed! hover:opacity-90 transition"
           >
-            Save
+            {{ t('common.ui.save') }}
           </button>
         </div>
       </div>
